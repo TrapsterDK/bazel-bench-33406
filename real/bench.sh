@@ -24,6 +24,9 @@ flags=(
   --disk_cache=
   --noslim_profile
   --noexecution_log_sort
+  # No convenience symlinks: the two arms share one workspace, and a bazel-ws junction left by one
+  # arm would make //... of the other walk into a foreign execroot.
+  --symlink_prefix=/
 )
 
 bz() {
