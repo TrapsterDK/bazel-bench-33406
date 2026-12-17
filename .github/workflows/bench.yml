@@ -19,8 +19,14 @@ on:
       cases_large:
         description: Microbench cases for the second job set (empty to skip)
         default: "104857600x1000"
+      micro:
+        description: Run the microbench and the limitation probes
+        default: "true"
       real:
         description: Also build Bazel at the PR head and run the path mapped Java build
+        default: "true"
+      fix:
+        description: Build Bazel with real/fix-readonly.patch (DeletePath keeps the read-only attribute)
         default: "true"
 
 permissions:
@@ -48,6 +54,7 @@ jobs:
           echo "defender=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split(",")))' '${{ inputs.defender }}')" >> "$GITHUB_OUTPUT"
 
   micro:
+    if: inputs.micro == 'true'
     needs: setup
     strategy:
       fail-fast: false
@@ -110,7 +117,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: out
-          key: bazel-bin-v1-${{ env.PR_SHA }}-${{ hashFiles('harness/real/force-copy.patch') }}
+          key: bazel-bin-v2-${{ env.PR_SHA }}-${{ hashFiles('harness/real/force-copy.patch') }}-${{ inputs.fix == 'true' && hashFiles('harness/real/fix-readonly.patch') || 'nofix' }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
           "BAZEL_SH=C:\msys64\usr\bin\bash.exe" >> $env:GITHUB_ENV
@@ -122,11 +129,12 @@ jobs:
           ref: ${{ env.PR_SHA }}
           path: src
       - if: steps.cache.outputs.cache-hit != 'true'
-        name: Build Bazel (PR head + bench-only force-copy switch)
+        name: Build Bazel (PR head + bench-only force-copy switch, + DeletePath fix if requested)
         shell: bash
         working-directory: src
         run: |
           git apply ../harness/real/force-copy.patch
+          if [[ "${{ inputs.fix }}" == true ]]; then git apply ../harness/real/fix-readonly.patch; fi
           git diff --stat
           bazel --output_user_root=C:/bb build -c opt --color=no --curses=no \
             --repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1 --repo_env=BAZEL_WINDOWS_SDK_EULA=1 \

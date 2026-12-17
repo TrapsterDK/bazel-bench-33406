@@ -1,0 +1,94 @@
+# Runs Bazel's Windows native file tests (//src/test/native/windows:file_test) for the DeletePath
+# fix in real/fix-readonly.patch: first with only the new tests (they must fail), then with the
+# fix (they must pass), then the test binaries of both on NTFS, ReFS, Dev Drive, exFAT and FAT32.
+name: native
+
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Runner image
+        default: windows-latest
+
+permissions:
+  contents: read
+
+env:
+  MSYS_NO_PATHCONV: "1"
+  MSYS2_ARG_CONV_EXCL: "*"
+  BAZEL_REPO: TrapsterDK/bazel
+  # Head of bazelbuild/bazel#33406 (branch win-path-mapping-hardlink-sandbox).
+  PR_SHA: 96ccff030d5f06dca0faf40575a967ffd0083588
+
+jobs:
+  file_test:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 120
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          "BAZEL_SH=C:\msys64\usr\bin\bash.exe" >> $env:GITHUB_ENV
+          C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed zip unzip patch diffutils
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BAZEL_REPO }}
+          ref: ${{ env.PR_SHA }}
+          path: src
+      - name: New tests without the fix (must fail)
+        shell: bash
+        working-directory: src
+        run: |
+          mkdir -p "$RUNNER_TEMP/res"
+          git apply ../harness/native/test-only.patch
+          git diff --stat
+          set +e
+          bazel --output_user_root=C:/bb test --color=no --curses=no --test_output=all \
+            --repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1 --repo_env=BAZEL_WINDOWS_SDK_EULA=1 \
+            //src/test/native/windows:file_test > "$RUNNER_TEMP/res/without-fix.log" 2>&1
+          rc=$?
+          set -e
+          tail -n 40 "$RUNNER_TEMP/res/without-fix.log"
+          echo "exit code without the fix: $rc"
+          # 3: build OK, tests failed.
+          test "$rc" -eq 3
+          cp bazel-bin/src/test/native/windows/file_test.exe "$RUNNER_TEMP/file_test-without-fix.exe"
+          git checkout -- .
+      - name: With the fix (must pass)
+        shell: bash
+        working-directory: src
+        run: |
+          git apply ../harness/real/fix-readonly.patch
+          git diff --stat
+          bazel --output_user_root=C:/bb test --color=no --curses=no --test_output=all \
+            --repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1 --repo_env=BAZEL_WINDOWS_SDK_EULA=1 \
+            //src/test/native/windows:file_test 2>&1 | tee "$RUNNER_TEMP/res/with-fix.log"
+          cp bazel-bin/src/test/native/windows/file_test.exe "$RUNNER_TEMP/file_test-with-fix.exe"
+          bazel --output_user_root=C:/bb shutdown
+      - name: Both test binaries on other file systems
+        shell: pwsh
+        run: |
+          ./harness/micro/volumes.ps1 -Root "$env:RUNNER_TEMP\vol" -ArgsFile "$env:RUNNER_TEMP\vol-args.txt" *>&1 |
+            Tee-Object "$env:RUNNER_TEMP\res\volumes.txt"
+          $vols = @("ntfs=$env:RUNNER_TEMP\p") + @(Get-Content "$env:RUNNER_TEMP\vol-args.txt" | Where-Object { $_ -and $_ -notlike "smb=*" })
+          $out = foreach ($v in $vols) {
+            $name, $dir = $v -split "=", 2
+            foreach ($bin in "without-fix", "with-fix") {
+              $t = Join-Path $dir "t-$bin"
+              New-Item -ItemType Directory -Force $t | Out-Null
+              $env:TEST_TMPDIR = $t
+              $log = & "$env:RUNNER_TEMP\file_test-$bin.exe" --gtest_filter=*Delete* 2>&1
+              "== $name ($dir), $bin, exit $LASTEXITCODE"
+              $log | Select-String -Pattern "^\[  PASSED  \]|^\[  FAILED  \]" | ForEach-Object { "  $($_.Line)" }
+            }
+          }
+          $out | Tee-Object "$env:RUNNER_TEMP\res\volumes-tests.txt"
+          $out | Out-File -Append $env:GITHUB_STEP_SUMMARY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ inputs.os }}
+          path: ${{ runner.temp }}/res

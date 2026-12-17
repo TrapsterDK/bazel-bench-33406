@@ -114,6 +114,10 @@ for d in sorted(glob.glob(os.path.join(root, "real-*"))):
         k = (r["arm"], r["round"])
         per[k].update(build_s=float(r["build_s"]), noop_s=float(r["noop_s"]),
                       ro=int(r["ro_jars"]), rw=int(r["rw_jars"]))
+        # Columns added later; older runs don't have them.
+        for col in ("noop_hits", "noop2_s", "noop2_hits"):
+            if r.get(col):
+                per[k][col] = float(r[col])
         prof = profile_sums(os.path.join(d, "prof-%s-%s.json.gz" % k))
         per[k]["inputs_ms"] = prof.get("sandbox.createInputs", [0, 0])[0]
         per[k]["delete_ms"] = prof.get("sandbox.delete", [0, 0])[0]
@@ -138,6 +142,9 @@ for d in sorted(glob.glob(os.path.join(root, "real-*"))):
         ("trash_ms", "sum of background trashPath.deleteTree (ms)"),
         ("total_sum_s", "sum of spawn total time (s)"),
         ("noop_s", "no-op rebuild wall time (s)"),
+        ("noop_hits", "actions checked against the action cache in that no-op"),
+        ("noop2_s", "second no-op rebuild wall time (s)"),
+        ("noop2_hits", "actions checked against the action cache in the second no-op"),
     ]
     rounds_ = sorted({k[1] for k in per}, key=int)
     print("## Path mapped Java build: %s (%d rounds)\n" % (label, len(rounds_)))

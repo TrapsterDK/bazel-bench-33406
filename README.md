@@ -32,3 +32,16 @@ each, three deps each) and one `java_binary`. Each round builds it from `bazel c
 `--experimental_output_paths=strip --spawn_strategy=hardlink-sandbox,local`, so every path mapped
 spawn (Javac, Turbine) runs in the hard link execroot, followed by a no-op build. Per-spawn setup
 times come from the execution log, sandbox input creation and deletion times from the profile.
+
+## DeletePath fix (`real/fix-readonly.patch`, `native/`)
+
+Bazel's `DeletePath` cleared the read-only attribute before deleting a read-only file. The attribute
+belongs to the file, so deleting a sandbox's hard link made the main execroot output writable.
+`real/fix-readonly.patch` deletes read-only files with `FileDispositionInfoEx` and
+`FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE` instead. The `bench` workflow builds Bazel with it
+when `fix` is `true`. Each round of the real build now starts with `bazel clean --expunge` (fresh
+server, empty output base) and runs a second no-op build after the first.
+
+The `native` workflow runs `//src/test/native/windows:file_test` with only the new tests (they must
+fail) and with the fix (they must pass), then runs both test binaries' delete tests with
+`TEST_TMPDIR` on NTFS, ReFS, Dev Drive, exFAT and FAT32 volumes.

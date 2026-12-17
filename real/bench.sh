@@ -58,13 +58,17 @@ for arm in link copy; do
   echo "::endgroup::"
 done
 
-echo -e "round\tarm\tposition\tbuild_s\tnoop_s\tro_jars\trw_jars" > "$RES/builds.tsv"
+# Actions that a build checked against the action cache ("N action cache hit" in its summary).
+cache_hits() { sed -n 's/.* \([0-9][0-9]*\) action cache hit.*/\1/p' "$1" | tail -n 1 | grep . || echo 0; }
+
+echo -e "round\tarm\tposition\tbuild_s\tnoop_s\tro_jars\trw_jars\tnoop_hits\tnoop2_s\tnoop2_hits" > "$RES/builds.tsv"
 echo -e "arm\tround\tmnemonic\trunner\tinputs\tinput_mb\tsetup_ms\texec_ms\ttotal_ms" > "$RES/spawns.tsv"
 for ((r = 0; r < ROUNDS; r++)); do
   if ((r % 2 == 0)); then order=(link copy); else order=(copy link); fi
   for pos in 0 1; do
     arm=${order[$pos]}
-    bz "$arm" clean
+    # A fresh server and an empty output base every round (the repository cache is kept).
+    bz "$arm" clean --expunge
     t0=$(now)
     bz "$arm" build "${flags[@]}" --profile="$RES/prof-$arm-$r.json.gz" \
       --execution_log_json_file="$RES/exec-$arm-$r.json" //... > "$RES/build-$arm-$r.log" 2>&1
@@ -74,8 +78,13 @@ for ((r = 0; r < ROUNDS; r++)); do
       --execution_log_json_file="$RES/exec-noop-$arm-$r.json" //... > "$RES/noop-$arm-$r.log" 2>&1
     t2=$(now)
     ro=$(python "$HERE/readonly_jars.py" "$(sed -n 's/^execution_root: //p' "$RES/info-$arm.txt")")
-    python -c "import sys; a=sys.argv; print('\t'.join([a[1], a[2], a[3], '%.3f' % (float(a[5]) - float(a[4])), '%.3f' % (float(a[6]) - float(a[5])), a[7]]))" \
-      "$r" "$arm" "$pos" "$t0" "$t1" "$t2" "$ro" | tee -a "$RES/builds.tsv"
+    # A second no-op build: whether the re-check of the first one is paid once or every time.
+    t3=$(now)
+    bz "$arm" build "${flags[@]}" > "$RES/noop2-$arm-$r.log" 2>&1
+    t4=$(now)
+    python -c "import sys; a=sys.argv; print('\t'.join([a[1], a[2], a[3], '%.3f' % (float(a[5]) - float(a[4])), '%.3f' % (float(a[6]) - float(a[5])), a[9], a[10], '%.3f' % (float(a[8]) - float(a[7])), a[11]]))" \
+      "$r" "$arm" "$pos" "$t0" "$t1" "$t2" "$t3" "$t4" "$ro" "$(cache_hits "$RES/noop-$arm-$r.log")" \
+      "$(cache_hits "$RES/noop2-$arm-$r.log")" | tee -a "$RES/builds.tsv"
     tail -n 2 "$RES/build-$arm-$r.log"
     python "$HERE/spawns.py" "$RES/exec-$arm-$r.json" "$arm" "$r" >> "$RES/spawns.tsv"
     gzip -f "$RES/exec-$arm-$r.json" "$RES/exec-noop-$arm-$r.json"
