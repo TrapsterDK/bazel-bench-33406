@@ -57,6 +57,11 @@ jobs:
           test "$rc" -eq 3
           cp bazel-bin/src/test/native/windows/file_test.exe "$RUNNER_TEMP/file_test-without-fix.exe"
           git checkout -- .
+          # The same binary outside of Bazel, for the full gtest output.
+          mkdir -p "$RUNNER_TEMP/direct"
+          TEST_TMPDIR="$(cygpath -w "$RUNNER_TEMP/direct")" "$RUNNER_TEMP/file_test-without-fix.exe" \
+            > "$RUNNER_TEMP/res/without-fix-direct.log" 2>&1 || echo "exit code: $?" >> "$RUNNER_TEMP/res/without-fix-direct.log"
+          cat "$RUNNER_TEMP/res/without-fix-direct.log"
       - name: With the fix (must pass)
         shell: bash
         working-directory: src
@@ -80,7 +85,7 @@ jobs:
               $t = Join-Path $dir "t-$bin"
               New-Item -ItemType Directory -Force $t | Out-Null
               $env:TEST_TMPDIR = $t
-              $log = & "$env:RUNNER_TEMP\file_test-$bin.exe" --gtest_filter=*Delete* 2>&1
+              $log = & "$env:RUNNER_TEMP\file_test-$bin.exe" --gtest_filter=*Delet*:*ReadOnly* 2>&1
               "== $name ($dir), $bin, exit $LASTEXITCODE"
               $log | Select-String -Pattern "^\[  PASSED  \]|^\[  FAILED  \]" | ForEach-Object { "  $($_.Line)" }
             }
