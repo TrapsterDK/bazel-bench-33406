@@ -93,6 +93,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 240
     steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
           path: harness
@@ -103,8 +106,6 @@ jobs:
           key: bazel-bin-v1-${{ env.PR_SHA }}-${{ hashFiles('harness/real/force-copy.patch') }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          git config --global core.autocrlf false
-          git config --global core.longpaths true
           "BAZEL_SH=C:\msys64\usr\bin\bash.exe" >> $env:GITHUB_ENV
           C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed zip unzip patch diffutils
       - if: steps.cache.outputs.cache-hit != 'true'
