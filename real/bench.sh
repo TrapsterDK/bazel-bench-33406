@@ -67,7 +67,10 @@ for ((r = 0; r < ROUNDS; r++)); do
   if ((r % 2 == 0)); then order=(link copy); else order=(copy link); fi
   for pos in 0 1; do
     arm=${order[$pos]}
-    # A fresh server and an empty output base every round (the repository cache is kept).
+    # A fresh server and an empty output base every round (the repository cache is kept). Shut
+    # down first: the previous server may still be emptying sandbox trash in the background, and
+    # an expunge that races with it fails with "No such file or directory".
+    bz "$arm" shutdown
     bz "$arm" clean --expunge
     t0=$(now)
     bz "$arm" build "${flags[@]}" --profile="$RES/prof-$arm-$r.json.gz" \
