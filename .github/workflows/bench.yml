@@ -13,9 +13,12 @@ on:
       rounds:
         description: Rounds per job (arm order rotates every round)
         default: "10"
-      cases:
-        description: Microbench cases, <bytes>x<count>
-        default: "1024x1000,1024x10000,1048576x1000,1048576x10000,104857600x100"
+      cases_small:
+        description: Microbench cases for the first job set, <bytes>x<count>
+        default: "1024x1000,1024x10000,1048576x1000,1048576x10000"
+      cases_large:
+        description: Microbench cases for the second job set (empty to skip)
+        default: "104857600x1000"
       real:
         description: Also build Bazel at the PR head and run the path mapped Java build
         default: "true"
@@ -51,8 +54,9 @@ jobs:
       matrix:
         os: ${{ fromJSON(needs.setup.outputs.oses) }}
         defender: ${{ fromJSON(needs.setup.outputs.defender) }}
+        set: [small, large]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 300
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - name: JDK (the one Bazel embeds)
@@ -69,6 +73,7 @@ jobs:
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\res" | Out-Null
           ./micro/env.ps1 -Mode ${{ matrix.defender }} -Work "$env:RUNNER_TEMP\lb" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\env.txt"
       - name: Limitations
+        if: matrix.set == 'small'
         shell: pwsh
         run: |
           ./micro/volumes.ps1 -Root "$env:RUNNER_TEMP\vol" -ArgsFile "$env:RUNNER_TEMP\probe-args.txt" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\volumes.txt"
@@ -76,16 +81,18 @@ jobs:
           & $env:JAVA_BIN micro/Probe.java "$env:RUNNER_TEMP\probe" @a *>&1 | Tee-Object "$env:RUNNER_TEMP\res\probe.txt"
           ./micro/ctime.ps1 -Dir "$env:RUNNER_TEMP\ctime" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\ctime.txt"
       - name: Microbench
+        if: matrix.set == 'small' || inputs.cases_large != ''
         shell: pwsh
         run: |
+          $cases = if ("${{ matrix.set }}" -eq "small") { "${{ inputs.cases_small }}" } else { "${{ inputs.cases_large }}" }
           & $env:JAVA_BIN micro/LinkBench.java "$env:RUNNER_TEMP\lb" "$env:RUNNER_TEMP\res\micro.tsv" `
-            ${{ inputs.rounds }} "${{ inputs.cases }}" link,copy,symlink "${{ matrix.os }}/${{ matrix.defender }}" *>&1 |
+            ${{ inputs.rounds }} $cases link,copy,symlink "${{ matrix.os }}/${{ matrix.defender }}" *>&1 |
             Tee-Object "$env:RUNNER_TEMP\res\micro.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: micro-${{ matrix.os }}-${{ matrix.defender }}
+          name: micro-${{ matrix.os }}-${{ matrix.defender }}-${{ matrix.set }}
           path: ${{ runner.temp }}/res
 
   build:

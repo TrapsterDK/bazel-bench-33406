@@ -21,7 +21,7 @@ assign letter=$Letter
   diskpart /s $dp | Select-String -Pattern "error|succe|DiskPart" | ForEach-Object { "  [$Name] $_" }
   if ($Fs -eq "devdrive") {
     try {
-      Format-Volume -DriveLetter $Letter -DevDrive -FileSystemLabel $Name -Confirm:$false -Force -ErrorAction Stop | Out-Null
+      Format-Volume -DriveLetter $Letter -FileSystem ReFS -DevDrive -NewFileSystemLabel $Name -Confirm:$false -Force -ErrorAction Stop | Out-Null
       "  [$Name] Format-Volume -DevDrive succeeded"
       fsutil devdrv query "$($Letter):"
     } catch {

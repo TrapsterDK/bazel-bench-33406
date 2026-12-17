@@ -69,6 +69,11 @@ public class LinkBench {
       for (int r = 0; r < rounds; r++) {
         for (int ci = 0; ci < cases.size(); ci++) {
           Case c = cases.get(ci);
+          long free = Files.getFileStore(work).getUsableSpace();
+          if (arms.contains("copy") && free < c.size * c.count + (1L << 30)) {
+            System.out.printf("round %d %dB x %d skipped: %d bytes free%n", r, c.size, c.count, free);
+            continue;
+          }
           List<String> order = rotated(arms, r + ci);
           for (int pos = 0; pos < order.size(); pos++) {
             String arm = order.get(pos);

@@ -79,10 +79,11 @@ public class Probe {
     }
 
     // Link count limit, and whether the failure is an IOException that Bazel's fallback catches.
-    check("max-links:work", () -> maxLinks(work.resolve("many")));
+    check("max-links:work", () -> maxLinks(work.resolve("many"), 5000));
     for (String k : List.of("refs", "devdrive", "smb")) {
       if (roots.containsKey(k)) {
-        check("max-links:" + k, () -> maxLinks(roots.get(k).resolve("many")));
+        int limit = k.equals("smb") ? 5000 : 70000;
+        check("max-links:" + k, () -> maxLinks(roots.get(k).resolve("many"), limit));
       }
     }
 
@@ -152,6 +153,13 @@ public class Probe {
       try (SeekableByteChannel ch =
           Files.newByteChannel(p[0], StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)) {
         return tryDelete(p[1]);
+      }
+    });
+    check("control:delete-source-name-while-open-NOSHARE_DELETE", () -> {
+      Path[] p = pair(work, "o0");
+      try (SeekableByteChannel ch =
+          Files.newByteChannel(p[0], StandardOpenOption.READ, ExtendedOpenOption.NOSHARE_DELETE)) {
+        return tryDelete(p[0]);
       }
     });
     check("delete-link-while-source-open:java.io.FileInputStream", () -> {
@@ -266,13 +274,13 @@ public class Probe {
     }
   }
 
-  static String maxLinks(Path dir) throws IOException {
+  static String maxLinks(Path dir, int limit) throws IOException {
     Files.createDirectories(dir);
     Path s = Files.writeString(dir.resolve("src"), "x");
     int n = 0;
-    String failure = "none up to 5000 links";
+    String failure = "none up to " + limit + " links";
     long t0 = System.nanoTime();
-    for (; n < 5000; n++) {
+    for (; n < limit; n++) {
       try {
         Files.createLink(dir.resolve("l" + n), s);
       } catch (Exception e) {

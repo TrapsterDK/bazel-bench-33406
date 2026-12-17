@@ -96,7 +96,7 @@ def profile_sums(path):
     out = defaultdict(lambda: [0.0, 0])
     for e in events:
         n = e.get("name", "")
-        if e.get("ph") == "X" and n.startswith("sandbox."):
+        if e.get("ph") == "X" and (n.startswith("sandbox.") or n.startswith("trashPath.")):
             out[n][0] += e.get("dur", 0) / 1e3
             out[n][1] += 1
     return out
@@ -117,6 +117,7 @@ for d in sorted(glob.glob(os.path.join(root, "real-*"))):
         prof = profile_sums(os.path.join(d, "prof-%s-%s.json.gz" % k))
         per[k]["inputs_ms"] = prof.get("sandbox.createInputs", [0, 0])[0]
         per[k]["delete_ms"] = prof.get("sandbox.delete", [0, 0])[0]
+        per[k]["trash_ms"] = prof.get("trashPath.deleteTree", [0, 0])[0]
     sp = defaultdict(list)
     for s in spawns:
         if s["runner"] == "hardlink-sandbox":
@@ -134,6 +135,7 @@ for d in sorted(glob.glob(os.path.join(root, "real-*"))):
         ("setup_med_ms", "per-spawn setup time (ms)"),
         ("inputs_ms", "sum of sandbox.createInputs (ms)"),
         ("delete_ms", "sum of sandbox.delete (ms)"),
+        ("trash_ms", "sum of background trashPath.deleteTree (ms)"),
         ("total_sum_s", "sum of spawn total time (s)"),
         ("noop_s", "no-op rebuild wall time (s)"),
     ]
