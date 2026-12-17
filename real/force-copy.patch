@@ -1,0 +1,20 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java b/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java
+index a5a24de..18e134e 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java
+@@ -100,8 +100,15 @@ public class HardlinkedSandboxedSpawn extends AbstractContainerizingSandboxedSpa
+     return false;
+   }
+ 
++  // Benchmark only: -Dbench.hardlink_sandbox.force_copy=true takes the copy fallback for every file.
++  private static final boolean BENCH_FORCE_COPY =
++      Boolean.getBoolean("bench.hardlink_sandbox.force_copy");
++
+   private void hardLinkOrCopy(Path source, Path target) throws IOException {
+     try {
++      if (BENCH_FORCE_COPY) {
++        throw new IOException("bench: forced copy");
++      }
+       source.createHardLink(target);
+     } catch (IOException e) {
+       if (sandboxDebug) {

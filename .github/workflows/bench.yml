@@ -1,0 +1,185 @@
+# Measures hard links on Windows for bazelbuild/bazel#33406. See README.md.
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      oses:
+        description: Comma-separated runner images
+        default: "windows-latest,windows-2025"
+      defender:
+        description: "Comma-separated Defender modes: default (runner image as is), strict (no exclusions)"
+        default: "default,strict"
+      rounds:
+        description: Rounds per job (arm order rotates every round)
+        default: "10"
+      cases:
+        description: Microbench cases, <bytes>x<count>
+        default: "1024x1000,1024x10000,1048576x1000,1048576x10000,104857600x100"
+      real:
+        description: Also build Bazel at the PR head and run the path mapped Java build
+        default: "true"
+
+permissions:
+  contents: read
+
+env:
+  MSYS_NO_PATHCONV: "1"
+  MSYS2_ARG_CONV_EXCL: "*"
+  BAZEL_REPO: TrapsterDK/bazel
+  # Head of bazelbuild/bazel#33406 (branch win-path-mapping-hardlink-sandbox).
+  PR_SHA: 96ccff030d5f06dca0faf40575a967ffd0083588
+  # The JDK that Bazel embeds at that commit (repositories.bzl).
+  JDK_URL: https://cdn.azul.com/zulu/bin/zulu27.30.201-ca-jdk27.0.1.1-win_x64.zip
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      oses: ${{ steps.s.outputs.oses }}
+      defender: ${{ steps.s.outputs.defender }}
+    steps:
+      - id: s
+        run: |
+          echo "oses=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split(",")))' '${{ inputs.oses }}')" >> "$GITHUB_OUTPUT"
+          echo "defender=$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split(",")))' '${{ inputs.defender }}')" >> "$GITHUB_OUTPUT"
+
+  micro:
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.setup.outputs.oses) }}
+        defender: ${{ fromJSON(needs.setup.outputs.defender) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: JDK (the one Bazel embeds)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest $env:JDK_URL -OutFile "$env:RUNNER_TEMP\jdk.zip"
+          Expand-Archive "$env:RUNNER_TEMP\jdk.zip" "$env:RUNNER_TEMP\jdk"
+          $java = (Get-ChildItem "$env:RUNNER_TEMP\jdk\*\bin\java.exe").FullName
+          "JAVA_BIN=$java" >> $env:GITHUB_ENV
+          & $java -version
+      - name: Environment and Defender
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\res" | Out-Null
+          ./micro/env.ps1 -Mode ${{ matrix.defender }} -Work "$env:RUNNER_TEMP\lb" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\env.txt"
+      - name: Limitations
+        shell: pwsh
+        run: |
+          ./micro/volumes.ps1 -Root "$env:RUNNER_TEMP\vol" -ArgsFile "$env:RUNNER_TEMP\probe-args.txt" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\volumes.txt"
+          $a = @(Get-Content "$env:RUNNER_TEMP\probe-args.txt" | Where-Object { $_ })
+          & $env:JAVA_BIN micro/Probe.java "$env:RUNNER_TEMP\probe" @a *>&1 | Tee-Object "$env:RUNNER_TEMP\res\probe.txt"
+          ./micro/ctime.ps1 -Dir "$env:RUNNER_TEMP\ctime" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\ctime.txt"
+      - name: Microbench
+        shell: pwsh
+        run: |
+          & $env:JAVA_BIN micro/LinkBench.java "$env:RUNNER_TEMP\lb" "$env:RUNNER_TEMP\res\micro.tsv" `
+            ${{ inputs.rounds }} "${{ inputs.cases }}" link,copy,symlink "${{ matrix.os }}/${{ matrix.defender }}" *>&1 |
+            Tee-Object "$env:RUNNER_TEMP\res\micro.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: micro-${{ matrix.os }}-${{ matrix.defender }}
+          path: ${{ runner.temp }}/res
+
+  build:
+    if: inputs.real == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: out
+          key: bazel-bin-v1-${{ env.PR_SHA }}-${{ hashFiles('harness/real/force-copy.patch') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          "BAZEL_SH=C:\msys64\usr\bin\bash.exe" >> $env:GITHUB_ENV
+          C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed zip unzip patch diffutils
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BAZEL_REPO }}
+          ref: ${{ env.PR_SHA }}
+          path: src
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build Bazel (PR head + bench-only force-copy switch)
+        shell: bash
+        working-directory: src
+        run: |
+          git apply ../harness/real/force-copy.patch
+          git diff --stat
+          bazel --output_user_root=C:/bb build -c opt --color=no --curses=no \
+            --repo_env=BAZEL_MSVC_RUNTIME_VISUAL_STUDIO_EULA=1 --repo_env=BAZEL_WINDOWS_SDK_EULA=1 \
+            //src:bazel.exe
+          mkdir -p ../out && cp bazel-bin/src/bazel.exe ../out/
+          ../out/bazel.exe --nohome_rc --output_user_root="$RUNNER_TEMP/v" version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bazel-pr33406
+          path: out/bazel.exe
+
+  real:
+    needs: [setup, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.setup.outputs.oses) }}
+        defender: ${{ fromJSON(needs.setup.outputs.defender) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/download-artifact@v4
+        with:
+          name: bazel-pr33406
+          path: bin
+      - name: Environment and Defender
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\res" | Out-Null
+          ./harness/micro/env.ps1 -Mode ${{ matrix.defender }} -Work "$env:RUNNER_TEMP\rb" *>&1 | Tee-Object "$env:RUNNER_TEMP\res\env.txt"
+      - name: Path mapped Java build, hard links vs forced copies
+        shell: bash
+        run: |
+          # Workspace, output bases and repository cache on one volume, so that every input can be
+          # hard linked.
+          python harness/real/gen_workspace.py "$RUNNER_TEMP/rb/ws"
+          harness/real/bench.sh "$PWD/bin/bazel.exe" "$RUNNER_TEMP/rb/ws" "$RUNNER_TEMP/res" "${{ inputs.rounds }}" "$RUNNER_TEMP/rb"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-${{ matrix.os }}-${{ matrix.defender }}
+          path: ${{ runner.temp }}/res
+
+  summarize:
+    needs: [micro, real]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: res
+      - run: |
+          python3 summarize.py res | tee summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary
+          path: summary.md
