@@ -52,7 +52,7 @@ def fetch(tree, config, name):
                 peak[0] = max(peak[0], s); peak[1] = max(peak[1], total)
             except psutil.Error: pass
             stop.wait(0.05)
-    t = threading.Thread(target=sample); t.start()
+    t = threading.Thread(target=sample, daemon=True); t.start()
     start = time.perf_counter()
     out = bazel(tree, ["fetch", "--repo=@macos_sdk", "--lockfile_mode=off", "--repo_contents_cache=",
                        f"--repository_cache={ROOT}/rc", "--curses=no", f"--profile={LOGS}/{name}.profile.gz"], config, name)

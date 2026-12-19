@@ -34,6 +34,12 @@ with tarfile.open(f"{root}/sdk.tar.xz", "w:xz", preset=0) as out:
         elif mode & 0o170000 == 0o120000: t.type = tarfile.SYMTYPE; t.linkname = body.decode(); links += 1
         else: t.size = file_size
         out.addfile(t, io.BytesIO(body) if t.size else None)
+    if sys.argv[2:]:
+        # Without the fix, the fetch fails when nothing matches one of the rule's patterns, so to compare
+        # the two, give each pattern a match.
+        for f in "AppKit CoreFoundation Foundation IOKit Kernel Metal OSLog Python Ruby Security SystemConfiguration Tk".split():
+            for d in ["System/Library/PrivateFrameworks", "System/Cryptexes/OS/System/Library/Frameworks"]:
+                out.addfile(tarfile.TarInfo(f"MacOSX26.5.sdk/{d}/{f}.framework/x"))
 print("symlinks in sdk.tar.xz:", links)
 sha = hashlib.sha256(open(f"{root}/sdk.tar.xz", "rb").read()).hexdigest()
 tag = f'''osx.from_archive(
