@@ -80,39 +80,8 @@ def disk(path):
             size += (s.st_size + 4095) // 4096 * 4096 if WIN else s.st_blocks * 512
     return dict(mb=size / 1e6, entries=files, symlinks=links)
 
-def bsdtar(tree):
-    import glob
-    return glob.glob(f"{ob(tree)}/external/*bsd_tar_toolchains_*/tar*")[0]
-
 def make_tar_variants():
-    """Makes a tar.xz of the SDK, with its symlinks, and trees that use it."""
-    import hashlib, glob, struct
-    pkg = [p for p in glob.glob(f"{ROOT}/rc/content_addressable/sha256/debe353b*/file")][0]
-    pkgutil = glob.glob(f"{ob('new')}/external/*toolchain-extra-prebuilts-*/bin/pkgutil*")[0]
-    work = f"{ROOT}/mk"; os.makedirs(work)
-    subprocess.run([pkgutil, "--include", "Payload", "--expand", pkg, work + "/x"], check=True)
-    data = open(work + "/x/Payload", "rb").read()
-    i = 12
-    with open(work + "/payload", "wb") as f:
-        while i < len(data):
-            n = struct.unpack(">Q", data[i + 8:i + 16])[0]
-            f.write(data[i + 16:i + 16 + n]); i += 16 + n
-    tar = f"{ROOT}/sdk.tar.xz"
-    subprocess.run([bsdtar("new"), "-cJf", tar, "--options=xz:compression-level=1", "--strip-components", "5",
-                    "--include", SDK + "/*", "@" + work + "/payload"], check=True)
-    rmtree(work)
-    sha = hashlib.sha256(open(tar, "rb").read()).hexdigest()
-    print("sdk.tar.xz", os.path.getsize(tar), sha)
+    """Makes old-tar and new-tar, which take the SDK from a tar.xz of the package, with its symlinks."""
     for v in ["old", "new"]:
-        shutil.copytree(f"{ROOT}/{v}", f"{ROOT}/{v}-tar", ignore=shutil.ignore_patterns(".git"))
-        p = f"{ROOT}/{v}-tar/MODULE.bazel"
-        s = open(p, encoding="utf-8").read()
-        a = s.index("osx.from_archive("); b = s.index("\n)\n", a) + 3
-        s = s[:a] + f'''osx.from_archive(
-    sha256 = "{sha}",
-    strip_prefix = "MacOSX26.5.sdk",
-    type = "tar.xz",
-    urls = ["file:///{tar.lstrip('/')}"],
-)
-''' + s[b:]
-        open(p, "w", encoding="utf-8", newline="\n").write(s)
+        shutil.copytree(f"{ROOT}/{v}", f"{ROOT}/{v}-tar", ignore=shutil.ignore_patterns(".git", "e2e", "examples"))
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdk_tar.py"), ROOT, "old-tar", "new-tar"], check=True)

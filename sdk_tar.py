@@ -1,8 +1,8 @@
-"""Makes <root>/sdk.tar.xz from Apple's package, with its symlinks, and makes <root>/tar use it."""
+"""Makes <root>/sdk.tar.xz from Apple's package, with its symlinks, and makes the trees in it use it: sdk_tar.py <root> [tree]..."""
 import hashlib, lzma, os, re, struct, subprocess, sys, tarfile, urllib.request, zlib, io
 import xml.etree.ElementTree as ET
-root = sys.argv[1]
-module = open(f"{root}/tar/MODULE.bazel", encoding="utf-8").read()
+root, trees = sys.argv[1], sys.argv[2:] or ["tar"]
+module = open(f"{root}/{trees[0]}/MODULE.bazel", encoding="utf-8").read()
 a = module.index("osx.from_archive("); b = module.index("\n)\n", a) + 3
 tag = module[a:b]
 pkg = urllib.request.urlopen(re.search(r'"(https://swcdn[^"]+)"', tag)[1]).read()
@@ -36,11 +36,14 @@ with tarfile.open(f"{root}/sdk.tar.xz", "w:xz", preset=0) as out:
         out.addfile(t, io.BytesIO(body) if t.size else None)
 print("symlinks in sdk.tar.xz:", links)
 sha = hashlib.sha256(open(f"{root}/sdk.tar.xz", "rb").read()).hexdigest()
-module = module[:a] + f'''osx.from_archive(
+tag = f'''osx.from_archive(
     sha256 = "{sha}",
     strip_prefix = "MacOSX26.5.sdk",
     type = "tar.xz",
     urls = ["file:///{root.lstrip('/')}/sdk.tar.xz"],
 )
-''' + module[b:]
-open(f"{root}/tar/MODULE.bazel", "w", encoding="utf-8", newline="\n").write(module)
+'''
+for tree in trees:
+    module = open(f"{root}/{tree}/MODULE.bazel", encoding="utf-8").read()
+    a = module.index("osx.from_archive("); b = module.index("\n)\n", a) + 3
+    open(f"{root}/{tree}/MODULE.bazel", "w", encoding="utf-8", newline="\n").write(module[:a] + tag + module[b:])
