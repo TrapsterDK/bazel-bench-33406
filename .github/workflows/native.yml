@@ -1,0 +1,41 @@
+name: macos sdk proof
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: ${{ matrix.code }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-11-arm]
+        code: [main, fix]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -ex
+          mkdir -p /c/w && cp *.ps1 /c/w
+          arch=amd64; [ "$RUNNER_ARCH" = ARM64 ] && arch=arm64
+          gh release download -R bazelbuild/bazelisk v1.27.0 -p "bazelisk-windows-$arch.exe" -O /c/w/bazel.exe
+          ./proof.sh C:/w ${{ matrix.code }}
+      - name: test as a standard user without the symlink right
+        shell: pwsh
+        run: ./as-user.ps1 C:\w\test.ps1
+  unix:
+    name: ${{ matrix.code }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+        code: [main, fix]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./proof.sh /tmp/w ${{ matrix.code }}
+      - run: ./unix.sh /tmp/w

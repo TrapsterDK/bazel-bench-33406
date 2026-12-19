@@ -1,0 +1,28 @@
+$env:USERPROFILE = 'C:\Users\plain'; $env:HOME = $env:USERPROFILE
+$env:TEMP = 'C:\w\tmp'; $env:TMP = $env:TEMP
+$env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"; $env:APPDATA = "$env:USERPROFILE\AppData\Roaming"
+$env:BAZEL_SH = 'C:\Program Files\Git\bin\bash.exe'
+$env:MSYS2_ARG_CONV_EXCL = '*'
+$null = New-Item -ItemType Directory -Force $env:TEMP
+whoami
+whoami /priv
+Set-Content C:\w\tmp\target.txt x
+Remove-Item C:\w\tmp\probe, C:\w\tmp\probe2 -ErrorAction Ignore
+cmd /c mklink C:\w\tmp\probe C:\w\tmp\target.txt
+$mklink = $LASTEXITCODE
+try { $null = [IO.File]::CreateSymbolicLink('C:\w\tmp\probe2', 'C:\w\tmp\target.txt'); 'created a symlink'; exit 99 } catch { "creating a symlink fails: $_" }
+if ($mklink -eq 0) { 'mklink created a symlink'; exit 99 }
+$b = @('--nohome_rc', '--output_user_root=C:/w/b')
+$o = @('--lockfile_mode=off', '--repo_contents_cache=', '--curses=no', '--show_progress_rate_limit=30')
+$failed = 0
+foreach ($sdk in 'pkg', 'tar') {
+  Set-Location "C:\w\$sdk"
+  "=== SDK from the $sdk : bazel test"
+  C:\w\bazel.exe @b test @o --enable_runfiles --keep_going --test_output=all //tests/macos_sdk/...
+  "=== SDK from the $sdk : bazel test: exit code $LASTEXITCODE"; $failed += $LASTEXITCODE
+  C:\w\bazel.exe @b build @o '--platforms=@llvm//platforms:macos_aarch64' //proof:main
+  "=== SDK from the $sdk : cross build: exit code $LASTEXITCODE"; $failed += $LASTEXITCODE
+  & 'C:\Program Files\Git\usr\bin\file.exe' (C:\w\bazel.exe @b cquery @o '--platforms=@llvm//platforms:macos_aarch64' --output=files //proof:main 2>$null)
+  C:\w\bazel.exe @b shutdown
+}
+exit [Math]::Min($failed, 1)
