@@ -20,6 +20,11 @@ foreach ($sdk in 'pkg', 'tar') {
   "=== SDK from the $sdk : bazel test"
   C:\w\bazel.exe @b test @o --enable_runfiles --keep_going --test_output=all //tests/macos_sdk/...
   "=== SDK from the $sdk : bazel test: exit code $LASTEXITCODE"; $failed += $LASTEXITCODE
+  foreach ($kind in 'pkg', 'tar') {
+    $ob = C:\w\bazel.exe @b info output_base 2>$null
+    Get-ChildItem "$ob\external\+macos_sdk_test_archives+macos_sdk_test_$kind\sysroot\usr\include" | ForEach-Object {
+      "extracted from the small ${kind}: " + (($_.Name.ToCharArray() | ForEach-Object { if ([int]$_ -gt 126) { '<U+{0:X4}>' -f [int]$_ } else { $_ } }) -join '') + " size $($_.Length)" }
+  }
   C:\w\bazel.exe @b build @o '--platforms=@llvm//platforms:macos_aarch64' //proof:main
   "=== SDK from the $sdk : cross build: exit code $LASTEXITCODE"; $failed += $LASTEXITCODE
   & 'C:\Program Files\Git\usr\bin\file.exe' (C:\w\bazel.exe @b cquery @o '--platforms=@llvm//platforms:macos_aarch64' --output=files //proof:main 2>$null)

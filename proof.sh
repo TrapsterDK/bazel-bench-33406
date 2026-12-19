@@ -14,6 +14,10 @@ if [ "$2" = main ]; then
 fi
 # The tests are for Linux hosts only because this repo's CI runs //tests/... there.
 perl -ni -e 'print unless /target_compatible_with/' tests/macos_sdk/BUILD.bazel
+case $(uname) in MINGW*|MSYS*)
+  # bash and the runfiles would also have to pass on the non-ASCII name; test.ps1 prints what was extracted.
+  perl -ni -e "print unless /(link|file) \\xc3\\xa9/" tests/macos_sdk/BUILD.bazel ;;
+esac
 cp -r "$here/proof" proof
 git status --short
 cd ..

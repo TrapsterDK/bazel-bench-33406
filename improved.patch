@@ -62,12 +62,24 @@ index a0557ebb..5a8faed4 100644
              )
 diff --git a/extract_without_symlinks.bzl b/extract_without_symlinks.bzl
 new file mode 100644
-index 00000000..556c4f28
+index 00000000..bbe74ad3
 --- /dev/null
 +++ b/extract_without_symlinks.bzl
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,190 @@
 +load("@bazel_lib//lib:repo_utils.bzl", "repo_utils")
 +load("@bazel_skylib//lib:paths.bzl", "paths")
++
++# Starlark has no function that turns a number into the byte.
++_BYTES = (
++    "\000\001\002\003\004\005\006\007\010\011\012\013\014\015\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037" +
++    "\040\041\042\043\044\045\046\047\050\051\052\053\054\055\056\057\060\061\062\063\064\065\066\067\070\071\072\073\074\075\076\077" +
++    "\100\101\102\103\104\105\106\107\110\111\112\113\114\115\116\117\120\121\122\123\124\125\126\127\130\131\132\133\134\135\136\137" +
++    "\140\141\142\143\144\145\146\147\150\151\152\153\154\155\156\157\160\161\162\163\164\165\166\167\170\171\172\173\174\175\176\177" +
++    "\200\201\202\203\204\205\206\207\210\211\212\213\214\215\216\217\220\221\222\223\224\225\226\227\230\231\232\233\234\235\236\237" +
++    "\240\241\242\243\244\245\246\247\250\251\252\253\254\255\256\257\260\261\262\263\264\265\266\267\270\271\272\273\274\275\276\277" +
++    "\300\301\302\303\304\305\306\307\310\311\312\313\314\315\316\317\320\321\322\323\324\325\326\327\330\331\332\333\334\335\336\337" +
++    "\340\341\342\343\344\345\346\347\350\351\352\353\354\355\356\357\360\361\362\363\364\365\366\367\370\371\372\373\374\375\376\377"
++)
 +
 +def host_bsdtar(rctx):
 +    """Returns the path of the bsdtar that runs on the host."""
@@ -78,12 +90,7 @@ index 00000000..556c4f28
 +def _decode(mtree_path):
 +    """Decodes the escapes of an mtree path, such as \\040 for a space."""
 +    parts = mtree_path.split("\\")
-+
-+    # Only JSON can turn the number of a byte into the byte.
-+    return parts[0] + "".join([
-+        json.decode('"\\u00%s"' % ("0%x" % int(part[:3], 8))[-2:]) + part[3:]
-+        for part in parts[1:]
-+    ])
++    return parts[0] + "".join([_BYTES[int(part[:3], 8)] + part[3:] for part in parts[1:]])
 +
 +def parse_mtree(mtree):
 +    """Parses the output of bsdtar with the mtree keywords type and link.
@@ -116,13 +123,34 @@ index 00000000..556c4f28
 +    return ["/".join(parts[:i + 1]) for i in range(len(parts))]
 +
 +def _resolve(path, symlinks):
-+    for _ in range(40):  # As many symlinks as Linux follows.
-+        links = [prefix for prefix in _prefixes(path) if prefix in symlinks]
-+        if not links:
++    """Follows the symlinks in a path like the OS does.
++
++    Returns:
++        The path without symlinks, which is empty for a loop or a path outside the archive.
++    """
++    real = []
++    pending = path.split("/")[::-1]
++    followed = 0
++    for _ in range(1 << 30):
++        if not pending:
 +            break
-+        link = links[0]
-+        path = paths.normalize(paths.join(paths.dirname(link), symlinks[link], path[len(link) + 1:]))
-+    return path
++        part = pending.pop()
++        if part == "..":
++            if not real:
++                return ""
++
++            # A symlink before the ".." is followed already, so this is the parent of its target.
++            real.pop()
++        elif part not in ["", "."]:
++            target = symlinks.get("/".join(real + [part]))
++            if target == None:
++                real.append(part)
++            elif followed == 40 or target.startswith("/"):  # Linux follows 40 symlinks.
++                return ""
++            else:
++                followed += 1
++                pending.extend(target.split("/")[::-1])
++    return "/".join(real)
 +
 +def files_behind_symlinks(files, symlinks):
 +    """Finds the files that can be reached through symlinks.
@@ -152,7 +180,7 @@ index 00000000..556c4f28
 +            real = _resolve(real, symlinks)
 +
 +            # Ruby.framework has a symlink to the directory that holds it, which has no end.
-+            if any([link.startswith(real + "/") for link in followed]):
++            if not real or any([link.startswith(real + "/") for link in followed]):
 +                continue
 +        if real in files:
 +            found[path] = real
@@ -180,6 +208,8 @@ index 00000000..556c4f28
 +def extract_without_symlinks(rctx, archive, args, dst):
 +    """Extracts an archive, with hard links to the files behind its symlinks instead of the symlinks.
 +
++    Where the filesystem has no hard links, they are copies.
++
 +    Windows only creates symlinks with a privilege, and needs to know whether the target is a
 +    directory, which archives don't say. Symlinks that lead to nothing in the archive are dropped.
 +
@@ -203,6 +233,8 @@ index 00000000..556c4f28
 +    run("-cf", ".downloaded.mtree", "--format=mtree", "--options=!all,type,link", "@.downloaded.tar")
 +    files, symlinks = parse_mtree(rctx.read(".downloaded.mtree"))
 +    rctx.delete(".downloaded.mtree")
++    if not files:
++        fail("No file in the archive matches strip_prefix and includes: {}".format(" ".join(args)))
 +
 +    excludes = dst + "/.downloaded.symlinks"
 +    rctx.file(excludes, "".join([exact_pattern(link) + "\n" for link in symlinks]), legacy_utf8 = False)
@@ -211,9 +243,19 @@ index 00000000..556c4f28
 +    rctx.delete(".downloaded.tar")
 +
 +    # -k keeps the files that the links lead to, which are empty in this archive.
-+    rctx.file(".downloaded.links", _hard_links_archive(files_behind_symlinks(files, symlinks)), legacy_utf8 = False)
-+    run("-xkf", ".downloaded.links", "-C", dst)
++    sources = files_behind_symlinks(files, symlinks)
++    rctx.file(".downloaded.links", _hard_links_archive(sources), legacy_utf8 = False)
++    res = rctx.execute([bsdtar, "-xkf", ".downloaded.links", "-C", dst])
 +    rctx.delete(".downloaded.links")
++    if res.return_code != 0:
++        # Some filesystems, such as exFAT, have no hard links.
++        for path, source in sources.items():
++            rctx.file(
++                dst + "/" + path,
++                rctx.read(dst + "/" + source),
++                executable = False,
++                legacy_utf8 = False,
++            )
 diff --git a/http_bsdtar_archive.bzl b/http_bsdtar_archive.bzl
 index e4c29e5e..6be24e23 100644
 --- a/http_bsdtar_archive.bzl
@@ -385,12 +427,20 @@ index 8724ec5a..69ef97f9 100644
  
 diff --git a/tests/macos_sdk/BUILD.bazel b/tests/macos_sdk/BUILD.bazel
 new file mode 100644
-index 00000000..1969488a
+index 00000000..b1ff6dbd
 --- /dev/null
 +++ b/tests/macos_sdk/BUILD.bazel
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,64 @@
 +load("@rules_shell//shell:sh_test.bzl", "sh_test")
-+load(":extract_without_symlinks_test.bzl", "special_characters_test", "symlink_loops_test")
++load(":extract_without_symlinks_test.bzl", "empty_archive_test", "parent_of_symlink_test", "special_characters_test", "symlink_loops_test")
++
++empty_archive_test(
++    name = "empty_archive_test",
++)
++
++parent_of_symlink_test(
++    name = "parent_of_symlink_test",
++)
 +
 +special_characters_test(
 +    name = "special_characters_test",
@@ -410,9 +460,14 @@ index 00000000..1969488a
 +    "System/Library/Frameworks/Foundation.framework/Versions/C/Foundation.tbd",
 +]
 +
-+_SPECIAL_CHARACTERS = [
++# What only the small SDKs have: special characters, and the parent of a linked directory.
++_SMALL_SDK_LINKS = _LINKS + [
 +    "'usr/include/link [1] $$.h'",
 +    "'usr/include/file [1] $$.h'",
++    "'usr/include/link é.h'",
++    "'usr/include/file é.h'",
++    "usr/include/parent.h",
++    "usr/lib/parent.h",
 +]
 +
 +[
@@ -431,12 +486,12 @@ index 00000000..1969488a
 +        (
 +            "pkg_symlinks_test",
 +            "@macos_sdk_test_pkg//:sysroot",
-+            _LINKS + _SPECIAL_CHARACTERS,
++            _SMALL_SDK_LINKS,
 +        ),
 +        (
 +            "tar_symlinks_test",
 +            "@macos_sdk_test_tar//:sysroot",
-+            _LINKS + _SPECIAL_CHARACTERS,
++            _SMALL_SDK_LINKS,
 +        ),
 +    ]
 +]
@@ -449,7 +504,7 @@ index 00000000..2346fd9a
 +exports_files(["sysroot"])
 diff --git a/tests/macos_sdk/archives.bzl b/tests/macos_sdk/archives.bzl
 new file mode 100644
-index 00000000..ebc8fcbf
+index 00000000..8d3df0b9
 --- /dev/null
 +++ b/tests/macos_sdk/archives.bzl
 @@ -0,0 +1,30 @@
@@ -467,7 +522,7 @@ index 00000000..ebc8fcbf
 +        name = "macos_sdk_test_pkg",
 +        dst = "sysroot",
 +        files = files,
-+        sha256 = "6fcb8abfdf4f44937417691b5adb5d1c574bf8a0591b2e3bdde3bdc9ffed5f62",
++        sha256 = "8848a85871157bedef93ea80fb31c46bc5d7977ccd22b60953851fc03d570d00",
 +        strip_prefix = "Payload/sdk",
 +        urls = [url("//tests/macos_sdk:sdk.pkg")],
 +    )
@@ -476,7 +531,7 @@ index 00000000..ebc8fcbf
 +        add_prefix = "sysroot",
 +        files = files,
 +        replace_symlinks = True,
-+        sha256 = "3285ede176d1227118baae588988689ff694ca41b40e277a33ce2999c7cad945",
++        sha256 = "f10ceedda375c155a3428cb8682da945fd9df34d86db794d4cf51df4d4d3ea29",
 +        strip_prefix = "sdk",
 +        urls = [url("//tests/macos_sdk:sdk.tar.xz")],
 +    )
@@ -485,14 +540,14 @@ index 00000000..ebc8fcbf
 +macos_sdk_test_archives = module_extension(_macos_sdk_test_archives_impl)
 diff --git a/tests/macos_sdk/extract_without_symlinks_test.bzl b/tests/macos_sdk/extract_without_symlinks_test.bzl
 new file mode 100644
-index 00000000..411e73ca
+index 00000000..93e9fabb
 --- /dev/null
 +++ b/tests/macos_sdk/extract_without_symlinks_test.bzl
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,87 @@
 +"""Tests for the functions of extract_without_symlinks that need no archive."""
 +
-+load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-+load("//:extract_without_symlinks.bzl", "exact_pattern", "files_behind_symlinks", "parse_mtree")
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
++load("//:extract_without_symlinks.bzl", "exact_pattern", "extract_without_symlinks", "files_behind_symlinks", "parse_mtree")
 +
 +def _special_characters_test_impl(ctx):
 +    env = unittest.begin(ctx)
@@ -505,14 +560,31 @@ index 00000000..411e73ca
 +        "./sdk/l\\134? type=link link=a\\040[b]/file",
 +        "./sdk/a\\040[b] type=dir",
 +        "./sdk/a\\040[b]/file type=file",
++        "./sdk/\\303\\251 type=file",
 +    ]))
-+    asserts.equals(env, ["sdk/a [b]/file"], files.keys())
++    asserts.equals(env, ["sdk/a [b]/file", "sdk/\303\251"], files.keys())
 +    asserts.equals(env, {"sdk/l *": "a [b]", "sdk/l\\?": "a [b]/file"}, symlinks)
 +    asserts.equals(env, ["^sdk/l \\*", "^sdk/l\\\\\\?"], [exact_pattern(path) for path in symlinks])
 +
 +    return unittest.end(env)
 +
 +special_characters_test = unittest.make(_special_characters_test_impl)
++
++def _parent_of_symlink_test_impl(ctx):
++    env = unittest.begin(ctx)
++
++    asserts.equals(
++        env,
++        {"include/foo.h": "other/foo.h", "include/linked/file": "other/dir/file"},
++        files_behind_symlinks(
++            {"foo.h": None, "other/dir/file": None, "other/foo.h": None},
++            {"include/foo.h": "linked/../foo.h", "include/linked": "../other/dir"},
++        ),
++    )
++
++    return unittest.end(env)
++
++parent_of_symlink_test = unittest.make(_parent_of_symlink_test_impl)
 +
 +def _symlink_loops_test_impl(ctx):
 +    env = unittest.begin(ctx)
@@ -530,16 +602,46 @@ index 00000000..411e73ca
 +    return unittest.end(env)
 +
 +symlink_loops_test = unittest.make(_symlink_loops_test_impl)
++
++def _empty_archive_impl(_ctx):
++    rctx = struct(
++        delete = lambda path: None,
++        execute = lambda command: struct(return_code = 0, stdout = "x86_64"),
++        os = struct(arch = "amd64", name = "linux"),
++        path = lambda label: "tar",
++        read = lambda path: "#mtree\n",
++    )
++    extract_without_symlinks(rctx, "archive", ["--include", "wrong/usr/**"], "sysroot")
++
++_empty_archive = rule(_empty_archive_impl)
++
++def _empty_archive_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    asserts.expect_failure(env, "No file in the archive matches strip_prefix and includes: --include wrong/usr/**")
++    return analysistest.end(env)
++
++_empty_archive_test = analysistest.make(_empty_archive_test_impl, expect_failure = True)
++
++def empty_archive_test(name):
++    _empty_archive(
++        name = name + "_subject",
++        tags = ["manual"],
++    )
++    _empty_archive_test(
++        name = name,
++        target_under_test = name + "_subject",
++    )
 diff --git a/tests/macos_sdk/make_archives.sh b/tests/macos_sdk/make_archives.sh
 new file mode 100755
-index 00000000..e4b19232
+index 00000000..a5ef3f6f
 --- /dev/null
 +++ b/tests/macos_sdk/make_archives.sh
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,35 @@
 +#!/bin/sh
 +# Writes sdk.pkg and sdk.tar.xz, small SDKs with the kinds of symlinks the real one has.
 +# Needs pkgbuild, so it only runs on macOS.
 +set -eu
++export LC_ALL=en_US.UTF-8
 +cd "$(dirname "$0")"
 +root=$(mktemp -d)
 +trap 'rm -rf "$root"' EXIT
@@ -550,6 +652,12 @@ index 00000000..e4b19232
 +ln -s pthread/pthread.h "$include/pthread.h"
 +echo special >"$include/file [1] \$.h"
 +ln -s 'file [1] $.h' "$include/link [1] \$.h"
++echo e >"$include/file é.h"
++ln -s 'file é.h' "$include/link é.h"
++mkdir -p "$root/sdk/usr/lib/linked"
++echo parent >"$root/sdk/usr/lib/parent.h"
++ln -s ../lib/linked "$include/linked"
++ln -s linked/../parent.h "$include/parent.h"
 +ln -s ../lib/missing.h "$include/missing.h"
 +
 +framework=$root/sdk/System/Library/Frameworks/Foundation.framework
@@ -566,93 +674,108 @@ index 00000000..e4b19232
 +pkgbuild --root "$root" --identifier sdk --compression latest --min-os-version 12.0 sdk.pkg
 diff --git a/tests/macos_sdk/sdk.pkg b/tests/macos_sdk/sdk.pkg
 new file mode 100644
-index 0000000000000000000000000000000000000000..d02f15182330c156bc5ebb4f0d49fdc230c8fab6
+index 0000000000000000000000000000000000000000..3851f03bc333581a448d93d1e8a7379247d95b32
 GIT binary patch
-literal 3393
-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
+literal 3873
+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
+LcEa#dAzSlb_lkvJ
 
 literal 0
 HcmV?d00001
 
 diff --git a/tests/macos_sdk/sdk.tar.xz b/tests/macos_sdk/sdk.tar.xz
 new file mode 100644
-index 0000000000000000000000000000000000000000..fc417da6a0b06cffc0036bcd5e6e3ccb7fb79014
+index 0000000000000000000000000000000000000000..f1296e75bbfbfd5dae2f23d43e071139303f193c
 GIT binary patch
-literal 560
-zcmV-00?+;ZH+ooF000E$*0e?f03iVu0001VFXf})H~#_eT>v?m3A646QGMr*aj|!+
-z$>>J6RE)FmXy+khNt$`3Jju2oZ_3cwG#0$5P<d;L%&zP@_oYZq^j~E5CG`qn2_?8R
-zI<N7k$sZZ*8pc`b-nEPe_W_fd3QgTfeM^cSgn_oL&)ET3{0Ytia}Udn+0J}iPNS(P
-zXoS^klzQP;F|5J-GVqvXyVe}r8l&(jM_u6(sRV)I($4lT*Mu0*F(e~zV`yl6Zwp;A
-z@uqJ>3nG`wP4Gy_;yCPI)>hLdt-nfQah>T#f%tDvs9k1vUQph9_$wBFuU72&(4rMd
-z|2-f%%>0?7%0s)~dU{T;_yJ5B(PpL=NI$ODRaijnf_peiw)HBOZRNnI$)U0Kl}32A
-zoaWCaSz^d0FaG9HW2b*fkKkpRfBG5*41)r?$^M+{e?j<aR}rpRSP4Y%Nn3Bd59wnK
-z&SJ&ipmDo`iZ__iMrfb703qz*JX`g^N3&I0LY0}#3m3Ye4HCx>naHycNceQ=a`!A6
-zi?CD%EZGOxJ(jV7J2Ha0km2ji3l~zmB;x?Mt@?QLTd-R)<%HWRK4jwbaMz4-ta^gI
-zMc=CB5CWDbCi^4O<89}^|NO+RO+_T!JGZHrgSDKMFn6Al+3YQ-Z@Qxhb&PL5yRqqR
-yN-ZvD_p+~|{b6C90000sT-G3EWP%d_0gD8HZ~y>pNDBM0#Ao{g000001X)@aofQlK
+literal 776
+zcmV+j1NZ#>H+ooF000E$*0e?f03iVu0001VFXf})QU3zST>v?m3A646QGMr*aj|!+
+z$>>J6RE)FmXy+khNt$^N4s$^Iioq1fi=L2fvm&rZ)rn3sITnhHMi|F_QGt5yDX0lo
+z6u<|6j=|uP5S`v@ML#o)x2SPSITA9erD+<VVT7jsy=R0>g~YFiX;2MF*nn>G>-2K#
+zK1&gAFTuXXN4x!ye@TGv1uX0L`Z_1La(MV+876ykRre4n+Svs~-M{;!TeStXu#$VX
+zEi$)p<}D6=NP_y-w+}b!ivTnvi`p)gV`j1GY>j#ded}IE#~5AMSf_cG)r9$(3>F_b
+zERoQ+&j?mQ>`fiPH{s+mtgFbookcq~$&U606rJHXd`5d<HNv1ZBzp*EXhKwYTo_$^
+z5+*S=20Q4r3dtPpwLBf?HfEbFH`WOqwN_1@0i5m!W$PP=dRt#7=RMQ>6J}7*h4pK2
+zB-*xMx6MIls?>_VV<|1bGlFR{s#cRMb|Rd}zt3dw??9^f9>}cd6Pl&2W?)coAM1Q#
+zKX<JE4UoM4?piba2a#N+r~sEf-Aad!UYp2u^^`qVFPfgTs+c5Kn_Bu}S&L73%JF^4
+z8Y%cKI<&vGywL2-HgS=`0(wm4oO_HPJLeWE+y-t|IE4+~UHFzdPF+3u^s$rdVgd`<
+zZr_BHf8;gHyM+DDHjKD4NCtxUZOa7BcX0fE8AF~hFxWL^|3pm*lC)|7<oc~*3SH$%
+zHp%7V=2X;{Ete=xuV75)(@@2wI5f;=RZ;`-nsHmFTt`*tDog$Y7ry!qufJaMajtTd
+z>Vr?FQW82xldF&|djusDpNSY4IF-nKk>{`Ate!zl<<XG|)h80h`Ma8TG+BFT7|Re8
+zaKqEQ*i^G187y^iaM>-##d~2z<<txN0}A4z4*IWmMmV<k$f72W2fQ@{2$zHmrrvp+
+z##t>|VPoha|C&fsErVj?O{JInRsaA_2B!1zPqg{~0ptaMqyYf`a8s<Y#Ao{g00000
+G1X)@%ZgdF%
 
 literal 0
 HcmV?d00001
