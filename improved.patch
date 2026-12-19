@@ -62,10 +62,10 @@ index a0557ebb..5a8faed4 100644
              )
 diff --git a/extract_without_symlinks.bzl b/extract_without_symlinks.bzl
 new file mode 100644
-index 00000000..bbe74ad3
+index 00000000..d5ddd88b
 --- /dev/null
 +++ b/extract_without_symlinks.bzl
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,195 @@
 +load("@bazel_lib//lib:repo_utils.bzl", "repo_utils")
 +load("@bazel_skylib//lib:paths.bzl", "paths")
 +
@@ -221,8 +221,12 @@ index 00000000..bbe74ad3
 +    """
 +    bsdtar = host_bsdtar(rctx)
 +
++    # The names in the cpio archive of a package are UTF-8, but Windows bsdtar takes them for the
++    # OEM code page. Elsewhere it keeps the bytes, and this would fail in the C locale.
++    env = {"TAR_READER_OPTIONS": "cpio:hdrcharset=UTF-8"} if bsdtar.basename == "tar.exe" else {}
++
 +    def run(*arguments):
-+        res = rctx.execute([bsdtar] + list(arguments))
++        res = rctx.execute([bsdtar] + list(arguments), environment = env)
 +        if res.return_code != 0:
 +            fail("Failed to extract archive: {}\n{}".format(res.stderr, res.stdout))
 +
@@ -242,10 +246,11 @@ index 00000000..bbe74ad3
 +    rctx.delete(excludes)
 +    rctx.delete(".downloaded.tar")
 +
-+    # -k keeps the files that the links lead to, which are empty in this archive.
++    # -k keeps the files that the links lead to, which are empty in this archive. On Windows the
++    # listing has names in the ANSI code page, and compat-2x reads them back in the same one.
 +    sources = files_behind_symlinks(files, symlinks)
 +    rctx.file(".downloaded.links", _hard_links_archive(sources), legacy_utf8 = False)
-+    res = rctx.execute([bsdtar, "-xkf", ".downloaded.links", "-C", dst])
++    res = rctx.execute([bsdtar, "-xkf", ".downloaded.links", "--options=cpio:compat-2x", "-C", dst])
 +    rctx.delete(".downloaded.links")
 +    if res.return_code != 0:
 +        # Some filesystems, such as exFAT, have no hard links.
@@ -540,7 +545,7 @@ index 00000000..8d3df0b9
 +macos_sdk_test_archives = module_extension(_macos_sdk_test_archives_impl)
 diff --git a/tests/macos_sdk/extract_without_symlinks_test.bzl b/tests/macos_sdk/extract_without_symlinks_test.bzl
 new file mode 100644
-index 00000000..93e9fabb
+index 00000000..7994dde4
 --- /dev/null
 +++ b/tests/macos_sdk/extract_without_symlinks_test.bzl
 @@ -0,0 +1,87 @@
@@ -606,9 +611,9 @@ index 00000000..93e9fabb
 +def _empty_archive_impl(_ctx):
 +    rctx = struct(
 +        delete = lambda path: None,
-+        execute = lambda command: struct(return_code = 0, stdout = "x86_64"),
++        execute = lambda command, environment = {}: struct(return_code = 0, stdout = "x86_64"),
 +        os = struct(arch = "amd64", name = "linux"),
-+        path = lambda label: "tar",
++        path = lambda label: struct(basename = "tar"),
 +        read = lambda path: "#mtree\n",
 +    )
 +    extract_without_symlinks(rctx, "archive", ["--include", "wrong/usr/**"], "sysroot")

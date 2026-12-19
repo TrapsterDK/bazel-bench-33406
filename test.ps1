@@ -24,6 +24,13 @@ foreach ($sdk in 'pkg', 'tar') {
     $ob = C:\w\bazel.exe @b info output_base 2>$null
     Get-ChildItem "$ob\external\+macos_sdk_test_archives+macos_sdk_test_$kind\sysroot\usr\include" | ForEach-Object {
       "extracted from the small ${kind}: " + (($_.Name.ToCharArray() | ForEach-Object { if ([int]$_ -gt 126) { '<U+{0:X4}>' -f [int]$_ } else { $_ } }) -join '') + " size $($_.Length)" }
+    # The name is compared here, as bash and the runfiles can't pass it on.
+    $dir = "$ob\external\+macos_sdk_test_archives+macos_sdk_test_$kind\sysroot\usr\include"; $e = [char]0xE9
+    $names = @((Get-ChildItem $dir | Where-Object { $_.Name -match '[^ -~]' }).Name | Sort-Object)
+    $same = ($names -join '|') -ceq "file $e.h|link $e.h" -and (Get-Item "$dir\file $e.h").Length -gt 0 -and
+      (Get-FileHash "$dir\file $e.h").Hash -eq (Get-FileHash "$dir\link $e.h").Hash
+    "non-ASCII names from the small ${kind}: $(if ($same) { 'PASSED' } else { 'FAILED' })"
+    if (!$same) { $failed += 1 }
   }
   C:\w\bazel.exe @b build @o '--platforms=@llvm//platforms:macos_aarch64' //proof:main
   "=== SDK from the $sdk : cross build: exit code $LASTEXITCODE"; $failed += $LASTEXITCODE
