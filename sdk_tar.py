@@ -40,6 +40,8 @@ with tarfile.open(f"{root}/sdk.tar.xz", "w:xz", preset=0) as out:
         for f in "AppKit CoreFoundation Foundation IOKit Kernel Metal OSLog Python Ruby Security SystemConfiguration Tk".split():
             for d in ["System/Library/PrivateFrameworks", "System/Cryptexes/OS/System/Library/Frameworks"]:
                 out.addfile(tarfile.TarInfo(f"MacOSX26.5.sdk/{d}/{f}.framework/x"))
+        # This SDK has no Python.framework.
+        out.addfile(tarfile.TarInfo("MacOSX26.5.sdk/System/Library/Frameworks/Python.framework/x"))
 print("symlinks in sdk.tar.xz:", links)
 sha = hashlib.sha256(open(f"{root}/sdk.tar.xz", "rb").read()).hexdigest()
 tag = f'''osx.from_archive(

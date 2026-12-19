@@ -24,10 +24,11 @@ for t in tar: fetch(t, "default", f"warm-{t}")
 series(pkg, "default", rounds)
 series(tar, "default", rounds)
 if whole:
-    series(pkg, "whole", whole); series(tar, "whole", whole)
+    # The rules_dx patch fails on the whole SDK, on a symlink that leads to nothing.
+    series(pkg[:3], "whole", whole); series(tar, "whole", whole)
 for t in pkg[:3]: subprocess.run([sys.executable, "mark.py", f"{ROOT}/{t}", t], check=True)
-series(pkg[:3], "default", 5, "steps")
-if whole: series(pkg[:3], "whole", 1, "steps")
+series(pkg[:3], "default", 7, "steps")
+series(pkg[:3], "whole", 3, "steps")
 
 lines = [f"### {sys.platform}", "", "| config | tree | wall s | rule s | wall - old (pairs) | rule - old (pairs) | server peak MB | with children MB | disk MB | symlinks |", "|---|---|---|---|---|---|---|---|---|---|"]
 for config in ["default", "whole"]:
