@@ -17,5 +17,9 @@ perl -ni -e 'print unless /target_compatible_with/' tests/macos_sdk/BUILD.bazel
 cp -r "$here/proof" proof
 git status --short
 cd ..
+rm -rf pkg/e2e pkg/examples  # They have symlinks, which cp can't copy on Windows.
 cp -r pkg tar
+# http_bsdtar_archive links this file of ours into the SDK, also without the fix. It isn't from the archive.
+perl -pi -e 's/-type l\)/-type l ! -name BUILD.bazel)/' tar/tests/macos_sdk/symlinks_test.sh
+grep 'type l' tar/tests/macos_sdk/symlinks_test.sh
 python3 "$here/sdk_tar.py" "$root" || python "$here/sdk_tar.py" "$root"

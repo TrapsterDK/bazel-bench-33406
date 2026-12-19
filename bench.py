@@ -17,7 +17,7 @@ def series(trees, config, n, kind="time"):
             run(tree, config, i, kind)
         for tree in trees: bazel(tree, ["shutdown"])
 
-pkg, tar = ["old", "pr1081", "new"], ["old-tar", "new-tar"]
+pkg, tar = ["old", "pr1081", "new", "dx"], ["old-tar", "new-tar"]
 for t in pkg: fetch(t, "default", f"warm-{t}")
 make_tar_variants()
 for t in tar: fetch(t, "default", f"warm-{t}")
@@ -25,9 +25,9 @@ series(pkg, "default", rounds)
 series(tar, "default", rounds)
 if whole:
     series(pkg, "whole", whole); series(tar, "whole", whole)
-for t in pkg: subprocess.run([sys.executable, "mark.py", f"{ROOT}/{t}", t], check=True)
-series(pkg, "default", 5, "steps")
-if whole: series(pkg, "whole", 1, "steps")
+for t in pkg[:3]: subprocess.run([sys.executable, "mark.py", f"{ROOT}/{t}", t], check=True)
+series(pkg[:3], "default", 5, "steps")
+if whole: series(pkg[:3], "whole", 1, "steps")
 
 lines = [f"### {sys.platform}", "", "| config | tree | wall s | rule s | wall - old (pairs) | rule - old (pairs) | server peak MB | with children MB | disk MB | symlinks |", "|---|---|---|---|---|---|---|---|---|---|"]
 for config in ["default", "whole"]:
@@ -41,7 +41,7 @@ for config in ["default", "whole"]:
         lines.append(f"| {config} | {tree} | {m('wall'):.2f} | {m('rule'):.2f} | {d('wall'):+.2f} | {d('rule'):+.2f} | {m('server_mb'):.0f} | {m('tree_mb'):.0f} | {k['mb']:.0f} | {k['symlinks']} |")
 lines += ["", "| config | tree | step | median ms |", "|---|---|---|---|"]
 for config in ["default", "whole"]:
-    for tree in pkg:
+    for tree in pkg[:3]:
         rows = [r for r in results if (r["tree"], r["config"], r["kind"]) == (tree, config, "steps")]
         for step in rows[0]["steps"] if rows else []:
             lines.append(f"| {config} | {tree} | {step} | {median(r['steps'][step] for r in rows):.0f} |")
