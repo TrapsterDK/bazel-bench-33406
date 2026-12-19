@@ -1,0 +1,16 @@
+name: macos sdk archives
+on:
+  push:
+    paths: [make_archives.sh]
+permissions:
+  contents: read
+jobs:
+  archives:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./make_archives.sh && shasum -a 256 sdk.* && ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archives
+          path: sdk.*
