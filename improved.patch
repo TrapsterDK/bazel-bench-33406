@@ -310,7 +310,7 @@ index e4c29e5e..6be24e23 100644
  
  http_bsdtar_archive = repository_rule(
 diff --git a/http_pkg_archive.bzl b/http_pkg_archive.bzl
-index 8724ec5a..4cab552b 100644
+index 8724ec5a..69ef97f9 100644
 --- a/http_pkg_archive.bzl
 +++ b/http_pkg_archive.bzl
 @@ -1,7 +1,26 @@
@@ -327,8 +327,8 @@ index 8724ec5a..4cab552b 100644
 +
 +    # A 16 byte header comes before each stream. bsdtar rejects the result if
 +    # anything else is left between the streams or cut from one.
-+    streams = payload.split(_XZ_MAGIC)[1:]
-+    return "".join([_XZ_MAGIC + stream[:-16] for stream in streams[:-1]] + [_XZ_MAGIC + streams[-1]])
++    streams = payload.split(_XZ_MAGIC)
++    return _XZ_MAGIC.join([""] + [stream[:-16] for stream in streams[1:-1]] + [streams[-1]])
  
  def _http_pkg_archive_impl(rctx):
 +    # strip_prefix is the path of the payload in the package, then a path in the payload.
