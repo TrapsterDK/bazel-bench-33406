@@ -57,6 +57,7 @@ jobs:
             Windows-X64) file=windows-amd64.exe out=bazel.exe ;;
             Windows-ARM64) file=windows-arm64.exe out=bazel.exe ;;
             macOS-ARM64) file=darwin-arm64 out=bazel ;;
+            Linux-X64) file=linux-amd64 out=bazel ;;
           esac
           # Git Bash passes the path on unchanged, and curl.exe does not know /c/.
           cd "$HOME/bin"
