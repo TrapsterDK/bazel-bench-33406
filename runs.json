@@ -1,3 +1,4 @@
 [
-{"name": "fcc-sed", "repo": "rules_foreign_cc", "ref": "04ae5cb24ae8a6527dffbab5ec8c822921fd23d8", "os": "macos-26", "commands": "bazel test //...", "dir": "examples", "bazel": "", "xcode": ""}
+{"name": "swift-exit-file", "repo": "rules_swift", "ref": "9dddcade3b72f2f44c03ada3de11e506c531e6a2", "os": "macos-26", "commands": "bazel test //tools/test_observer:premature_exit_file_test\nbazel test -- //test/... -//test/hermetic_pcm:lldb_explicit_modules_test", "dir": "", "bazel": "9.x", "xcode": "26.2"},
+{"name": "m15-as-compiles-base", "repo": "apple_support", "ref": "a719f4edba1f8faf22ca092e1d75432c0bcc718d", "os": "macos-15", "commands": "bazel test //test:all\nsed -i '' '/^common --modify_execution_info/d' .bazelrc && git diff --stat\nbazel test --config=path-stripping --execution_log_json_file=$HOME/log.json //test/layering_check:good_layering_check //test/rpaths:test //test:cc_test_with_objc_deps //test:linkstamp_test\njq -r 'select(.mnemonic|test(\"Compile|Link\")) | .mnemonic + \" mapped=\" + (.commandArgs|any(contains(\"bazel-out/cfg/\"))|tostring)' $HOME/log.json | sort | uniq -c", "dir": "", "bazel": "9.x", "xcode": ""}
 ]
