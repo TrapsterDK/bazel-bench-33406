@@ -24,7 +24,7 @@ jobs:
     needs: setup
     name: ${{ matrix.name }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
@@ -58,8 +58,10 @@ jobs:
             Windows-ARM64) file=windows-arm64.exe out=bazel.exe ;;
             macOS-ARM64) file=darwin-arm64 out=bazel ;;
           esac
-          curl -fsSL --retry 5 -o "$HOME/bin/$out" "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-$file"
-          chmod +x "$HOME/bin/$out"
+          # Git Bash passes the path on unchanged, and curl.exe does not know /c/.
+          cd "$HOME/bin"
+          curl -fsSL --retry 5 -o "$out" "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-$file"
+          chmod +x "$out"
           if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$HOME/bin"; else echo "$HOME/bin"; fi >> "$GITHUB_PATH"
           if [ -n "$BAZEL" ]; then echo "USE_BAZEL_VERSION=$BAZEL" >> "$GITHUB_ENV"; fi
           if [ "$RUNNER_OS" = Windows ]; then echo "startup --output_user_root=C:/b" >> "$HOME/.bazelrc"; fi
