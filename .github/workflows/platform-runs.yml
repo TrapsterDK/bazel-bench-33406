@@ -65,6 +65,11 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$HOME/bin"; else echo "$HOME/bin"; fi >> "$GITHUB_PATH"
           if [ -n "$BAZEL" ]; then echo "USE_BAZEL_VERSION=$BAZEL" >> "$GITHUB_ENV"; fi
           if [ "$RUNNER_OS" = Windows ]; then echo "startup --output_user_root=C:/b" >> "$HOME/.bazelrc"; fi
+          if [ "$RUNNER_OS-$RUNNER_ARCH" = Windows-X64 ]; then
+            # C:/Program Files/LLVM is older than the STL of the installed Visual Studio accepts.
+            vs=$('/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -products '*' -property installationPath)
+            echo "BAZEL_LLVM=$vs\\VC\\Tools\\Llvm\\x64" >> "$GITHUB_ENV"
+          fi
           {
             echo "common --color=no --curses=no --show_progress_rate_limit=60"
             echo "build --keep_going"
