@@ -1,0 +1,8 @@
+jsx/out/a.d.ts
+jsx/out/a.d.ts.map
+jsx/out/b.d.ts
+jsx/out/b.d.ts.map
+jsx/out/a.jsx
+jsx/out/a.jsx.map
+jsx/out/b.jsx
+jsx/out/b.jsx.map

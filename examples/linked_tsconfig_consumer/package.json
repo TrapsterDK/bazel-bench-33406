@@ -1,0 +1,7 @@
+{
+    "private": true,
+    "devDependencies": {
+        "@lib/tsconfig": "workspace:*",
+        "@types/node": "^20.19.11"
+    }
+}

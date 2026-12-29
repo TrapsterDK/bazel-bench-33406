@@ -1,0 +1,109 @@
+"""Shows how https://www.typescriptlang.org/tsconfig/#resolveJsonModule can be used."""
+
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@bazel_lib//lib:testing.bzl", "assert_contains")
+
+ts_project(
+    name = "ts",
+    srcs = [
+        "data.json",
+        "index.ts",
+    ],
+    resolve_json_module = True,
+)
+
+ts_project(
+    name = "ts-with-package-json-imported-no-out-dir",
+    srcs = [
+        "data.json",
+        "index-importing-package-json.ts",
+        "package.json",
+    ],
+    resolve_json_module = True,
+)
+
+js_test(
+    name = "ts-with-package-json-imported-no-out-dir-test",
+    data = [":ts-with-package-json-imported-no-out-dir"],
+    entry_point = "index-importing-package-json.js",
+)
+
+ts_project(
+    name = "ts-with-package-json-imported",
+    srcs = [
+        "data.json",
+        "index-importing-package-json.ts",
+        "package.json",
+    ],
+    extends = "tsconfig.json",
+    resolve_json_module = True,
+    tsconfig = {
+        "compilerOptions": {
+            "outDir": "dist-imported",
+        },
+    },
+)
+
+js_test(
+    name = "ts-with-package-json-imported-test",
+    data = [":ts-with-package-json-imported"],
+    entry_point = "dist-imported/index-importing-package-json.js",
+)
+
+ts_project(
+    name = "ts-dict-override",
+    srcs = [
+        "data.json",
+        "index.ts",
+    ],
+    extends = "tsconfig.json",
+    tsconfig = {
+        "compilerOptions": {
+            "outDir": "ts-dict-override",
+            "resolveJsonModule": True,
+        },
+    },
+)
+
+ts_project(
+    name = "ts-dict-unspecified",
+    srcs = [
+        "data.json",
+        "index.ts",
+    ],
+    extends = "tsconfig.json",
+    resolve_json_module = True,
+    tsconfig = {
+        "compilerOptions": {
+            "outDir": "ts-dict-unspecified",
+        },
+    },
+)
+
+assert_contains(
+    name = "test",
+    actual = "index.js",
+    expected = """JSON.stringify(data_json_1.default)""",
+)
+
+js_test(
+    # Test that the json is available at runtime.
+    name = "ts-with-json",
+    data = [":ts"],
+    entry_point = "index.js",
+)
+
+# Test that the json is available at runtime with various ways of
+# specifying resolveJsonModule in tsconfig.json.
+[
+    js_test(
+        name = "ts-with-json-%s" % t,
+        data = [":ts-%s" % t],
+        entry_point = "ts-%s/index.js" % t,
+    )
+    for t in [
+        "dict-override",
+        "dict-unspecified",
+    ]
+]

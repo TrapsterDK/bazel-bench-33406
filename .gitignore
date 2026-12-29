@@ -1,0 +1,10 @@
+bazel-*
+node_modules/
+.pnpm-*
+
+**/.aspect/generated/
+
+.idea/
+.ijwb/
+.vscode
+.DS_Store

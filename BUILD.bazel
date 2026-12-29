@@ -1,0 +1,9 @@
+alias(
+    name = "format",
+    actual = "//tools/format",
+)
+
+alias(
+    name = "buildifier",
+    actual = "@buildifier_prebuilt//buildifier",
+)

@@ -1,0 +1,43 @@
+"""Tests a `ts_project()` in one workspace being used in another."""
+
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config")
+load("//:ts.bzl", "ts_project")
+
+ts_config(
+    name = "tsconfig",
+    src = "tsconfig.json",
+    visibility = ["//visibility:public"],
+)
+
+ts_project(
+    name = "lib1",
+    srcs = ["sub-lib.ts"],
+    declaration = True,
+    out_dir = "out1",
+    visibility = ["//visibility:public"],
+)
+
+ts_project(
+    name = "lib-with-asset",
+    srcs = ["sub-lib.ts"],
+    assets = ["asset.json"],
+    declaration = True,
+    tsconfig = {
+        "compilerOptions": {
+            "declaration": True,
+        },
+    },
+    visibility = ["//visibility:public"],
+)
+
+ts_project(
+    name = "tsconfig-dict",
+    srcs = ["sub-lib.ts"],
+    tsconfig = {
+        "compilerOptions": {
+            "declaration": True,
+            "outDir": "tsconfig-dict",
+        },
+    },
+    visibility = ["//visibility:public"],
+)

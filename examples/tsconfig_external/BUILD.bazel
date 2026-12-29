@@ -1,0 +1,19 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
+
+ts_config(
+    name = "config",
+    src = "tsconfig.json",
+    deps = [
+        "//:node_modules/@tsconfig/strictest",
+    ],
+)
+
+ts_project(
+    name = "tsconfig_external",
+    srcs = [
+        "index.ts",
+    ],
+    # @tsconfig/strictest sets allowJs: true
+    allow_js = True,
+    tsconfig = ":config",
+)
