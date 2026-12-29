@@ -11,8 +11,12 @@ load(":utils.bzl", "utils")
 _DEFS_BZL_FILENAME = "defs.bzl"
 
 _BIN_TMPL = \
-    """load("{repo_package_json_bzl}", _bin = "bin")
-bin = _bin
+    """load("{repo_package_json_bzl}", "bin_factory")
+
+bin = bin_factory(
+    Label("{store_target}"),
+    Label("{store_target}/dir"),
+)
 """
 
 _FP_STORE_TMPL = \
@@ -338,7 +342,7 @@ Valid pnpm workspace projects: {}
                             name = link_alias,
                             src = ":{}/{}".format(link_alias, _PACKAGE_JSON_BZL_FILENAME),
                             dep = "@{repo_name}//:{package_name}_bzl_library".format(
-                                repo_name = helpers.to_apparent_repo_name(_import.repo_name),
+                                repo_name = helpers.to_apparent_repo_name(_import.package_repo_name),
                                 package_name = link_alias.split("/")[-1],
                             ),
                         ))
@@ -347,11 +351,17 @@ Valid pnpm workspace projects: {}
                 for link_alias in link_aliases:
                     package_json_bzl_file_path = "{}/{}/{}".format(link_package, link_alias, _PACKAGE_JSON_BZL_FILENAME) if link_package else "{}/{}".format(link_alias, _PACKAGE_JSON_BZL_FILENAME)
                     repo_package_json_bzl = "@{repo_name}//:{package_json_bzl}".format(
-                        repo_name = _import.repo_name,
+                        repo_name = _import.package_repo_name,
                         package_json_bzl = _PACKAGE_JSON_BZL_FILENAME,
                     )
                     rctx_files[package_json_bzl_file_path] = [_BIN_TMPL.format(
                         repo_package_json_bzl = repo_package_json_bzl,
+                        store_target = "@@{}//{}:{}/node_modules/{}".format(
+                            attr.pnpm_lock.repo_name,
+                            root_package,
+                            utils.package_store_root,
+                            utils.package_store_name(_import.package_key),
+                        ),
                     )]
 
     # Generate the first-party package stores and linking of first-party packages
