@@ -1,0 +1,48 @@
+load(
+    "@rules_dotnet//dotnet:defs.bzl",
+    "csharp_binary",
+    "csharp_library",
+    "csharp_nunit_test",
+    "publish_binary",
+)
+
+# bazel run //examples:hello
+csharp_binary(
+    name = "hello",
+    srcs = ["hello.cs"],
+    target_frameworks = ["net8.0"],
+    deps = [
+        ":lib",
+    ],
+)
+
+# ReadyToRun on an SDK that knows no ILCompiler band, so that publishing never
+# resolves ilc, which only a NativeAOT publish needs.
+publish_binary(
+    name = "hello_ready_to_run",
+    binary = ":hello",
+    ready_to_run = True,
+    self_contained = True,
+    target_framework = "net8.0",
+)
+
+csharp_nunit_test(
+    name = "lib_test",
+    srcs = ["libtest.cs"],
+    target_frameworks = ["net8.0"],
+    deps = [
+        ":lib",
+    ],
+)
+
+csharp_library(
+    name = "lib",
+    srcs = ["lib.cs"],
+    internals_visible_to = ["lib_test"],
+    target_frameworks = ["net8.0"],
+    deps = [
+        # This package only supports net9.0 and netstandard2.0 TFMs.
+        # rules_dotnet should be able to fall back to netstandard2.0.
+        "@paket.main//microsoft.net.stringtools",
+    ],
+)
