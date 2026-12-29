@@ -1,0 +1,73 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("//zig:defs.bzl", "zig_binary", "zig_test")
+load(":zig_worker_binary.bzl", "zig_worker_binary")
+
+config_setting(
+    name = "incremental_enabled",
+    flag_values = {"//zig/settings:incremental": "true"},
+)
+
+config_setting(
+    name = "worker_enabled",
+    flag_values = {"//zig/settings:use_worker": "true"},
+)
+
+# The disabled configuration has no dependency on the worker binary. This cuts
+# the cycle during analysis, before any compilation actions are registered.
+alias(
+    name = "tool",
+    actual = select({
+        "incremental_enabled": "configured_worker",
+        "worker_enabled": "configured_worker",
+        "//conditions:default": "disabled",
+    }),
+    visibility = ["//zig:__subpackages__"],
+)
+
+filegroup(name = "disabled")
+
+# Execute `bazel run //util:update_filegroups` to update this target.
+filegroup(
+    name = "all_files",
+    srcs = [
+        ":BUILD.bazel",
+        ":worker.zig",
+        ":zig_worker_binary.bzl",
+    ],
+    visibility = ["//zig/private:__pkg__"],
+)
+
+zig_worker_binary(
+    name = "configured_worker",
+    actual = "worker",
+    tags = ["manual"],
+)
+
+zig_binary(
+    name = "worker",
+    main = "worker.zig",
+    tags = ["manual"],
+    visibility = ["//zig:__subpackages__"],
+    zigopts = [
+        "-mcpu=baseline",
+        # The adapter must wait for SIGTERM concurrently with serving requests,
+        # independently of the threading mode selected for consumer programs.
+        "-fno-single-threaded",
+    ],
+    # The worker is a hosted tool and can use the C toolchain's startup code.
+    deps = ["//zig/lib:libc"],
+)
+
+zig_test(
+    name = "worker_test",
+    size = "small",
+    main = "worker.zig",
+    tags = ["manual"],
+    zigopts = ["-mcpu=baseline"],
+)
+
+bzl_library(
+    name = "zig_worker_binary",
+    srcs = ["zig_worker_binary.bzl"],
+    visibility = ["//zig:__subpackages__"],
+)
