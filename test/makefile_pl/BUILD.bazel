@@ -1,0 +1,15 @@
+load("//perl:perl_library.bzl", "perl_library")
+load("//perl:perl_test.bzl", "perl_test")
+
+# Makefile.PL and Build.PL, the build scripts of CPAN distributions, end in
+# `.PL` and not in `.pl`.
+perl_library(
+    name = "makefile_pl",
+    srcs = ["Makefile.PL"],
+)
+
+perl_test(
+    name = "makefile_pl_test",
+    srcs = ["Makefile.PL"],
+    main = "Makefile.PL",
+)

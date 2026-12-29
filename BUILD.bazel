@@ -1,0 +1,17 @@
+exports_files([
+    "LICENSE.txt",
+    "MODULE.bazel",
+    "version.bzl",
+])
+
+[
+    alias(
+        name = name,
+        actual = "//perl:{}".format(name),
+        visibility = ["//visibility:public"],
+    )
+    for name in [
+        "current_toolchain",
+        "toolchain_type",
+    ]
+]
