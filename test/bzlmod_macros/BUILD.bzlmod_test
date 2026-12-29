@@ -1,0 +1,28 @@
+"""Used by test/bzlmod_macros/bzlmod_macros_test.sh to test bzlmod.bzl."""
+
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load(
+    "@test_tag_values//:results.bzl",
+    "FIRST",
+    "REPEATED",
+    "SECOND",
+    "THIRD",
+)
+
+sh_binary(
+    name = "print-single-test-tag-values",
+    srcs = [":print-tag-values"],
+    args = ["%s %s %s" % (FIRST, SECOND, THIRD)],
+)
+
+sh_binary(
+    name = "print-repeated-test-tag-values",
+    srcs = [":print-tag-values"],
+    args = ["'%s'" % str(REPEATED)],
+)
+
+genrule(
+    name = "print-tag-values",
+    outs = ["print-tag-values.sh"],
+    cmd = "echo 'echo \"$$*\"' >$@",
+)

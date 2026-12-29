@@ -1,0 +1,11 @@
+"""Test targets to ensure dependency version compatibility."""
+
+load(":defs.bzl", "scalafmt_scala_test")
+
+# Based on `docs/phase_scalafmt.md`, `test/scalafmt/BUILD`, and a copy of:
+# examples/testing/multi_frameworks_toolchain/example/ScalaTestExampleTest.scala
+scalafmt_scala_test(
+    name = "ScalafmtTest",
+    srcs = ["ScalaTestExampleTest.scala"],
+    format = True,
+)
