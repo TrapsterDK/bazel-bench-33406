@@ -1,50 +1,34 @@
 [
  {
-  "name": "go-premature",
-  "ref": "upstream-test/queue-go-premature",
-  "os": "macos-15-intel",
+  "name": "scala-runtime-deps",
+  "ref": "upstream-test/queue-scala-runtime-deps",
+  "os": "ubuntu-24.04",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel test //tests/core/go_test:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nbazel test //tests/core/go_test:premature_exit_test"
+  "commands": "bazel build --nobuild //test/... //scala/... //scala_proto/... //twitter_scrooge/... //jmh/... //junit/... //specs2/..."
  },
  {
-  "name": "jest-chdir",
-  "ref": "upstream-test/queue-jest-chdir",
-  "os": "macos-15-intel",
-  "dir": "e2e/coverage",
-  "bazel": "",
-  "commands": "./test.sh\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_jest 0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d && git checkout -q FETCH_HEAD -- ../../jest/private/jest_config_template.mjs\n./test.sh"
- },
- {
-  "name": "zig-aquery",
-  "ref": "upstream-test/queue-zig-translate-c",
-  "os": "macos-26",
-  "dir": "e2e/workspace",
-  "bazel": "",
-  "commands": "bazel aquery 'mnemonic(\"ZigTranslateC\", //...)' > aq.txt && grep -c '^action ' aq.txt && if grep -o \"/Users/[^ ',]*\" aq.txt | sort | uniq -c; then false; fi\ngit fetch -q --depth 1 https://github.com/hermeticbuild/rules_zig b239ccb119272a7f0aaff9e4e14bdd7abed30095 && git checkout -q FETCH_HEAD -- ../../zig/private/common/translate_c.bzl\nbazel aquery 'mnemonic(\"ZigTranslateC\", //...)' > aq.txt && grep -c '^action ' aq.txt && if grep -o \"/Users/[^ ',]*\" aq.txt | sort | uniq -c; then false; fi"
- },
- {
-  "name": "apple-ui-2",
-  "ref": "upstream-test/queue-apple-python-init",
-  "os": "macos-26",
+  "name": "java-ijar-strip",
+  "ref": "upstream-test/queue-java-ijar",
+  "os": "ubuntu-24.04",
   "dir": ".",
   "bazel": "",
-  "commands": "xcodebuild -downloadComponent metalToolchain\nbazel test --config=ci --test_output=errors --nocache_test_results --runs_per_test=3 --local_test_jobs=1 //test/starlark_tests/targets_under_test/ios:ios_test_runner_ui_test_pass"
+  "commands": "mkdir -p tmpijar && echo bG9hZCgiLy9qYXZhOmRlZnMuYnpsIiwgImphdmFfYmluYXJ5IiwgImphdmFfaW1wb3J0IiwgImphdmFfbGlicmFyeSIpCgpqYXZhX2xpYnJhcnkobmFtZSA9ICJsaWIiLCBzcmNzID0gWyJBLmphdmEiXSkKCmphdmFfaW1wb3J0KG5hbWUgPSAiaW1wIiwgamFycyA9IFsiOmxpYmxpYi5qYXIiXSkKCmphdmFfYmluYXJ5KG5hbWUgPSAidXNlIiwgc3JjcyA9IFsiQi5qYXZhIl0sIG1haW5fY2xhc3MgPSAiQiIsIGRlcHMgPSBbIjppbXAiXSkK | base64 -d > tmpijar/BUILD && echo 'public class A { public static int a() { return 1; } }' > tmpijar/A.java && echo 'public class B { public static void main(String[] args) { System.out.println(A.a()); } }' > tmpijar/B.java\nsudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nbazel build --lockfile_mode=update --experimental_output_paths=strip --spawn_strategy=sandboxed //tmpijar:use && bazel-bin/tmpijar/use\nbazel aquery --lockfile_mode=update --experimental_output_paths=strip --spawn_strategy=sandboxed --include_commandline 'mnemonic(JavaIjar, deps(//tmpijar:use))' > aq.txt; grep -E 'Mnemonic|ExecutionInfo|bazel-out' aq.txt | head -30; grep -q 'bazel-out/cfg/' aq.txt"
  },
  {
-  "name": "apple-ui-base-2",
-  "ref": "upstream-test/queue-apple-python-init",
-  "os": "macos-26",
+  "name": "jvm-aar",
+  "ref": "upstream-test/queue-jvm-aar",
+  "os": "ubuntu-24.04",
   "dir": ".",
   "bazel": "",
-  "commands": "git fetch -q --depth 1 https://github.com/bazelbuild/rules_apple e391b00680ea3b32bc67dea6f2a521480c8e7e30 && git checkout -q FETCH_HEAD -- apple/testing/default_runner/BUILD tools/alticonstool/BUILD tools/app_intents_nl_training_tool/BUILD tools/bundletool/BUILD tools/clangrttool/BUILD tools/codesigningtool/BUILD tools/dossier_codesigningtool/BUILD tools/imported_dynamic_framework_processor/BUILD tools/json_tool/BUILD tools/local_provisioning_profile_finder/BUILD tools/plisttool/BUILD tools/provisioning_profile_tool/BUILD tools/swift_stdlib_tool/BUILD tools/versiontool/BUILD tools/xcarchivetool/BUILD tools/xcframework_processor_tool/BUILD tools/xctoolrunner/BUILD tools/xctrunnertool/BUILD.bazel\ngit status --short\nxcodebuild -downloadComponent metalToolchain\nbazel test --config=ci --test_output=errors --nocache_test_results --runs_per_test=3 --local_test_jobs=1 //test/starlark_tests/targets_under_test/ios:ios_test_runner_ui_test_pass"
+  "commands": "echo ANDROID_HOME=$ANDROID_HOME; bazel test //tests/unit/... //tests/integration/override_targets/...\necho c2V0IC1ldW8gcGlwZWZhaWwKc3JjPSRQV0QKZD0kKG1rdGVtcCAtZCkKY2QgIiRkIgpwcmludGYgJyVzXG4nICdiYXplbF9kZXAobmFtZSA9ICJydWxlc19qdm1fZXh0ZXJuYWwiLCB2ZXJzaW9uID0gIjAiKScgImxvY2FsX3BhdGhfb3ZlcnJpZGUobW9kdWxlX25hbWUgPSBcInJ1bGVzX2p2bV9leHRlcm5hbFwiLCBwYXRoID0gXCIkc3JjXCIpIiAnbWF2ZW4gPSB1c2VfZXh0ZW5zaW9uKCJAcnVsZXNfanZtX2V4dGVybmFsLy86ZXh0ZW5zaW9ucy5iemwiLCAibWF2ZW4iKScgJ21hdmVuLmluc3RhbGwoYXJ0aWZhY3RzID0gWyJjb20uZ29vZ2xlLmd1YXZhOmZhaWx1cmVhY2Nlc3M6MS4wLjIiXSwgcmVwb3NpdG9yaWVzID0gWyJodHRwczovL3JlcG8xLm1hdmVuLm9yZy9tYXZlbjIiXSknICd1c2VfcmVwbyhtYXZlbiwgIm1hdmVuIiknID4gTU9EVUxFLmJhemVsCmV4cG9ydCBVU0VfQkFaRUxfVkVSU0lPTj04LngKYmF6ZWwgLS1vdXRwdXRfYmFzZT0iJGQvb2IiIGZldGNoIEBtYXZlbi8vOmFsbApscyBvYi9leHRlcm5hbCB8IGdyZXAgLWkgJ2FuZHJvaWQnIHx8IGVjaG8gJ25vIGFuZHJvaWQgcmVwb3NpdG9yeScKYmF6ZWwgLS1vdXRwdXRfYmFzZT0iJGQvb2IiIHNodXRkb3duCg== | base64 -d > ../repro.sh && bash ../repro.sh\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_jvm_external 15e5f2df63c223f46a15e418643638c99912ac71 && git checkout -q FETCH_HEAD -- private/rules/coursier.bzl && bash ../repro.sh"
  },
  {
-  "name": "go-premature-4",
-  "ref": "upstream-test/queue-go-premature",
-  "os": "windows-2025",
+  "name": "gazelle-go-mods",
+  "ref": "upstream-test/queue-gazelle-go-mods",
+  "os": "ubuntu-24.04",
   "dir": ".",
   "bazel": "",
-  "commands": "/c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-gcc\nBAZEL_SH=C:/msys64/usr/bin/bash.exe bazel test '--action_env=PATH=C:\\msys64\\mingw64\\bin;C:\\msys64\\usr\\bin;C:\\Windows\\system32;C:\\Windows' --test_env=PATH --test_env=LOCALAPPDATA --test_env=BAZEL_SH=C:/msys64/usr/bin/bash.exe '--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17' -- //tests/core/go_test:all -//tests/core/go_test:data_test -//tests/core/go_test:pwd_test\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nBAZEL_SH=C:/msys64/usr/bin/bash.exe bazel test '--action_env=PATH=C:\\msys64\\mingw64\\bin;C:\\msys64\\usr\\bin;C:\\Windows\\system32;C:\\Windows' --test_env=PATH --test_env=LOCALAPPDATA --test_env=BAZEL_SH=C:/msys64/usr/bin/bash.exe '--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17' //tests/core/go_test:premature_exit_test"
+  "commands": "bazel test //tests/bzlmod:go_deps_test //tools/convert-go-deps-test-case:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/bazel-gazelle 81b29b9b81f5bc88ecb57a802ecc7159129c0910 && git checkout -q FETCH_HEAD -- internal/bzlmod/go_deps.bzl\nbazel test //tests/bzlmod:go_deps_test"
  }
 ]
