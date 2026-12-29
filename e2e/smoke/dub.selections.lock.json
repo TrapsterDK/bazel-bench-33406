@@ -1,0 +1,29 @@
+{
+  "_comment": "This file is auto-generated with `bazel run //:dub_dependencies.update`. Do not edit.",
+  "fileVersion": 1,
+  "packages": {
+    "asynchronous": {
+      "buildFileContent": "load(\"@rules_d//d:defs.bzl\", \"d_library\")\n\nd_library(\n  name = \"asynchronous\",\n  srcs = glob([\"src/**/*.d\"]),\n  imports = [\"src\"],\n  visibility = [\"//visibility:public\"],\n  deps = [\"@%DUB_REPOSITORY_NAME%//libasync:async\"],\n)\n",
+      "integrity": "sha256-6j2mM7vdK9DWiLrePUiQJWQR1+E9Z00LKYSaSLivQl0=",
+      "url": "https://code.dlang.org/packages/asynchronous/0.6.9.zip",
+      "version": "0.6.9"
+    },
+    "libasync": {
+      "buildFileContent": "load(\"@rules_d//d:defs.bzl\", \"d_library\")\n\nd_library(\n  name = \"async\",\n  srcs = glob([\"source/**/*.d\"]),\n  imports = [\"source\"],\n  linkopts = select({\"@platforms//os:windows\": [\"-ladvapi32\", \"-luser32\", \"-lws2_32\"], \"//conditions:default\": []}) + select({\"@platforms//os:linux\": [\"-lrt\", \"-lresolv\"], \"//conditions:default\": []}),\n  visibility = [\"//visibility:public\"],\n  deps = [\"@%DUB_REPOSITORY_NAME%//memutils\"],\n)\n",
+      "integrity": "sha256-6MEf61fewLMGq3zGPrOCvRxJraCgvYujDeLO96+R9ng=",
+      "url": "https://code.dlang.org/packages/libasync/0.9.7.zip",
+      "version": "0.9.7"
+    },
+    "memutils": {
+      "buildFileContent": "load(\"@rules_d//d:defs.bzl\", \"d_library\")\n\nd_library(\n  name = \"memutils\",\n  srcs = glob([\"source/**/*.d\"]),\n  imports = [\"source\"],\n  visibility = [\"//visibility:public\"],\n)\n",
+      "integrity": "sha256-/7IvdkJDI/3DV8V3Eum2CK87npL1Q5/f9ErFBHZQChk=",
+      "url": "https://code.dlang.org/packages/memutils/1.0.11.zip",
+      "version": "1.0.11"
+    },
+    "semver": {
+      "integrity": "sha256-Tn9JsqvVNYeeOxYs2+Sl3niity1vxpou3haVdTctS7Y=",
+      "url": "https://code.dlang.org/packages/semver/0.7.1.zip",
+      "version": "0.7.1"
+    }
+  }
+}
