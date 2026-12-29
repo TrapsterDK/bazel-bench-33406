@@ -1,0 +1,115 @@
+load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
+load("@rules_cc//cc/toolchains/impl:documented_api.bzl", "cc_args_list")
+
+package(default_visibility = ["//toolchain/args/windows:__pkg__"])
+
+cc_args(
+    name = "mingw_headers_include_search_paths",
+    actions = ["//toolchain:source_compile_actions"],
+    allowlist_include_directories = [
+        "@mingw//:mingw_generated_headers_crt_directory",
+        "@mingw//:mingw_w64_headers_include_directory",
+        "@mingw//:mingw_w64_headers_crt_directory",
+        "@mingw//:mingw_w64_winpthreads_include_directory",
+    ],
+    args = [
+        "-Xclang",
+        "-internal-isystem",
+        "-Xclang",
+        "{mingw_w64_winpthreads_include}",
+        "-Xclang",
+        "-internal-isystem",
+        "-Xclang",
+        "{mingw_generated_headers_crt}",
+        "-Xclang",
+        "-internal-isystem",
+        "-Xclang",
+        "{mingw_w64_headers_include}",
+        "-Xclang",
+        "-internal-isystem",
+        "-Xclang",
+        "{mingw_w64_headers_crt}",
+    ],
+    data = [
+        "@mingw//:mingw_generated_headers_crt_directory",
+        "@mingw//:mingw_w64_headers_crt_directory",
+        "@mingw//:mingw_w64_headers_include_directory",
+        "@mingw//:mingw_w64_winpthreads_include_directory",
+    ],
+    format = {
+        "mingw_generated_headers_crt": "@mingw//:mingw_generated_headers_crt_directory",
+        "mingw_w64_headers_include": "@mingw//:mingw_w64_headers_include_directory",
+        "mingw_w64_headers_crt": "@mingw//:mingw_w64_headers_crt_directory",
+        "mingw_w64_winpthreads_include": "@mingw//:mingw_w64_winpthreads_include_directory",
+    },
+)
+
+cc_args(
+    name = "default_library_search_paths",
+    actions = [
+        "@rules_cc//cc/toolchains/actions:link_actions",
+    ],
+    args = [
+        "-L{mingw_import_library_search_path}",
+        "-L{mingw_crt_library_search_path}",
+    ],
+    data = [
+        "//runtimes/mingw:mingw_crt_library_search_directory",
+        "//runtimes/mingw:mingw_import_libraries_directory",
+    ],
+    format = {
+        "mingw_crt_library_search_path": "//runtimes/mingw:mingw_crt_library_search_directory",
+        "mingw_import_library_search_path": "//runtimes/mingw:mingw_import_libraries_directory",
+    },
+)
+
+# Without this, clang stamps the build time into the COFF header of every
+# object. It is the GNU-driver spelling of clang-cl's /Brepro.
+cc_args(
+    name = "deterministic_coff_object_flags",
+    actions = ["@rules_cc//cc/toolchains/actions:source_compile_actions"],
+    args = ["-mno-incremental-linker-compatible"],
+)
+
+cc_args(
+    name = "deterministic_link_flags",
+    actions = ["@rules_cc//cc/toolchains/actions:link_actions"],
+    args = [
+        # lld records its own path in PDBs.
+        "-no-canonical-prefixes",
+        "-Wl,--no-insert-timestamp",
+        "-Wl,--Xlink=-pdbaltpath:%_PDB%",
+        "-Wl,--Xlink=-pdbsourcepath:.",
+    ],
+)
+
+cc_args_list(
+    name = "default_libs",
+    args = [
+        "default_library_search_paths",
+    ] + select({
+        "//constraints/windows/crt:msvcrt": ["msvcrt_default_libs"],
+        "//constraints/windows/crt:ucrt": ["ucrt_default_libs"],
+    }),
+)
+
+cc_args(
+    name = "msvcrt_default_libs",
+    actions = [
+        "@rules_cc//cc/toolchains/actions:link_actions",
+    ],
+    # msvcrt.dll plus compatibility objects provided by mingw-w64.
+    args = [
+        "-lmsvcrt_common",
+        "-lmsvcrt_extra",
+        "-lmsvcrt",
+    ],
+)
+
+cc_args(
+    name = "ucrt_default_libs",
+    actions = [
+        "@rules_cc//cc/toolchains/actions:link_actions",
+    ],
+    args = ["-lucrt"],
+)

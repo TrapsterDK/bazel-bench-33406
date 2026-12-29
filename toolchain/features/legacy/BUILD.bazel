@@ -1,0 +1,520 @@
+load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
+load("@rules_cc//cc/toolchains:feature.bzl", "cc_feature")
+load("@rules_cc//cc/toolchains:feature_set.bzl", "cc_feature_set")
+load("@rules_cc//cc/toolchains:nested_args.bzl", "cc_nested_args")
+
+_CLANG_CL_FRONTEND_ACTIONS = [
+    "@rules_cc//cc/toolchains/actions:c_compile",
+    "@rules_cc//cc/toolchains/actions:cpp_compile",
+    "@rules_cc//cc/toolchains/actions:linkstamp_compile",
+    "@rules_cc//cc/toolchains/actions:preprocess_assemble",
+    "@rules_cc//cc/toolchains/actions:cpp_header_parsing",
+]
+
+_CLANG_CL_SOURCE_CODEGEN_ACTIONS = [
+    "@rules_cc//cc/toolchains/actions:c_compile",
+    "@rules_cc//cc/toolchains/actions:cpp_compile",
+    "@rules_cc//cc/toolchains/actions:linkstamp_compile",
+]
+
+_CLANG_CL_CODEGEN_ACTIONS = _CLANG_CL_SOURCE_CODEGEN_ACTIONS + [
+    "@rules_cc//cc/toolchains/actions:lto_backend",
+]
+
+cc_args(
+    name = "legacy_default_cxx_compile_flags",
+    actions = ["@rules_cc//cc/toolchains/actions:cpp_compile_actions"],
+    args = ["-std=c++17"],
+)
+
+cc_args(
+    name = "legacy_default_stack_protector",
+    actions = ["@rules_cc//cc/toolchains/actions:source_compile_actions"],
+    args = select({
+        "@platforms//os:none": [],
+        "@platforms//os:wasi": [],
+        "//conditions:default": ["-fstack-protector"],
+    }),
+)
+
+cc_args(
+    name = "legacy_default_warning_flags",
+    actions = ["@rules_cc//cc/toolchains/actions:source_compile_actions"],
+    args = [
+        "-Wall",
+        "-Wthread-safety",
+        "-Wself-assign",
+        "-Wunused-but-set-parameter",
+        "-Wno-free-nonheap-object",
+    ],
+)
+
+cc_args(
+    name = "legacy_default_color_diagnostics",
+    actions = ["@rules_cc//cc/toolchains/actions:source_compile_actions"],
+    # Enable coloring even without an attached terminal. Bazel removes the
+    # escape sequences if --nocolor is specified.
+    args = ["-fcolor-diagnostics"],
+)
+
+cc_args(
+    name = "legacy_default_frame_pointer",
+    actions = ["@rules_cc//cc/toolchains/actions:compile_actions"],
+    # Keep stack frames for debugging, even in opt mode. Product-specific
+    # release policy may deliberately override this later in argument order.
+    args = ["-fno-omit-frame-pointer"],
+)
+
+cc_feature(
+    name = "default_compile_flags",
+    args = [
+        ":legacy_default_cxx_compile_flags",
+        ":legacy_default_stack_protector",
+        ":legacy_default_warning_flags",
+        ":legacy_default_color_diagnostics",
+        ":legacy_default_frame_pointer",
+    ],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:default_compile_flags",
+)
+
+# Keep compiler-personality implementations explicit. Selecting on the current
+# cc toolchain's compiler flag from a feature used to construct that toolchain
+# creates a dependency cycle.
+cc_args(
+    name = "clang_cl_legacy_default_cxx_compile_flags",
+    # Header parsing remains registered but unsupported; modules, ObjC++, and
+    # CLIF are unsupported, while the LTO backend consumes IR rather than a C++
+    # source-language default.
+    actions = [
+        "@rules_cc//cc/toolchains/actions:cpp_compile",
+        "@rules_cc//cc/toolchains/actions:cpp_header_parsing",
+        "@rules_cc//cc/toolchains/actions:linkstamp_compile",
+    ],
+    args = ["/std:c++17"],
+)
+
+cc_args(
+    name = "clang_cl_legacy_default_stack_protector",
+    actions = _CLANG_CL_SOURCE_CODEGEN_ACTIONS,
+    args = ["/GS"],
+)
+
+cc_args(
+    name = "clang_cl_legacy_default_warning_flags",
+    actions = _CLANG_CL_FRONTEND_ACTIONS,
+    # Preserve the generic Clang diagnostic policy through explicit Clang
+    # passthrough instead of approximating it with a /W level.
+    args = [
+        "/clang:-Wall",
+        "/clang:-Wthread-safety",
+        "/clang:-Wself-assign",
+        "/clang:-Wunused-but-set-parameter",
+        "/clang:-Wno-free-nonheap-object",
+    ],
+)
+
+cc_args(
+    name = "clang_cl_legacy_default_color_diagnostics",
+    actions = _CLANG_CL_FRONTEND_ACTIONS,
+    args = ["/clang:-fcolor-diagnostics"],
+)
+
+cc_args(
+    name = "clang_cl_legacy_default_frame_pointer",
+    actions = _CLANG_CL_CODEGEN_ACTIONS,
+    args = ["/clang:-fno-omit-frame-pointer"],
+)
+
+cc_feature(
+    name = "clang_cl_default_compile_flags",
+    args = [
+        "//toolchain/args:clang_cl_suppress_compiler_banner",
+        "//toolchain/args:clang_cl_default_exception_handling",
+        "//toolchain/args:clang_cl_default_rtti",
+        ":clang_cl_legacy_default_cxx_compile_flags",
+        ":clang_cl_legacy_default_stack_protector",
+        ":clang_cl_legacy_default_warning_flags",
+        ":clang_cl_legacy_default_color_diagnostics",
+        ":clang_cl_legacy_default_frame_pointer",
+    ],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:default_compile_flags",
+)
+
+# General case when not targetting macOS or when targetting macOS but not generating a dSYM.
+# nested_args so that we can do requires_not_none on strip_debug_symbols and requires_none on dsym_path.
+cc_nested_args(
+    name = "strip_debug_symbols_when_no_dsym",
+    args = select({
+        "@platforms//os:uefi": ["-Wl,/debug:none"],
+        "//conditions:default": ["-Wl,-S"],
+    }),
+    requires_none = "@rules_cc//cc/toolchains/variables:dsym_path",
+)
+
+cc_args(
+    name = "strip_debug_symbols_args",
+    actions = [
+        "@rules_cc//cc/toolchains/actions:link_actions",
+    ],
+    env = select({
+        # The macOS link wrapper needs to defer stripping until after dSYM generation.
+        "@platforms//os:macos": {"LLVM_STRIP_DEBUG_SYMBOLS": "1"},
+        "//conditions:default": {},
+    }),
+    nested = [
+        ":strip_debug_symbols_when_no_dsym",
+    ],
+    requires_not_none = "@rules_cc//cc/toolchains/variables:strip_debug_symbols",
+)
+
+cc_feature(
+    name = "strip_debug_symbols",
+    args = [
+        ":strip_debug_symbols_args",
+    ],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:strip_debug_symbols",
+)
+
+cc_feature(
+    name = "coff_runtime_library_search_directories",
+    # PE/COFF does not encode ELF-style runtime library search directories.
+    overrides = "@rules_cc//cc/toolchains/features/legacy:runtime_library_search_directories",
+)
+
+cc_args(
+    name = "clang_cl_shared_flag_args",
+    actions = ["@rules_cc//cc/toolchains/actions:dynamic_library_link_actions"],
+    args = [
+        "/clang:-Xlinker",
+        "/clang:/DLL",
+    ],
+)
+
+cc_feature(
+    name = "clang_cl_shared_flag",
+    args = [":clang_cl_shared_flag_args"],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:shared_flag",
+)
+
+cc_args(
+    name = "clang_cl_strip_debug_symbols_args",
+    actions = ["@rules_cc//cc/toolchains/actions:link_actions"],
+    args = [
+        "/clang:-Xlinker",
+        "/clang:/DEBUG:NONE",
+    ],
+    requires_not_none = "@rules_cc//cc/toolchains/variables:strip_debug_symbols",
+)
+
+cc_feature(
+    name = "clang_cl_strip_debug_symbols",
+    args = [":clang_cl_strip_debug_symbols_args"],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:strip_debug_symbols",
+)
+
+cc_feature(
+    name = "no_legacy_features",
+    feature_name = "no_legacy_features",
+)
+
+###
+
+cc_feature_set(
+    name = "all_legacy_builtin_features",
+    all_of = [":default_compile_flags"],
+    visibility = ["//visibility:public"],
+)
+
+cc_feature_set(
+    name = "clang_cl_all_legacy_builtin_features",
+    all_of = [":clang_cl_default_compile_flags"],
+    visibility = ["//visibility:public"],
+)
+
+# Inlined from rules_cc to avoid problematic features that can't be overridden.
+# Keep the two ordered lists explicit until rules_cc exposes compiler-specific
+# implementations that toolchain assembly can select from an explicit compiler
+# personality. This duplication makes every unsupported or target-inapplicable
+# clang-cl slot auditable without an early shared-list abstraction.
+# https://github.com/bazelbuild/rules_cc/blob/541eda5d72e9b5f18e6a24e8d14975afcd865717/cc/toolchains/args/BUILD#L6-L42
+cc_feature_set(
+    name = "generic_legacy_replacements",
+    all_of = [
+        "@rules_cc//cc/toolchains/args/archiver_flags:feature",
+        "@rules_cc//cc/toolchains/args/pic_flags:feature",
+        "@rules_cc//cc/toolchains/args/libraries_to_link:feature",
+        "@rules_cc//cc/toolchains/args/linker_param_file:feature",
+        "@rules_cc//cc/toolchains/args/preprocessor_defines:feature",
+        "@rules_cc//cc/toolchains/args/random_seed:feature",
+        "@rules_cc//cc/toolchains/args/runtime_library_search_directories:feature",
+        "@rules_cc//cc/toolchains/args/shared_flag:feature",
+        ":strip_debug_symbols",
+        "@rules_cc//cc/toolchains/args/strip_flags:feature",
+        "@rules_cc//cc/toolchains/args/objc_arc_flags:feature",
+        # Inlined below as it isn't visible and also has an issue upstream.
+        # TODO: Use upstream version after https://github.com/bazelbuild/rules_cc/pull/797
+        ":set_soname",
+        # Intentionally omitted since we link runtime libraries ourselves and
+        # including this flag just raises a warning.
+        # "@rules_cc//cc/toolchains/args/static_libgcc:feature",
+        # Inlined below without the cpp_module_codegen action.
+        # TODO: Use upstream version after https://github.com/bazelbuild/rules_cc/pull/897
+        ":include_flags",
+        "@rules_cc//cc/toolchains/args/fission_flags:feature",
+        "@rules_cc//cc/toolchains/args/link_flags:feature",
+        "@rules_cc//cc/toolchains/args/linkstamp_flags:feature",
+        "@rules_cc//cc/toolchains/args/library_search_directories:feature",
+        "@rules_cc//cc/toolchains/args/dependency_file:feature",
+
+        # aka user_compile_flags_feature.
+        # NOTE: This should come last as it must be able to override other features but before compiler inputs.
+        "@rules_cc//cc/toolchains/args/compile_flags:feature",
+
+        # NOTE: This should come after user compile flags since some flags need to be added before the input file (e.g., -x lang)
+        # Inlined below so that --save_temps actions don't receive -c.
+        # TODO: Use upstream version after https://github.com/bazelbuild/rules_cc/pull/1009
+        ":compiler_input_flags",
+        "@rules_cc//cc/toolchains/args/compiler_output_flags:feature",
+    ],
+)
+
+cc_feature_set(
+    name = "clang_cl_windows_msvc_legacy_replacements",
+    all_of = [
+        # Target ABI/tool protocol: llvm-ar writes deterministic COFF archives.
+        "//toolchain/features/msvc:archiver_flags",
+        # Target-inapplicable under COFF: registered empty implementations.
+        "//toolchain/features/msvc:pic_flags",
+        # Driver-dialect replacements, kept in the same order as the generic
+        # rules_cc spine above.
+        "//toolchain/features/clang_cl:libraries_to_link",
+        "@rules_cc//cc/toolchains/args/linker_param_file:feature",
+        "//toolchain/features/clang_cl:preprocessor_defines",
+        "//toolchain/features/clang_cl:random_seed",
+        ":coff_runtime_library_search_directories",
+        ":clang_cl_shared_flag",
+        ":clang_cl_strip_debug_symbols",
+        "@rules_cc//cc/toolchains/args/strip_flags:feature",
+        # ObjC ARC and fission are explicit unsupported MSVC features.
+        ":set_soname",
+
+        # static_libgcc remains intentionally omitted for every dialect.
+        "//toolchain/features/clang_cl:forced_includes",
+        "//toolchain/features/clang_cl:include_paths",
+        "//toolchain/features/clang_cl:link_flags",
+        # Linkstamp inputs are raw object paths and are dialect-independent.
+        "@rules_cc//cc/toolchains/args/linkstamp_flags:feature",
+        "//toolchain/features/clang_cl:library_search_directories",
+        "//toolchain/features/clang_cl:dependency_file",
+
+        # User flags remain last among policy arguments, before input/output.
+        "@rules_cc//cc/toolchains/args/compile_flags:feature",
+        "//toolchain/features/clang_cl:compiler_input",
+        "//toolchain/features/clang_cl:compiler_output",
+    ],
+)
+
+cc_feature_set(
+    name = "experimental_replace_legacy_action_config_features",
+    all_of = [
+        ":no_legacy_features",
+        ":generic_legacy_replacements",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+cc_feature_set(
+    name = "clang_cl_experimental_replace_legacy_action_config_features",
+    all_of = [
+        ":no_legacy_features",
+        ":clang_cl_windows_msvc_legacy_replacements",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Taken from (with fixes)
+# https://github.com/bazelbuild/rules_cc/blob/541eda5d72e9b5f18e6a24e8d14975afcd865717/cc/toolchains/args/soname_flags/BUILD#L4-L31
+cc_feature(
+    name = "set_soname",
+    args = [":set_soname_args"],
+    feature_name = "set_soname",  # Feature name is important and read by rules_cc
+)
+
+cc_args(
+    name = "set_soname_args",
+    actions = ["@rules_cc//cc/toolchains/actions:dynamic_library_link_actions"],
+    args = select({
+        "@rules_cc//cc/settings:apple_constraint": ["-Wl,-install_name,@rpath/{runtime_solib_name}"],
+        "@platforms//os:linux": ["-Wl,-soname,{runtime_solib_name}"],
+        "//conditions:default": [],
+    }),
+    format = {"runtime_solib_name": "@rules_cc//cc/toolchains/variables:runtime_solib_name"},
+    requires_not_none = "@rules_cc//cc/toolchains/variables:runtime_solib_name",
+)
+
+# Taken from rules_cc's cc/toolchains/args/compiler_input_flags/BUILD with
+# https://github.com/bazelbuild/rules_cc/pull/1009 applied. --save_temps adds
+# compile actions that preprocess (-E) or emit assembly (-S) instead of an
+# object file. Clang reports -c as unused on them, which -Werror turns into an
+# error, so -c is only passed when the action produces an object file.
+cc_feature(
+    name = "compiler_input_flags",
+    args = [
+        ":compiler_input_compile_only",
+        ":compiler_input_module_interface",
+        ":compiler_input_module_compile_only",
+        ":compiler_input_source_file",
+    ],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:compiler_input_flags",
+)
+
+cc_args(
+    name = "compiler_input_compile_only",
+    actions = ["@rules_cc//cc/toolchains/actions:compile_actions_without_header_parsing"],
+    nested = [":compiler_input_compile_only_unless_preprocessing"],
+    requires_not_none = "@rules_cc//cc/toolchains/variables:source_file",
+)
+
+cc_nested_args(
+    name = "compiler_input_compile_only_unless_preprocessing",
+    nested = [":compiler_input_compile_only_unless_emitting_assembly"],
+    requires_none = "@rules_cc//cc/toolchains/variables:output_preprocess_file",
+)
+
+cc_nested_args(
+    name = "compiler_input_compile_only_unless_emitting_assembly",
+    args = ["-c"],
+    requires_none = "@rules_cc//cc/toolchains/variables:output_assembly_file",
+)
+
+# A C++20 module interface unit compiles as one whatever its extension. `-x`
+# only applies to the inputs after it, so it goes right before the source.
+cc_args(
+    name = "compiler_input_module_interface",
+    actions = ["@rules_cc//cc/toolchains/actions:cpp20_module_compile"],
+    args = [
+        "-x",
+        "c++-module",
+    ],
+    requires_not_none = "@rules_cc//cc/toolchains/variables:source_file",
+)
+
+cc_args(
+    name = "compiler_input_module_compile_only",
+    actions = ["@rules_cc//cc/toolchains/actions:cpp20_module_actions"],
+    args = ["-c"],
+    requires_not_none = "@rules_cc//cc/toolchains/variables:source_file",
+)
+
+cc_args(
+    name = "compiler_input_source_file",
+    actions = [
+        "@rules_cc//cc/toolchains/actions:compile_actions",
+        "@rules_cc//cc/toolchains/actions:cpp20_module_actions",
+    ],
+    args = ["{source_file}"],
+    format = {"source_file": "@rules_cc//cc/toolchains/variables:source_file"},
+    requires_not_none = "@rules_cc//cc/toolchains/variables:source_file",
+)
+
+# Taken from
+# https://github.com/bazelbuild/rules_cc/blob/541eda5d72e9b5f18e6a24e8d14975afcd865717/cc/toolchains/args/include_flags/BUILD
+# with cpp_module_codegen excluded from the actions (see
+# //toolchain:source_compile_actions).
+cc_feature_set(
+    name = "include_flags",
+    all_of = [
+        ":includes",
+        ":include_paths",
+    ],
+)
+
+cc_feature(
+    name = "includes",
+    args = [":includes_flags"],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:includes",
+)
+
+cc_args(
+    name = "includes_flags",
+    actions = ["//toolchain:source_compile_actions"],
+    args = [
+        "-include",
+        "{includes}",
+    ],
+    format = {"includes": "@rules_cc//cc/toolchains/variables:includes"},
+    iterate_over = "@rules_cc//cc/toolchains/variables:includes",
+    requires_not_none = "@rules_cc//cc/toolchains/variables:includes",
+)
+
+cc_feature(
+    name = "include_paths",
+    args = [
+        ":quote_include_paths_flags",
+        ":include_paths_flags",
+        ":system_include_paths_flags",
+        ":framework_include_paths_flags",
+    ],
+    overrides = "@rules_cc//cc/toolchains/features/legacy:include_paths",
+)
+
+cc_args(
+    name = "quote_include_paths_flags",
+    actions = ["//toolchain:source_compile_actions"],
+    args = [
+        "-iquote",
+        "{quote_include_paths}",
+    ],
+    format = {"quote_include_paths": "@rules_cc//cc/toolchains/variables:quote_include_paths"},
+    iterate_over = "@rules_cc//cc/toolchains/variables:quote_include_paths",
+)
+
+cc_args(
+    name = "include_paths_flags",
+    actions = ["//toolchain:source_compile_actions"],
+    args = ["-I{include_paths}"],
+    format = {"include_paths": "@rules_cc//cc/toolchains/variables:include_paths"},
+    iterate_over = "@rules_cc//cc/toolchains/variables:include_paths",
+)
+
+cc_args(
+    name = "system_include_paths_flags",
+    actions = ["//toolchain:source_compile_actions"],
+    args = [
+        "-isystem",
+        "{system_include_paths}",
+    ],
+    format = {"system_include_paths": "@rules_cc//cc/toolchains/variables:system_include_paths"},
+    iterate_over = "@rules_cc//cc/toolchains/variables:system_include_paths",
+)
+
+cc_args(
+    name = "framework_include_paths_flags",
+    actions = ["//toolchain:source_compile_actions"],
+    args = ["-F{framework_include_paths}"],
+    format = {"framework_include_paths": "@rules_cc//cc/toolchains/variables:framework_include_paths"},
+    iterate_over = "@rules_cc//cc/toolchains/variables:framework_include_paths",
+)
+
+# Freestanding UEFI keeps GNU driver syntax without hosted defaults or PIC.
+cc_feature_set(
+    name = "uefi_legacy_replacements",
+    all_of = [
+        "@rules_cc//cc/toolchains/args/archiver_flags:feature",
+        "@rules_cc//cc/toolchains/args/libraries_to_link:feature",
+        "@rules_cc//cc/toolchains/args/preprocessor_defines:feature",
+        "@rules_cc//cc/toolchains/args/random_seed:feature",
+        ":strip_debug_symbols",
+        "@rules_cc//cc/toolchains/args/strip_flags:feature",
+        "@rules_cc//cc/toolchains/args/include_flags:feature",
+        ":compiler_input_flags",
+        "@rules_cc//cc/toolchains/args/compiler_output_flags:feature",
+        "@rules_cc//cc/toolchains/args/fission_flags:feature",
+        "@rules_cc//cc/toolchains/args/link_flags:feature",
+        "@rules_cc//cc/toolchains/args/linkstamp_flags:feature",
+        "@rules_cc//cc/toolchains/args/library_search_directories:feature",
+        "@rules_cc//cc/toolchains/args/dependency_file:feature",
+        "@rules_cc//cc/toolchains/args/compile_flags:feature",
+    ],
+    visibility = ["//visibility:public"],
+)

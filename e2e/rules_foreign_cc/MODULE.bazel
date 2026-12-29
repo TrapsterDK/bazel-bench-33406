@@ -1,0 +1,32 @@
+bazel_dep(name = "llvm", version = "")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "rules_foreign_cc", version = "0.17.0")
+bazel_dep(name = "rules_python", version = "1.7.0")
+
+local_path_override(
+    module_name = "llvm",
+    path = "../../",
+)
+
+llvm = use_extension("@llvm//extensions:llvm.bzl", "llvm")
+use_repo(llvm, "llvm-project")
+
+# Register toolchains through the scoped repo to ensure this codepath works.
+llvm_toolchains = use_extension("@llvm//extensions:toolchain.bzl", "toolchain")
+use_repo(llvm_toolchains, "llvm_toolchains")
+
+register_toolchains("@llvm_toolchains//:all")
+
+# Bump transitive zlib version to avoid genrules.
+bazel_dep(name = "zlib", version = "1.3.1.bcr.8")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "pfm",
+    build_file = "//:pfm.BUILD.bazel",
+    sha256 = "b06071d7e528402a6504273ea700354ebfcf4b62ffe239cb6471fcdb04ae3f3d",
+    strip_prefix = "libpfm4-4.13.0",
+    url = "https://github.com/wcohen/libpfm4/archive/refs/tags/v4.13.0.tar.gz",
+)

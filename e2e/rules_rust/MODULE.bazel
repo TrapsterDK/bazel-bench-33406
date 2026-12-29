@@ -1,0 +1,95 @@
+# Derived from bazelbuild/rules_rust (cross_compile example)
+# Copyright (c) The Bazel Authors, licensed under Apache-2.0
+# Modifications © 2025 Corentin Kerisit
+
+module(
+    name = "hello_cross",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "bazel_lib", version = "3.0.0")
+
+###############################################################################
+# Bazel Dependencies # https://registry.bazel.build/
+###############################################################################
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "rules_shell", version = "0.6.1")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "libmagic", version = "5.46.bcr.4")
+single_version_override(
+    module_name = "libmagic",
+    patch_strip = 1,
+    patches = [
+        # TODO(zbarsky): This patch is incorrect, it confuses target and exec for the magic binary.
+        # We need to write a genrule.bzl rule...
+        "//:libmagic_sh_script.patch",
+    ],
+    version = "5.46.bcr.4",
+)
+
+bazel_dep(name = "llvm", version = "0.0.0", dev_dependency = True)
+local_path_override(
+    module_name = "llvm",
+    path = "../..",
+)
+
+register_toolchains(
+    "@llvm//toolchain:all",
+    dev_dependency = True,
+)
+
+###############################################################################
+# Rust Toolchain #
+###############################################################################
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2021",
+    extra_target_triples = [
+        "aarch64-unknown-linux-gnu",
+        "aarch64-unknown-linux-musl",
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-gnullvm",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-gnullvm",
+        "riscv64gc-unknown-linux-gnu",
+    ],
+    versions = ["1.97.1"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+###############################################################################
+# Rust Dependencies #
+###############################################################################
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.spec(
+    package = "mimalloc",
+    version = "0.1.43",
+)
+crate.spec(
+    package = "lz4-sys",
+    version = "1.11.1",
+)
+crate.spec(
+    # This is a proc macro so it builds as a dynamic lib.
+    package = "serde_derive",
+    version = "1.0.228",
+)
+crate.from_specs(
+    supported_platform_triples = [
+        "aarch64-apple-darwin",
+        "aarch64-pc-windows-msvc",
+        "aarch64-unknown-linux-gnu",
+        "riscv64gc-unknown-linux-gnu",
+        "wasm32-unknown-unknown",
+        "wasm32-wasip1",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-nixos-gnu",
+    ],
+)
+use_repo(crate, "crates")

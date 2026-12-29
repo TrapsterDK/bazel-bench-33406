@@ -1,0 +1,166 @@
+load("@rules_cc//cc/toolchains/impl:documented_api.bzl", "cc_args_list")
+
+package(default_visibility = ["//visibility:public"])
+
+# This package owns Windows semantic routing between target ABI/environment
+# implementations. Each selected implementation may refine deeper CRT, SDK,
+# and runtime dimensions. Complete rules_cc argument ordering and composition
+# remains in //toolchain and //toolchain/runtimes.
+
+cc_args_list(
+    name = "default_link_flags",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/args/windows/msvc:default_console_subsystem_link_flags"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_args_list(
+    name = "default_startfiles",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:crt_search_directory"],
+    }),
+)
+
+cc_args_list(
+    name = "default_libs",
+    args = select({
+        # MSVC SDK representation follows the execution filesystem, so each
+        # concrete cc_toolchain instance supplies its complete default-lib
+        # composition. Target-configured MinGW remains selected here.
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args/windows/mingw:default_libs"],
+    }),
+)
+
+cc_args_list(
+    name = "cxxstdlib_library_search_paths",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/args:clang_cl_cxxstdlib_library_search_paths"],
+        "//conditions:default": ["//toolchain/args:cxxstdlib_library_search_paths"],
+    }),
+)
+
+cc_args_list(
+    name = "libunwind_library_search_paths",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:libunwind_library_search_paths"],
+    }),
+)
+
+cc_args_list(
+    name = "sysroot_flags",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:empty_sysroot_flags"],
+    }),
+)
+
+cc_args_list(
+    name = "hermetic_compile_flags",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/args:clang_cl_hermetic_compile_flags"],
+        "//conditions:default": ["//toolchain/args:hermetic_compile_flags"],
+    }),
+)
+
+cc_args_list(
+    name = "stdlib",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:stdlib"],
+    }),
+)
+
+cc_args_list(
+    name = "unwindlib",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:unwindlib_none"],
+    }),
+)
+
+cc_args_list(
+    name = "target_flags",
+    args = ["//toolchain/args:target_flags"] + select({
+        "//constraints/windows/abi:msvc": [
+            "//toolchain/args/windows/msvc:compatibility",
+            "//toolchain/args/windows/msvc:target_machine_link_flags",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+cc_args_list(
+    name = "deterministic_compile_flags",
+    args = ["//toolchain/args:deterministic_compile_flags"] + select({
+        "//constraints/windows/abi:msvc": [
+            "//toolchain/args/windows/msvc:deterministic_coff_object_flags",
+            "//toolchain/args/windows/msvc:deterministic_codeview_flags",
+        ],
+        "//conditions:default": ["//toolchain/args/windows/mingw:deterministic_coff_object_flags"],
+    }),
+)
+
+cc_args_list(
+    name = "deterministic_link_flags",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/args/windows/msvc:deterministic_link_flags"],
+        "//conditions:default": ["//toolchain/args/windows/mingw:deterministic_link_flags"],
+    }),
+)
+
+cc_args_list(
+    name = "crt_compile_defines",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/args/windows/msvc:msvc_crt_compile_defines"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_args_list(
+    name = "crt_linkage_args",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/features/msvc:crt_compile_args"],
+        "//conditions:default": [],
+    }),
+)
+
+cc_args_list(
+    name = "ignore_unused_command_line_argument",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:ignore_unused_command_line_argument"],
+    }),
+)
+
+# MinGW uses the split libc++ header directories.
+cc_args_list(
+    name = "cxxstdlib_headers_include_search_paths",
+    args = select({
+        "//constraints/windows/abi:msvc": ["//toolchain/args:clang_cl_cxxstdlib_headers_include_search_paths"],
+        "//conditions:default": ["//toolchain/args:cxxstdlib_headers_include_search_paths"],
+    }),
+)
+
+# These arguments precede resource-dir on the command line, but -Xclang places
+# the headers after driver-generated builtins. MSVC SDK arguments are appended
+# by cc_toolchain separately and use the same internal include category.
+cc_args_list(
+    name = "headers_before_compiler_resource",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args/windows/mingw:mingw_headers_include_search_paths"],
+    }),
+)
+
+# Header modules are only supported with the Clang driver.
+cc_args_list(
+    name = "header_module_compile",
+    args = select({
+        "//constraints/windows/abi:msvc": [],
+        "//conditions:default": ["//toolchain/args:header_module_compile"],
+    }),
+)

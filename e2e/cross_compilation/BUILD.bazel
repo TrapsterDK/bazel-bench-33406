@@ -1,0 +1,310 @@
+load("@bazel_lib//lib:transitions.bzl", "platform_transition_binary")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@llvm//:defs.bzl", "exec_test")
+load("@llvm//constraints/libc:libc_versions.bzl", "LIBCS")
+load("@llvm//platforms/distros/linux:constraints.bzl", "UBUNTU_20_04_CONSTRAINTS")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_qemu//qemu:qemu_binary.bzl", "qemu_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":crt.bzl", "static_crt_alias")
+load(":external_include_paths.bzl", "external_include_paths_alias")
+
+string_flag(
+    name = "test_glibc_versions",
+    build_setting_default = "all",
+    values = [
+        "all",
+        "none",
+    ],
+)
+
+config_setting(
+    name = "no_test_glibc_versions",
+    flag_values = {
+        ":test_glibc_versions": "none",
+    },
+)
+
+cc_library(
+    name = "add",
+    srcs = ["add.c"],
+    hdrs = ["add.h"],
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "main",
+    srcs = ["test.cc"],
+    deps = [":add"],
+)
+
+cc_library(
+    name = "main_in_dep_lib",
+    srcs = ["main_in_dep.c"],
+)
+
+# Keep every application object in an ordinary archive so that no eagerly
+# loaded object can supply the CRT startup library's default-library directive.
+cc_binary(
+    name = "main_in_dep",
+    deps = ["main_in_dep_lib"],
+)
+
+cc_binary(
+    name = "hello",
+    srcs = ["hello.c"],
+)
+
+cc_test(
+    name = "hello_test",
+    srcs = ["hello.c"],
+    exec_compatible_with = HOST_CONSTRAINTS,
+    # remote-exec tests can't run without forcing the target platform to match
+    # the remote exec platform.
+    tags = ["no-remote"],
+)
+
+platform(
+    name = "ubuntu_20_04_amd64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ] + UBUNTU_20_04_CONSTRAINTS,
+)
+
+cc_binary(
+    name = "linux_kernel_version_test",
+    srcs = ["linux_kernel_version_test.c"],
+    tags = ["manual"],
+)
+
+platform_transition_binary(
+    name = "linux_kernel_version_5_4_test",
+    binary = ":linux_kernel_version_test",
+    target_platform = ":ubuntu_20_04_amd64",
+)
+
+# TODO(cerisier): should the toolchain provide its own list ?
+PLATFORMS = [
+    "@llvm//platforms:linux_x86_64",
+    "@llvm//platforms:linux_aarch64",
+    "@llvm//platforms:linux_riscv64",
+    "@llvm//platforms:linux_s390x",
+    "@llvm//platforms:linux_armv7",
+    "@llvm//platforms:macos_x86_64",
+    "@llvm//platforms:macos_aarch64",
+    "@llvm//platforms:windows_amd64",
+    "@llvm//platforms:windows_arm64",
+    "@llvm//platforms:windows_x86_64_msvc",
+    "@llvm//platforms:windows_aarch64_msvc",
+] + [
+    "@llvm//platforms:linux_x86_64_{}".format(libc)
+    for libc in LIBCS
+] + [
+    "@llvm//platforms:linux_aarch64_{}".format(libc)
+    for libc in LIBCS
+] + [
+    "@llvm//platforms:linux_s390x_{}".format(libc)
+    for libc in LIBCS
+] + [
+    "@llvm//platforms:linux_armv7_{}".format(libc)
+    for libc in LIBCS
+] + [
+    # RISC-V needs special LIBC treatment because of the kernel-glibc association we do.
+    # Builtins requires kernel headers >= 5.10 which we hardcode to be 2.33+
+    "@llvm//platforms:linux_riscv64_musl",
+]
+
+[
+    platform_transition_binary(
+        name = "main_" + platform.split(":")[-1],
+        binary = ":main",
+        tags = ["manual"] if platform.endswith("_msvc") else [],
+        target_compatible_with = select({
+            ":no_test_glibc_versions": ["@platforms//:incompatible"] if "gnu" in platform else [],
+            "//conditions:default": [],
+        }),
+        target_platform = platform,
+    )
+    for platform in PLATFORMS
+]
+
+[
+    platform_transition_binary(
+        name = "main_in_dep_" + platform,
+        binary = "main_in_dep",
+        tags = ["manual"],
+        target_platform = "@llvm//platforms:" + platform,
+    )
+    for platform in [
+        "windows_x86_64_msvc",
+        "windows_aarch64_msvc",
+    ]
+]
+
+[
+    static_crt_alias(
+        name = "main_in_dep_{}_static_crt".format(platform),
+        actual = "main_in_dep_" + platform,
+        tags = ["manual"],
+    )
+    for platform in [
+        "windows_x86_64_msvc",
+        "windows_aarch64_msvc",
+    ]
+]
+
+# The runtimes include their headers from external repositories, which clang-cl
+# needs in its own spelling.
+[
+    external_include_paths_alias(
+        name = "main_{}_external_include_paths".format(platform),
+        actual = ":main_" + platform,
+        tags = ["manual"],
+    )
+    for platform in [
+        "windows_x86_64_msvc",
+        "windows_aarch64_msvc",
+    ]
+]
+
+# The padding defines take the compile command line past both the 32,767-
+# character CreateProcessW limit and Bazel's default --min_param_file_size, so
+# building this on a Windows host only works when the compile goes through a
+# param file, whichever OS it targets. CI otherwise executes remotely on Linux,
+# so this binary's actions are pinned to the Windows host.
+cc_binary(
+    name = "long_command_line",
+    srcs = ["long_command_line.cc"],
+    exec_compatible_with = ["@platforms//os:windows"],
+    local_defines = [
+        "PARAM_FILE_PADDING_%d=%s" % (
+            i,
+            "x" * 64,
+        )
+        for i in range(1000, 1512)
+    ] + [
+        # Bazel tokenizes defines like a Bourne shell, so these spell the
+        # C string literals "two words" and "it's \"quoted\"".
+        "PARAM_FILE_SPACES='\"two words\"'",
+        "PARAM_FILE_QUOTES='\"it'\\''s \\\"quoted\\\"\"'",
+    ],
+    tags = [
+        "manual",
+        "no-remote-exec",
+    ],
+)
+
+LONG_COMMAND_LINE_PLATFORMS = [
+    "linux_x86_64",
+    "macos_aarch64",
+    "windows_amd64",
+]
+
+[
+    platform_transition_binary(
+        name = "long_command_line_" + platform,
+        binary = ":long_command_line",
+        # Only a Windows host can execute :long_command_line's actions.
+        target_compatible_with = select({
+            "@platforms//os:windows": [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }),
+        target_platform = "@llvm//platforms:" + platform,
+    )
+    for platform in LONG_COMMAND_LINE_PLATFORMS
+]
+
+build_test(
+    name = "windows_msvc_cross_build_test",
+    tags = ["manual"],
+    targets = [
+        ":main_windows_x86_64_msvc",
+        ":main_windows_aarch64_msvc",
+        ":main_windows_x86_64_msvc_external_include_paths",
+        ":main_windows_aarch64_msvc_external_include_paths",
+        ":main_in_dep_windows_x86_64_msvc",
+        ":main_in_dep_windows_aarch64_msvc",
+        ":main_in_dep_windows_x86_64_msvc_static_crt",
+        ":main_in_dep_windows_aarch64_msvc_static_crt",
+    ],
+)
+
+platform(
+    name = "linux_armv7_musl_vfpv3_d16",
+    constraint_values = [
+        "@platforms//cpu:armv7",
+        "@platforms//os:linux",
+        "@llvm//constraints/libc:musl",
+        "@llvm//constraints/fpu:vfpv3-d16",
+    ],
+)
+
+platform(
+    name = "linux_armv7_musl_vfpv4_d16",
+    constraint_values = [
+        "@platforms//cpu:armv7",
+        "@platforms//os:linux",
+        "@llvm//constraints/libc:musl",
+        "@llvm//constraints/fpu:vfpv4-d16",
+    ],
+)
+
+QEMU_MUSL_PLATFORMS = {
+    "linux_riscv64_musl": {
+        "target_platform": "@llvm//platforms:linux_riscv64_musl",
+    },
+    "linux_s390x_musl": {
+        "target_platform": "@llvm//platforms:linux_s390x_musl",
+    },
+    "linux_armv7_musl": {
+        "target_platform": "@llvm//platforms:linux_armv7_musl",
+    },
+    # Force qemu to non-default ARM cores that match the -mfpu=vfpv{3,4}-d16
+    # codepaths, so the tests actually exercise those instructions instead
+    # of falling through to NEON.
+    "linux_armv7_musl_vfpv3_d16": {
+        "target_platform": ":linux_armv7_musl_vfpv3_d16",
+        "qemu_cpu": "cortex-a9,neon=off,vfp-d32=off",
+    },
+    "linux_armv7_musl_vfpv4_d16": {
+        "target_platform": ":linux_armv7_musl_vfpv4_d16",
+        "qemu_cpu": "cortex-a7,neon=off,vfp-d32=off",
+    },
+}
+
+[
+    qemu_binary(
+        name = "hello_" + platform,
+        binary = ":hello",
+        tags = ["manual"],
+        target_platform = cfg["target_platform"],
+    )
+    for platform, cfg in QEMU_MUSL_PLATFORMS.items()
+]
+
+[
+    # qemu_binary selects the emulator for the execution platform but needs
+    # the target flags for the guest binary.
+    exec_test(
+        sh_test,
+        name = "hello_{}_qemu_test".format(platform),
+        srcs = ["test_hello_qemu.sh"],
+        data = [":hello_{}".format(platform)],
+        env = {
+            "BINARY": "$(rootpath :hello_{})".format(platform),
+            "EXPECTED_OUTPUT": "Hello, World corentin!",
+        } | ({"QEMU_CPU": cfg["qemu_cpu"]} if "qemu_cpu" in cfg else {}),
+        exec_compatible_with = [
+            "@platforms//os:linux",
+        ],
+        target_compatible_with = [
+            "@platforms//os:linux",
+        ],
+    )
+    for platform, cfg in QEMU_MUSL_PLATFORMS.items()
+]

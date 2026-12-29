@@ -1,0 +1,122 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_shared_library.bzl", "cc_shared_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+package(features = [
+    "header_modules",
+    "use_header_modules",
+    "layering_check",
+])
+
+# Treat module warnings as toolchain configuration errors.
+_COPTS = ["-Werror"]
+
+# The remote executors only run Linux.
+_TEST_EXEC_PROPERTIES = select({
+    "@platforms//os:windows": {"test.no-remote": "1"},
+    "//conditions:default": {},
+})
+
+cc_library(
+    name = "counter",
+    srcs = ["counter.cc"],
+    hdrs = ["counter.h"],
+    copts = _COPTS,
+)
+
+cc_library(
+    name = "double_counter",
+    hdrs = ["double_counter.h"],
+    copts = _COPTS,
+    deps = [":counter"],
+)
+
+cc_test(
+    name = "main_test",
+    srcs = ["main_test.cc"],
+    copts = _COPTS,
+    exec_properties = _TEST_EXEC_PROPERTIES,
+    deps = [":double_counter"],
+)
+
+# Exercise textual C headers alongside the compiled libc++ module.
+cc_library(
+    name = "greeter",
+    srcs = ["greeter.cc"],
+    hdrs = ["greeter.h"],
+    copts = _COPTS,
+)
+
+cc_test(
+    name = "greeter_test",
+    srcs = ["greeter_main.cc"],
+    copts = _COPTS,
+    exec_properties = _TEST_EXEC_PROPERTIES,
+    deps = [":greeter"],
+)
+
+# Consume dependency modules without compiling this library's headers.
+cc_library(
+    name = "textual_greeter",
+    srcs = ["greeter.cc"],
+    hdrs = ["greeter.h"],
+    copts = _COPTS,
+    features = ["-header_modules"],
+)
+
+cc_test(
+    name = "textual_greeter_test",
+    srcs = ["greeter_main.cc"],
+    copts = _COPTS,
+    exec_properties = _TEST_EXEC_PROPERTIES,
+    features = ["-header_modules"],
+    deps = [":textual_greeter"],
+)
+
+# Module codegen must track its dependency on the libc++ module.
+# https://github.com/bazelbuild/bazel/pull/30396
+# Import greeter as well to test merging modules that share libc++.
+_CODEGEN_FEATURES = [
+    "header_module_codegen",
+    "header_modules_codegen_functions",
+]
+
+cc_library(
+    name = "item_store",
+    srcs = ["item_store.cc"],
+    hdrs = ["item_store.h"],
+    copts = _COPTS,
+    features = _CODEGEN_FEATURES,
+)
+
+cc_test(
+    name = "item_store_test",
+    srcs = ["item_store_main.cc"],
+    copts = _COPTS,
+    exec_properties = _TEST_EXEC_PROPERTIES,
+    features = _CODEGEN_FEATURES,
+    deps = [
+        ":greeter",
+        ":item_store",
+    ],
+)
+
+# Check shared-library linkage, including module objects when codegen is enabled.
+cc_shared_library(
+    name = "greeter_shared",
+    deps = [":greeter"],
+)
+
+cc_test(
+    name = "greeter_shared_test",
+    srcs = ["greeter_main.cc"],
+    copts = _COPTS,
+    dynamic_deps = [
+        ":greeter_shared",
+    ],
+    exec_properties = _TEST_EXEC_PROPERTIES,
+    features = _CODEGEN_FEATURES,
+    deps = [
+        ":greeter",
+    ],
+)

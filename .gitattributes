@@ -1,0 +1,12 @@
+# In code review, collapse generated files
+docs/*.md linguist-generated=true
+docs/llvm-head.md linguist-generated=false
+
+docs/BUILD.bazel export-ignore
+docs/*.vm export-ignore
+gazelle export-ignore
+internal_tools export-ignore
+e2e export-ignore
+e2e/rules_cc/header_order/search_capture.sh text eol=lf
+examples export-ignore
+tests export-ignore
