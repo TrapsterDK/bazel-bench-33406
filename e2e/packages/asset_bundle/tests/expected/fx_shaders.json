@@ -1,0 +1,50 @@
+{
+  "assets": {
+    "shaders/all.frag": {
+      "variants": [
+        {
+          "asset": "shaders/all.frag"
+        }
+      ]
+    },
+    "shaders/android_only.frag": {
+      "variants": [
+        {
+          "asset": "shaders/android_only.frag"
+        }
+      ],
+      "platforms": ["android"]
+    },
+    "shaders/web_only.frag": {
+      "variants": [
+        {
+          "asset": "shaders/web_only.frag"
+        }
+      ],
+      "platforms": ["web"]
+    },
+    "shaders/ios_only.frag": {
+      "variants": [
+        {
+          "asset": "shaders/ios_only.frag"
+        }
+      ],
+      "platforms": ["ios"]
+    },
+    "shaders/in_lib.frag": {
+      "variants": [
+        {
+          "asset": "shaders/in_lib.frag"
+        }
+      ]
+    },
+    "shaders/desktop.frag": {
+      "variants": [
+        {
+          "asset": "shaders/desktop.frag"
+        }
+      ],
+      "platforms": ["linux", "macos", "windows"]
+    }
+  }
+}

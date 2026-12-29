@@ -1,0 +1,245 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_library", "dart_package_metadata", "dart_test")
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+
+# The target platform of a Linux machine, for the tests of what a build there
+# skips.
+platform(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+dart_package_metadata(
+    name = "pubspec-metadata",
+    package_name = "rules_flutter_e2e_testing",
+)
+
+# The checks the e2e workspaces' `verify_*_test`s share, as a library:
+# checking that a built bundle holds the files and symbols it should, unpacking
+# an archive, launching an app and waiting for it to report. Each workspace is
+# its own Bazel project and cannot share files by relative path, so a test
+# there lists `@rules_flutter//tools/e2e_testing` in `deps` and imports
+# `package:rules_flutter_e2e_testing/...`.
+#
+# It is for this repository's tests, and public only so the e2e workspaces can
+# name it. It stays in the release archive: `//tools/dev_tool`'s test targets
+# (`:e2e`, `:loose_sources`) depend on it, and with the package missing a
+# consumer's `@rules_flutter//...` fails to analyse.
+dart_library(
+    name = "e2e_testing",
+    srcs = glob(
+        ["lib/**/*.dart"],
+        exclude = ["lib/gradle_host_record.dart"],
+    ),
+    package = ":pubspec-metadata",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//tools/macos_gui_session",
+        "@rules_dart//dart/runfiles",
+    ],
+)
+
+# Records the lock of a Gradle host app's offline Maven repository: what an e2e
+# workspace's `record_gradle_host_repository` runs. Apart from the library
+# above, so that only it brings `package:crypto`.
+dart_library(
+    name = "gradle_host_record",
+    srcs = ["lib/gradle_host_record.dart"],
+    package = ":pubspec-metadata",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":e2e_testing",
+        "@dev_tool_deps//:crypto",
+    ],
+)
+
+# The tests that import `package:path`.
+_PATH_TESTS = [
+    "test/host_leaks_test.dart",
+    "test/web_bundle_test.dart",
+]
+
+[
+    dart_test(
+        name = test[len("test/"):-len(".dart")],
+        size = "small",
+        main = test,
+        deps = [
+            ":e2e_testing",
+            "@dev_tool_deps//:test",
+        ] + (["@dev_tool_deps//:path"] if test in _PATH_TESTS else []),
+    )
+    for test in glob(
+        ["test/*_test.dart"],
+        exclude = ["test/apple_release_test.dart"],
+    )
+]
+
+# Builds Mach-O binaries with Xcode's tools.
+dart_test(
+    name = "apple_release_test",
+    size = "small",
+    main = "test/apple_release_test.dart",
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        ":e2e_testing",
+        "@dev_tool_deps//:test",
+    ],
+)
+
+# The executable of `compile_fail_test` (compile_fail_test.bzl).
+dart_binary(
+    name = "compile_fail_runner",
+    testonly = True,
+    compile_mode = "exe",
+    main = "compile_fail_runner.dart",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":e2e_testing",
+        "@rules_dart//dart/runfiles",
+    ],
+)
+
+# Records an action's command line for `compile_fail_test`.
+dart_binary(
+    name = "compile_fail_command",
+    compile_mode = "exe",
+    main = "compile_fail_command.dart",
+    visibility = ["//visibility:public"],
+)
+
+# Runs a test on another machine over ssh, given as `--run_under`: the GUI
+# tests build here and open their windows on the host named by
+# `--test_env=RULES_FLUTTER_TEST_HOST=<ssh destination>`. docs/TESTING.md,
+# "Running GUI tests on another Mac".
+dart_binary(
+    name = "ssh_test_runner",
+    testonly = True,
+    compile_mode = "exe",
+    main = "ssh_test_runner.dart",
+    visibility = ["//visibility:public"],
+    deps = [":e2e_testing"],
+)
+
+# Chrome on another Mac for a web run of the dev tool here, given as
+# `CHROME_EXECUTABLE` with `RULES_FLUTTER_CHROME_HOST=<ssh destination>`.
+# docs/TESTING.md, "Running GUI tests on another Mac".
+dart_binary(
+    name = "ssh_chrome",
+    testonly = True,
+    compile_mode = "exe",
+    main = "ssh_chrome.dart",
+    visibility = ["//visibility:public"],
+    deps = [":e2e_testing"],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs()
+
+bzl_library(
+    name = "android_analysis_test",
+    srcs = ["android_analysis_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter:android",
+        "@bazel_skylib//lib:unittest",
+        "@rules_android//providers:providers_bzl",
+    ],
+)
+
+bzl_library(
+    name = "android_debug_apk",
+    srcs = ["android_debug_apk.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "apple_analysis_test",
+    srcs = ["apple_analysis_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter:dev_files",
+        "//flutter:providers",
+        "@bazel_skylib//lib:unittest",
+        "@rules_dart//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "apple_release_build",
+    srcs = ["apple_release_build.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@rules_apple//apple:providers"],
+)
+
+bzl_library(
+    name = "compile_fail_test",
+    srcs = ["compile_fail_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@rules_dart//dart:utils"],
+)
+
+bzl_library(
+    name = "device_profile",
+    srcs = ["device_profile.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "extra_dart_defines_test",
+    srcs = ["extra_dart_defines_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@rules_dart//dart:providers"],
+)
+
+bzl_library(
+    name = "gradle_host",
+    srcs = ["gradle_host.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rules_dart//dart:utils",
+        "@rules_java//java/common",
+    ],
+)
+
+bzl_library(
+    name = "gradle_offline_repository",
+    srcs = ["gradle_offline_repository.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@rules_dart//dart:digest"],
+)
+
+bzl_library(
+    name = "javacopt_build",
+    srcs = ["javacopt_build.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "mobile_install_build",
+    srcs = ["mobile_install_build.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "sdk_choice_test",
+    srcs = ["sdk_choice_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@bazel_skylib//lib:unittest"],
+)
+
+bzl_library(
+    name = "signing_twin",
+    srcs = ["signing_twin.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "version_build",
+    srcs = ["version_build.bzl"],
+    visibility = ["//visibility:public"],
+)

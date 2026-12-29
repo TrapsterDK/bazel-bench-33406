@@ -1,0 +1,21 @@
+load("@rules_dart//dart:defs.bzl", "dart_test")
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+
+# Finds the Bazel workspaces under e2e/. Shared by //tools/maven_locks and
+# //tools/ci_matrix, which import the file by relative path so that
+# `dart run` works on it without Bazel too.
+exports_files(
+    ["e2e_workspaces.dart"],
+    visibility = ["//tools:__subpackages__"],
+)
+
+dart_test(
+    name = "e2e_workspaces_test",
+    size = "small",
+    srcs = ["e2e_workspaces.dart"],
+    main = "test/e2e_workspaces_test.dart",
+    deps = ["@dev_tool_deps//:test"],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs()
