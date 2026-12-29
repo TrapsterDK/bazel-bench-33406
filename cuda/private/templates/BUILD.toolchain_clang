@@ -1,0 +1,58 @@
+# This becomes the BUILD file for @cuda//toolchain/clang if LLVM is detected
+
+load(
+    "@rules_cuda//cuda:defs.bzl",
+    "cuda_toolchain",
+    "cuda_toolkit_info",
+    cuda_toolchain_config = "cuda_toolchain_config_clang",
+)
+load("//:defs.bzl", "if_cuda_toolkit_version_ge", "if_local_cuda_toolkit")
+
+cuda_toolkit_info(
+    name = "cuda-toolkit",
+    bin2c = "%{bin2c_label}",
+    # %{cuda_h_line}
+    fatbinary = "%{fatbinary_label}",
+    link_stub = "%{link_stub_label}",
+    nvlink = "%{nvlink_label}",
+    # %{libdevice_line},
+    # %{device_runtime_static_libs_line}
+    path = "%{cuda_path}",
+    ptxas = "%{ptxas_label}",
+    version = "%{cuda_version}",
+)
+
+cuda_toolchain_config(
+    name = "clang-local-config",
+    cuda_toolkit = ":cuda-toolkit",
+    toolchain_identifier = "clang",
+)
+
+cuda_toolchain(
+    name = "clang-local",
+    # %{compiler_attribute_line}
+    compiler_files = if_local_cuda_toolkit(
+        ["//:compiler_deps"],
+        [
+            "//:nvcc_all_files",
+            "//:cccl_all_files",
+            "//:cudart_all_files",
+            "//:curand_all_files",
+        ] + if_cuda_toolkit_version_ge(
+            (13, 0),
+            ["//:nvvm_all_files"],
+        ),
+    ),
+    toolchain_config = ":clang-local-config",
+)
+
+toolchain(
+    name = "clang-local-toolchain",
+    target_settings = [
+        "@rules_cuda//cuda:is_enabled",
+        "@rules_cuda//cuda:compiler_is_clang",
+    ],
+    toolchain = ":clang-local",
+    toolchain_type = "@rules_cuda//cuda:toolchain_type",
+    visibility = ["//visibility:public"],
+)

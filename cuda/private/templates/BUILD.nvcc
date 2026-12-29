@@ -1,0 +1,120 @@
+nvcc_bin = any_or_first(
+    "%{component_name}/bin/nvcc",
+    "%{component_name}/bin/nvcc.exe",
+)
+nvlink_bin = any_or_first(
+    "%{component_name}/bin/nvlink",
+    "%{component_name}/bin/nvlink.exe",
+)
+ptxas_bin = any_or_first(
+    "%{component_name}/bin/ptxas",
+    "%{component_name}/bin/ptxas.exe",
+)
+bin2c_bin = any_or_first(
+    "%{component_name}/bin/bin2c",
+    "%{component_name}/bin/bin2c.exe",
+)
+fatbinary_bin = any_or_first(
+    "%{component_name}/bin/fatbinary",
+    "%{component_name}/bin/fatbinary.exe",
+)
+
+# Export individual executables as simple target names
+exports_files([
+    nvcc_bin,
+    nvlink_bin,
+    ptxas_bin,
+    bin2c_bin,
+    fatbinary_bin,
+    "%{component_name}/bin/crt/link.stub",
+], visibility = ["//visibility:public"])
+
+# Create aliases with simple names for toolchain compatibility
+alias(
+    name = "nvcc",
+    actual = nvcc_bin,
+)
+
+alias(
+    name = "nvlink",
+    actual = nvlink_bin,
+)
+
+alias(
+    name = "ptxas",
+    actual = ptxas_bin,
+)
+
+alias(
+    name = "bin2c",
+    actual = bin2c_bin,
+)
+
+alias(
+    name = "fatbinary",
+    actual = fatbinary_bin,
+)
+
+alias(
+    name = "link.stub",
+    actual = "%{component_name}/bin/crt/link.stub",
+)
+
+filegroup(
+    name = "compiler_root",
+    srcs = [":nvcc"],
+)
+
+filegroup(
+    name = "compiler_deps",
+    srcs = [
+        ":%{component_name}_header_files",
+    ] + glob(
+        [
+            "%{component_name}/version.json",
+            "%{component_name}/version.txt",
+            "%{component_name}/bin/**",
+            "%{component_name}/%{libpath}/**",
+            "%{component_name}/nvvm/**",
+        ],
+        allow_empty = True,
+    ),
+)
+
+cc_import(
+    name = "nvptxcompiler_so",
+    static_library = "%{component_name}/%{libpath}/libnvptxcompiler_static.a",
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+cc_import(
+    name = "nvptxcompiler_lib",
+    interface_library = any_or_first(
+        "%{component_name}/%{libpath}/x64/nvptxcompiler_static.lib",
+        "%{component_name}/%{libpath}/nvptxcompiler_static.lib",
+    ),
+    system_provided = 1,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_library(
+    name = "nvptxcompiler",
+    srcs = [],
+    hdrs = glob(
+        [
+            "%{component_name}/include/fatbinary_section.h",
+            "%{component_name}/include/nvPTXCompiler.h",
+            "%{component_name}/include/crt/*",
+        ],
+        allow_empty = True,
+    ),
+    includes = [
+        "%{component_name}/include",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [] + if_linux([
+        ":nvptxcompiler_so",
+    ]) + if_windows([
+        ":nvptxcompiler_lib",
+    ]),
+)
