@@ -1,34 +1,18 @@
 [
  {
-  "name": "cuda-msvc-tmp",
-  "ref": "upstream-test/queue-cuda-msvc-tmp",
+  "name": "go-premature-2",
+  "ref": "upstream-test/queue-go-premature",
   "os": "windows-2025",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel test //tests/toolchain_configs:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_cuda 0f794f7e9850b3d6962e8de45a8bfdbf0bc68c14 && git checkout -q FETCH_HEAD -- cuda/private/template_helper.bzl cuda/private/templates/BUILD.toolchain_nvcc_msvc cuda/private/toolchain_configs/nvcc_msvc.bzl\nbazel test //tests/toolchain_configs:all"
+  "commands": "PATH=/c/mingw64/bin:$PATH bazel test --enable_runfiles --action_env=PATH --test_env=PATH --test_env=LOCALAPPDATA -- //tests/core/go_test:all -//tests/core/go_test:data_test -//tests/core/go_test:pwd_test\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nPATH=/c/mingw64/bin:$PATH bazel test --enable_runfiles --action_env=PATH --test_env=PATH --test_env=LOCALAPPDATA //tests/core/go_test:premature_exit_test"
  },
  {
-  "name": "cuda-msvc-tmp",
-  "ref": "upstream-test/queue-cuda-msvc-tmp",
+  "name": "js-cjs-hermetic",
+  "ref": "upstream-test/queue-js-cjs",
   "os": "ubuntu-24.04",
-  "dir": ".",
+  "dir": "e2e/bzlmod",
   "bazel": "",
-  "commands": "bazel test //tests/toolchain_configs:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_cuda 0f794f7e9850b3d6962e8de45a8bfdbf0bc68c14 && git checkout -q FETCH_HEAD -- cuda/private/template_helper.bzl cuda/private/templates/BUILD.toolchain_nvcc_msvc cuda/private/toolchain_configs/nvcc_msvc.bzl\nbazel test //tests/toolchain_configs:all"
- },
- {
-  "name": "perl-signal",
-  "ref": "upstream-test/queue-perl-signal",
-  "os": "macos-15",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test //test/entrypoint:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_perl 3581be303e95369b54e8647d41d3d32d9c71ab35 && git checkout -q FETCH_HEAD -- perl/private/entrypoint.pl\nbazel test //test/entrypoint:all"
- },
- {
-  "name": "perl-signal",
-  "ref": "upstream-test/queue-perl-signal",
-  "os": "windows-2025",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --@rules_perl//perl/settings:distribution=strawberry --@rules_perl//perl/settings:xs=true //test/entrypoint:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_perl 3581be303e95369b54e8647d41d3d32d9c71ab35 && git checkout -q FETCH_HEAD -- perl/private/entrypoint.pl\nbazel test --@rules_perl//perl/settings:distribution=strawberry --@rules_perl//perl/settings:xs=true //test/entrypoint:all"
+  "commands": "printf '\\njs_test(name = \"cov_cjs\", entry_point = \"cov.cjs\", data = [\"package.json\"])\\n' >> BUILD.bazel && echo 'console.log(1)' > cov.cjs && grep -n '\"type\"' package.json && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nbazel coverage --spawn_strategy=linux-sandbox --experimental_use_hermetic_linux_sandbox --sandbox_add_mount_pair=/usr --sandbox_add_mount_pair=/bin --sandbox_add_mount_pair=/lib --sandbox_add_mount_pair=/lib64 --sandbox_add_mount_pair=/etc --test_output=all //:cov_cjs\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_js 546b4dd6b2454c23382d7d8265e4991a3ae9382f && git checkout -q FETCH_HEAD -- ../../js/private/js_binary.bzl\nbazel coverage --spawn_strategy=linux-sandbox --experimental_use_hermetic_linux_sandbox --sandbox_add_mount_pair=/usr --sandbox_add_mount_pair=/bin --sandbox_add_mount_pair=/lib --sandbox_add_mount_pair=/lib64 --sandbox_add_mount_pair=/etc --test_output=all //:cov_cjs"
  }
 ]
