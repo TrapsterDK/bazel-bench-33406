@@ -1,0 +1,33 @@
+load("@com_google_protobuf//bazel:java_proto_library.bzl", "java_proto_library")
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_java//java:java_library.bzl", "java_library")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "deps_proto",
+    srcs = [":deps.proto"],
+)
+
+java_proto_library(
+    name = "deps_java_proto",
+    deps = [":deps_proto"],
+)
+
+proto_library(
+    name = "plugin_inputs_proto",
+    srcs = [":plugin_inputs.proto"],
+    visibility = ["//visibility:public"],
+)
+
+java_proto_library(
+    name = "plugin_inputs_java_proto",
+    deps = [":plugin_inputs_proto"],
+)
+
+java_library(
+    name = "protobuf",
+    exports = [
+        ":deps_java_proto",
+    ],
+)

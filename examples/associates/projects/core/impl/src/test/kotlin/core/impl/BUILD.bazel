@@ -1,0 +1,13 @@
+load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_test")
+
+kt_jvm_test(
+    name = "CoreImplTest",
+    srcs = ["CoreImplTest.kt"],
+    associates = [
+        "//projects/core/api",
+        "//projects/core/impl",
+    ],
+    deps = [
+        "@maven_rules_kotlin_example//:junit_junit",
+    ],
+)

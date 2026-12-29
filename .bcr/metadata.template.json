@@ -1,0 +1,26 @@
+{
+  "homepage": "https://github.com/bazel-contrib/rules_kotlin",
+  "maintainers": [
+    {
+      "email": "ben@ben.cm",
+      "github": "Bencodes",
+      "name": "Ben Lee"
+    },
+    {
+      "email": "corbin@mcneely-smith.com",
+      "github": "restingbull",
+      "name": "Corbin McNeely-Smith"
+    },
+    {
+      "email": "nk@snap.com",
+      "github": "nkoroste",
+      "name": "Nick Korostelev"
+    }
+  ],
+  "repository": [
+    "github:bazel-contrib/rules_kotlin",
+    "github:bazelbuild/rules_kotlin"
+  ],
+  "versions": [],
+  "yanked_versions": {}
+}

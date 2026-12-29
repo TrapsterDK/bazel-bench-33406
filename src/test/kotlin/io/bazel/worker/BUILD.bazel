@@ -1,0 +1,40 @@
+load("//kotlin:jvm.bzl", "kt_jvm_test")
+
+kt_jvm_test(
+    name = "WorkerContextTest",
+    srcs = [
+        "WorkerContextTest.kt",
+    ],
+    test_class = "io.bazel.worker.WorkerContextTest",
+    deps = [
+        "//src/main/kotlin/io/bazel/worker",
+        "@kotlin_rules_maven_test//:com_google_truth_truth",
+    ],
+)
+
+kt_jvm_test(
+    name = "InvocationWorkerTest",
+    srcs = [
+        "InvocationWorkerTest.kt",
+    ],
+    test_class = "io.bazel.worker.InvocationWorkerTest",
+    deps = [
+        "//src/main/kotlin/io/bazel/worker",
+        "@kotlin_rules_maven_test//:com_google_truth_truth",
+    ],
+)
+
+test_suite(
+    name = "worker_tests",
+    tests = [
+        ":InvocationWorkerTest",
+        ":WorkerContextTest",
+    ],
+)
+
+test_suite(
+    name = "local_worker_tests",
+    tests = [
+        ":worker_tests",
+    ],
+)
