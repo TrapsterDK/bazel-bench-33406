@@ -1,0 +1,6 @@
+alias(
+    name = "collect_coverage",
+    actual = "//rust/coverage:collect_rust_coverage",
+    deprecation = "instead use `@rules_rust//rust/coverage:collect_rust_coverage`",
+    visibility = ["//visibility:public"],
+)

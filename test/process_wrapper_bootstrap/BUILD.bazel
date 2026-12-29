@@ -1,0 +1,38 @@
+load("//rust:defs.bzl", "rust_binary", "rust_test")
+load(":bootstrap_tinyjson.bzl", "bootstrap_tinyjson")
+
+bootstrap_tinyjson(
+    name = "bootstrap_tinyjson",
+)
+
+rust_test(
+    name = "bootstrap_reproducibility_test",
+    srcs = ["bootstrap_reproducibility_test.rs"],
+    data = [":bootstrap_tinyjson"],
+    edition = "2021",
+    env = {
+        "BOOTSTRAP_TINYJSON_RLOCATIONPATH": "$(rlocationpath :bootstrap_tinyjson)",
+    },
+    deps = ["//rust/runfiles"],
+)
+
+rust_binary(
+    name = "bootstrap_process_wrapper_probe",
+    srcs = ["bootstrap_process_wrapper_probe.rs"],
+    edition = "2021",
+)
+
+rust_test(
+    name = "bootstrap_process_wrapper_test",
+    srcs = ["bootstrap_process_wrapper_test.rs"],
+    data = [
+        ":bootstrap_process_wrapper_probe",
+        "//util/process_wrapper:bootstrap_process_wrapper",
+    ],
+    edition = "2021",
+    env = {
+        "BOOTSTRAP_PROCESS_WRAPPER_PROBE_RLOCATIONPATH": "$(rlocationpath :bootstrap_process_wrapper_probe)",
+        "BOOTSTRAP_PROCESS_WRAPPER_RLOCATIONPATH": "$(rlocationpath //util/process_wrapper:bootstrap_process_wrapper)",
+    },
+    deps = ["//rust/runfiles"],
+)

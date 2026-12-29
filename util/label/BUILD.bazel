@@ -1,0 +1,30 @@
+load("@rules_rs//rs:rust_library.bzl", _rules_rs_rust_library = "rust_library")
+load("//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "label",
+    srcs = [
+        "label.rs",
+        "label_error.rs",
+    ],
+    edition = "2018",
+    visibility = ["//:__subpackages__"],
+)
+
+_rules_rs_rust_library(
+    name = "label_rules_rs",
+    srcs = [
+        "label.rs",
+        "label_error.rs",
+    ],
+    crate_name = "label",
+    crate_root = "label.rs",
+    edition = "2018",
+    tags = ["manual"],
+    visibility = ["//tools/vscode:__pkg__"],
+)
+
+rust_test(
+    name = "label_test",
+    crate = ":label",
+)

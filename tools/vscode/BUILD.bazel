@@ -1,0 +1,49 @@
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+load("@rules_rs//rs:rust_test.bzl", "rust_test")
+
+alias(
+    name = "get_binary_path",
+    actual = select({
+        "@platforms//os:windows": "get_binary_path.bat",
+        "//conditions:default": "get_binary_path.sh",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+rust_library(
+    name = "vscode",
+    srcs = [
+        "src/lib.rs",
+    ],
+    edition = "2021",
+    deps = [
+        "//util/label:label_rules_rs",
+        "@rrra//anyhow",
+        "@rrra//camino",
+        "@rrra//log",
+        "@rrra//serde",
+        "@rrra//serde_json",
+    ],
+)
+
+rust_test(
+    name = "vscode_test",
+    crate = ":vscode",
+)
+
+rust_binary(
+    name = "gen_launch_json",
+    srcs = ["src/bin/gen_launch_json.rs"],
+    edition = "2021",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vscode",
+        "@rrra//anyhow",
+        "@rrra//camino",
+        "@rrra//clap",
+        "@rrra//env_logger",
+        "@rrra//log",
+        "@rrra//serde_json",
+    ],
+)

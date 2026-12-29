@@ -1,0 +1,9 @@
+cargo
+clippy
+llvm-tools
+rust
+rust-analyzer
+rust-std
+rustc
+rustc-dev
+rustfmt
