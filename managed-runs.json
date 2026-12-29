@@ -1,23 +1,18 @@
 [
  {
-  "name": "scala-9.3.3-v23-fixed",
-  "os": "windows-2022",
-  "ref": "upstream-test/managed-scala-coverage-fixed",
-  "bazel": "9.3.3",
-  "commands": "bash probe-2063.sh v23 --noenable_runfiles --enable_runfiles\nbash probe-2063.sh bundled --noenable_runfiles --enable_runfiles"
+  "name": "go4862-round2",
+  "os": "windows-2025",
+  "ref": "upstream-test/managed-go4862r2",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --lockfile_mode=off --test_output=errors //go/tools/builders:all //tests/core/cgo:all"
  },
  {
-  "name": "scala-9.3.3-v23-base",
-  "os": "windows-2022",
-  "ref": "upstream-test/managed-scala-coverage-base",
-  "bazel": "9.3.3",
-  "commands": "bash probe-2063.sh v23 --noenable_runfiles --enable_runfiles\nbash probe-2063.sh bundled --noenable_runfiles --enable_runfiles"
- },
- {
-  "name": "scala-8.9.0-fixed",
-  "os": "windows-2022",
-  "ref": "upstream-test/managed-scala-coverage-fixed",
-  "bazel": "8.9.0",
-  "commands": "bash probe-2063.sh v23 --noenable_runfiles --enable_runfiles\nbash probe-2063.sh bundled --noenable_runfiles --enable_runfiles"
+  "name": "go4862-round2",
+  "os": "macos-15",
+  "ref": "upstream-test/managed-go4862r2",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --lockfile_mode=off --test_output=errors //go/tools/builders:all //tests/core/cgo:all"
  }
 ]
