@@ -7,7 +7,9 @@ for name in size-limit-deletes-linked free-space-deletes-linked free-space-measu
   free-space-keeps-trash free-space-deletes-trash-last free-space-follows-trash-symlink \
   recorded-inputs-deleted-first contents-moved-first unmoved-counts-as-freed \
   recorded-inputs-that-stay-stop-all recorded-inputs-not-kept-stop-all \
-  unreadable-directory-stops-all free-space-keeps-leftovers size-limit-keeps-leftovers \
+  unreadable-directory-stops-all unmovable-evicts-newer unmovable-counts-as-limited \
+  unreadable-lease-keeps-trash unlistable-directory-stops-gc unreadable-inputs-stop-gc \
+  missing-trash-deletes-entry free-space-keeps-leftovers size-limit-keeps-leftovers \
   unknown-space-is-a-full-disk freed-by-others-ignored no-check-when-added never-gives-up \
   keeps-used-within-two-hours two-servers-at-once late-space-not-counted \
   late-space-counted-if-it-grew late-space-not-capped late-space-capped-by-usable \

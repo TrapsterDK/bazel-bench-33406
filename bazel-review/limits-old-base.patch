@@ -769,7 +769,7 @@ index 5c74ee7e2df2a26e93893998be5cc931a5ca84c5..27dda6193060fa3537d14e36fc08f123
          "//third_party/java/guava:collect",
          "//third_party/java/guava:hash",
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6ee6d63f3d 100644
+index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd8192e90515c 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 @@ -15,38 +15,62 @@
@@ -1638,7 +1638,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
          } catch (IOException e) {
            throw new IdleTaskException(e);
          }
-@@ -248,53 +850,1090 @@ public final class LocalRepoContentsCache {
+@@ -248,53 +850,1117 @@ public final class LocalRepoContentsCache {
      };
    }
  
@@ -1727,11 +1727,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +      return;
 +    }
 +    var leases = new LeaseReader(root.getChild(LEASES_PATH));
-+    try {
-+      deleteAllOrphans(leases, trashDir);
-+    } catch (UnreadableLeaseException e) {
-+      // If the size is over the limit, the next step finds and logs this too.
-+    }
++    deleteAllOrphans(leases, trashDir);
 +    boolean limited = collectLeastRecentlyUsed(maxSize, leases, trashDir);
 +    deleteTrash(trashDir);
 +    // Only now, so that a run that a new command interrupts is repeated after that command. No
@@ -1932,8 +1928,6 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +              "Not collecting repo contents cache entries, since a lease can't be read");
 +          leasesUnreadable = true;
 +          break;
-+        } catch (FileNotFoundException e) {
-+          // Another garbage collection deleted the empty entry directory.
 +        }
 +      }
 +    }
@@ -1949,14 +1943,14 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +   * in {@code leased}. The caller must hold the cache-wide lock exclusively.
 +   */
 +  private void collect(Path entryDir, Instant cutoff, Set<String> leased, Path trashDir)
-+      throws InterruptedException, IOException {
++      throws InterruptedException {
 +    HashFunction sha256 = DigestHashFunction.SHA256.getHashFunction();
 +    // Sort all recorded input files by descending mtime, so that deduplication keeps around the
 +    // most recent entry. Read each mtime once: the commands of other servers touch entries they use
 +    // without holding the lock, and sorting by keys that change can throw.
 +    var mtimes = new HashMap<Path, Long>();
 +    var recordedInputsFiles =
-+        entryDir.getDirectoryEntries().stream()
++        filesOf(entryDir).stream()
 +            .filter(file -> file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX))
 +            .sorted(
 +                comparingLong(
@@ -1977,7 +1971,9 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +      boolean duplicate;
 +      try {
 +        duplicate = !seen.add(sha256.hashBytes(FileSystemUtils.readContent(recordedInputsFile)));
-+      } catch (FileNotFoundException e) {
++      } catch (IOException e) {
++        // Another garbage collection deleted it, or it belongs to another user.
++        logger.atInfo().log("Could not read %s: %s", recordedInputsFile, e);
 +        continue;
 +      }
 +      if (leased.contains(candidate.id())) {
@@ -1990,16 +1986,26 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +    }
 +  }
 +
++  /** The result of trying to delete an entry. */
++  private enum Deletion {
++    /** The contents are in the trash. */
++    MOVED,
++    /** Another garbage collection had deleted the entry or its contents. */
++    GONE,
++    /** Kept, since a command leases the entry or used it since it was listed. */
++    IN_USE,
++    /** Kept, since its files can't be moved. */
++    UNMOVABLE,
++  }
++
 +  /**
 +   * Deletes an entry, or keeps it whole if its contents can't be moved to the trash, as on Windows
-+   * while a file in them is open. It can then still be used, and the limits on the size and the
-+   * free disk space count it and try again. A failure is only logged, so that garbage collection
-+   * goes on with the next entry. The caller must hold the cache-wide lock exclusively.
-+   *
-+   * @return whether this moved the contents to the trash
++   * while a file in them is open. It can then still be used, and later runs try again. A failure
++   * is only logged, so that garbage collection goes on with the next entry. The caller must hold
++   * the cache-wide lock exclusively.
 +   */
 +  @CanIgnoreReturnValue
-+  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) {
++  private Deletion deleteEntry(CandidateRepo candidate, Path trashDir) {
 +    // Recorded inputs without contents would look like an entry that can be used. So if the server
 +    // dies in between, the staged file and the contents are left, which the orphan pass deletes.
 +    Path stagedInputs = stagedFile(candidate.recordedInputsFile());
@@ -2008,14 +2014,15 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +    } catch (IOException e) {
 +      // For example in a directory that belongs to another user.
 +      logMoveFailure(candidate.contentsDir(), e);
-+      return false;
++      return Deletion.UNMOVABLE;
 +    }
 +    boolean moved = false;
 +    try {
-+      moveToTrash(candidate.contentsDir(), trashDir);
-+      moved = true;
-+    } catch (FileNotFoundException e) {
-+      // Already deleted.
++      // Moving contents that are gone fails in the same way as moving them if the trash is gone.
++      if (candidate.contentsDir().exists(Symlinks.NOFOLLOW)) {
++        moveToTrash(candidate.contentsDir(), trashDir);
++        moved = true;
++      }
 +    } catch (IOException e) {
 +      logMoveFailure(candidate.contentsDir(), e);
 +      try {
@@ -2024,7 +2031,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +        // The orphan pass deletes what is left.
 +        logger.atInfo().withCause(e2).log("Could not keep %s", candidate.contentsDir());
 +      }
-+      return false;
++      return Deletion.UNMOVABLE;
 +    }
 +    try {
 +      stagedInputs.delete();
@@ -2034,16 +2041,17 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +      logger.atInfo().withCause(e).log(
 +          "Could not delete the files next to %s", candidate.contentsDir());
 +    }
-+    return moved;
++    return moved ? Deletion.MOVED : Deletion.GONE;
 +  }
 +
 +  /**
 +   * Runs the orphan pass on the directories that have contents without recorded inputs. The limits
 +   * on the size and the free disk space don't see these as entries, and a busy server may never run
-+   * a garbage collection.
++   * a garbage collection. If a lease can't be read, any of the contents may be in use, so this
++   * keeps them, and the caller goes on with what doesn't depend on leases.
 +   */
 +  private void deleteAllOrphans(LeaseReader leases, Path trashDir)
-+      throws InterruptedException, IOException, UnreadableLeaseException {
++      throws InterruptedException, IOException {
 +    for (Dirent dirent : root.readdir(Symlinks.NOFOLLOW)) {
 +      if (dirent.getType() != Dirent.Type.DIRECTORY || dirent.getName().startsWith("_")) {
 +        continue;
@@ -2060,8 +2068,10 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +        try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
 +          deleteOrphans(entryDir, leases.read(), trashDir);
 +          deleteIfUnused(entryDir, leases.leasedHashes());
-+        } catch (FileNotFoundException e) {
-+          // Another garbage collection deleted the empty entry directory.
++        } catch (UnreadableLeaseException e) {
++          logger.atInfo().withCause(e).log(
++              "Not deleting repo contents without recorded inputs, since a lease can't be read");
++          return;
 +        }
 +      }
 +    }
@@ -2080,24 +2090,36 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +    try {
 +      return entryDir.getDirectoryEntries();
 +    } catch (IOException e) {
-+      // Another garbage collection deleted the directory, or it belongs to another user.
-+      logger.atInfo().withCause(e).log("Could not list %s", entryDir);
++      logListFailure(entryDir, e);
 +      return ImmutableList.of();
 +    }
++  }
++
++  private static void logListFailure(Path entryDir, IOException e) {
++    // Another garbage collection deleted the directory, or it belongs to another user. Every run
++    // lists such a directory more than once, so don't log the stack trace.
++    logger.atInfo().log("Could not list %s: %s", entryDir, e);
 +  }
 +
 +  /**
 +   * Moves the contents directories of one predeclared inputs hash that have no recorded inputs file
 +   * to the trash and deletes staged files and size files without an entry, except those of the
-+   * entries in {@code leased}. They are left behind by a move into the cache that failed or whose
-+   * server died, or by a garbage collection that couldn't move the contents to the trash: {@link
-+   * #moveToCache} leases an entry before it creates anything. Only files and directories named like
-+   * those {@link #moveToCache} creates are considered. The caller must hold the cache-wide lock
-+   * exclusively.
++   * entries in {@code leased}. They are left behind by a move into the cache or a {@link
++   * #deleteEntry} that failed or whose server died: {@link #moveToCache} leases an entry before it
++   * creates anything. Only files and directories named like those {@link #moveToCache} creates are
++   * considered. The caller must hold the cache-wide lock exclusively.
 +   */
 +  private void deleteOrphans(Path entryDir, Set<String> leased, Path trashDir)
-+      throws InterruptedException, IOException {
-+    for (Dirent dirent : entryDir.readdir(Symlinks.NOFOLLOW)) {
++      throws InterruptedException {
++    Collection<Dirent> dirents;
++    try {
++      dirents = entryDir.readdir(Symlinks.NOFOLLOW);
++    } catch (IOException e) {
++      logListFailure(entryDir, e);
++      return;
++    }
++    Set<String> names = dirents.stream().map(Dirent::getName).collect(toImmutableSet());
++    for (Dirent dirent : dirents) {
 +      String name = dirent.getName();
 +      // The name of a UUID directory has no extension, that of a file next to it has.
 +      int extension = name.indexOf('.');
@@ -2109,7 +2131,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +        throw new InterruptedException();
 +      }
 +      Path orphan = entryDir.getChild(name);
-+      boolean hasEntry = entryDir.getChild(uuid + RECORDED_INPUTS_SUFFIX).exists();
++      boolean hasEntry = names.contains(uuid + RECORDED_INPUTS_SUFFIX);
 +      if (dirent.getType() == Dirent.Type.FILE
 +          && (name.endsWith(STAGED_SUFFIX) || (name.endsWith(SIZE_SUFFIX) && !hasEntry))) {
 +        try {
@@ -2500,16 +2522,10 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +    }
 +    synchronized (this) {
 +      try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
-+        if (!entry.candidate().recordedInputsFile().exists()) {
-+          // Another garbage collection deleted it.
-+          return 0;
-+        }
-+        return deleteIfUnleasedAndUnused(
-+            new SizedEntry(
-+                entry.candidate(), entry.mtimeNanos(), size, /* oldLayout= */ false),
-+            leases.read(),
-+            leases,
-+            trashDir);
++        Deletion deletion =
++            deleteIfUnleasedAndUnused(
++                entry.candidate(), entry.mtimeNanos(), leases.read(), leases, trashDir);
++        return deletion == Deletion.MOVED ? size : 0;
 +      }
 +    }
 +  }
@@ -2525,8 +2541,12 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +   * <p>The entries that older Bazel versions keep next to {@link #LAYOUT_DIR} count too. As in
 +   * {@link #collectOldLayout}, they are only deleted while no command holds the old lock.
 +   *
-+   * @return whether the cache is within the limit now. If not, entries were in use, and running
-+   *     this again after that may delete them.
++   * <p>An entry that can't be moved is left out of the total, so the cache may stay larger by its
++   * size. Otherwise, one that alone exceeds the limit would make every run delete all other
++   * entries, without the cache ever being within the limit.
++   *
++   * @return whether the cache is within the limit now. If not, entries were in use or couldn't be
++   *     moved, and running this again after that may delete them.
 +   */
 +  private boolean collectLeastRecentlyUsed(long maxSize, LeaseReader leases, Path trashDir)
 +      throws InterruptedException, IOException {
@@ -2539,6 +2559,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +    long oldLayoutTotal =
 +        entries.stream().filter(SizedEntry::oldLayout).mapToLong(SizedEntry::size).sum();
 +    boolean oldLayoutInUse = false;
++    boolean unmovable = false;
 +    Set<String> leased = ImmutableSet.of();
 +    for (SizedEntry entry : entries) {
 +      if (total <= maxSize) {
@@ -2576,10 +2597,16 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +            }
 +          }
 +          try (var heldOldLock = oldLock) {
-+            long freed = deleteIfUnleasedAndUnused(entry, leased, leases, trashDir);
-+            total -= freed;
++            Deletion deletion =
++                deleteIfUnleasedAndUnused(
++                    entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir);
++            if (deletion == Deletion.IN_USE) {
++              continue;
++            }
++            unmovable |= deletion == Deletion.UNMOVABLE;
++            total -= entry.size();
 +            if (entry.oldLayout()) {
-+              oldLayoutTotal -= freed;
++              oldLayoutTotal -= entry.size();
 +            }
 +          }
 +        } catch (UnreadableLeaseException e) {
@@ -2595,7 +2622,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +      sizeExcess = null;
 +      lastSizeWarning = null;
 +    }
-+    return total <= maxSize && !oldLayoutInUse;
++    return total <= maxSize && !oldLayoutInUse && !unmovable;
 +  }
 +
 +  /**
@@ -2665,29 +2692,29 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..1b60f1e38ad7f3ed784fa868b855fc6e
 +  }
 +
 +  /**
-+   * Deletes an entry that no lease lists and that wasn't used since it was measured. The caller
-+   * must hold the cache-wide lock exclusively.
-+   *
-+   * @return by how much the size of the cache went down
++   * Deletes an entry that no lease lists and that wasn't used since it was listed with the given
++   * mtime. The caller must hold the cache-wide lock exclusively.
 +   */
-+  private long deleteIfUnleasedAndUnused(
-+      SizedEntry entry, Set<String> leased, LeaseReader leases, Path trashDir) throws IOException {
-+    var candidate = entry.candidate();
++  private Deletion deleteIfUnleasedAndUnused(
++      CandidateRepo candidate,
++      long mtimeNanos,
++      Set<String> leased,
++      LeaseReader leases,
++      Path trashDir)
++      throws IOException {
 +    if (leased.contains(candidate.id())) {
-+      return 0;
++      return Deletion.IN_USE;
 +    }
 +    FileStatus status = candidate.recordedInputsFile().statIfFound();
 +    if (status == null) {
-+      // Another garbage collection deleted it, so its size no longer counts.
-+      return entry.size();
++      return Deletion.GONE;
 +    }
-+    if (status.getLastModifiedTimeNanos() != entry.mtimeNanos()) {
-+      // Used since it was measured.
-+      return 0;
++    if (status.getLastModifiedTimeNanos() != mtimeNanos) {
++      return Deletion.IN_USE;
 +    }
-+    boolean moved = deleteEntry(candidate, trashDir);
++    Deletion deletion = deleteEntry(candidate, trashDir);
 +    deleteIfUnused(candidate.contentsDir().getParentDirectory(), leases.leasedHashes());
-+    return moved ? entry.size() : 0;
++    return deletion;
 +  }
 +
 +  private static Path sizeFile(CandidateRepo candidate) {
@@ -3382,11 +3409,148 @@ index 176362e2e07cbcac056d5c989ee37f7e4e750814..5c3028cb80c12a423360f40ab99c2cbb
    }
  
    private final Executor callbackExecutorPool =
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/BUILD b/src/main/java/com/google/devtools/build/lib/skyframe/BUILD
+index 888832aac4630611823b6852917efaf6ccd4e77c..ccd1869e36a7f041ed94daab041a96ac77fdee79 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/BUILD
+@@ -1184,7 +1184,6 @@ java_library(
+     srcs = ["FileFunction.java"],
+     deps = [
+         ":cycle_utils",
+-        ":external_files_helper",
+         "//src/main/java/com/google/devtools/build/lib/actions:file_metadata",
+         "//src/main/java/com/google/devtools/build/lib/analysis:blaze_directories",
+         "//src/main/java/com/google/devtools/build/lib/io:file_symlink_cycle_exception",
+@@ -3143,10 +3142,10 @@ java_library(
+     name = "external_files_helper",
+     srcs = ["ExternalFilesHelper.java"],
+     deps = [
++        "//src/main/java/com/google/devtools/build/lib/actions:file_metadata",
+         "//src/main/java/com/google/devtools/build/lib/analysis:analysis_core",
+         "//src/main/java/com/google/devtools/build/lib/analysis:blaze_directories",
+         "//src/main/java/com/google/devtools/build/lib/cmdline",
+-        "//src/main/java/com/google/devtools/build/lib/concurrent",
+         "//src/main/java/com/google/devtools/build/lib/concurrent:thread_safety",
+         "//src/main/java/com/google/devtools/build/lib/events",
+         "//src/main/java/com/google/devtools/build/lib/pkgcache",
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtils.java b/src/main/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtils.java
+index 62bcdb2a2c0d16b265ee260b4836dfcd9b5aa9b2..eb6792820c00a4fc59d6693e8292603805af5f39 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtils.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtils.java
+@@ -107,6 +107,7 @@ public class DirtinessCheckerUtils {
+     private final UnionDirtinessChecker checker = createBasicFilesystemDirtinessChecker();
+     private final ConcurrentHashMap<RepositoryName, RootedPath> dirtyExternalRepos =
+         new ConcurrentHashMap<>();
++    private final Set<RepositoryName> dirtyLinkedRepos = ConcurrentHashMap.newKeySet();
+ 
+     ExternalDirtinessChecker(
+         ExternalFilesHelper externalFilesHelper, EnumSet<FileType> fileTypesToCheck) {
+@@ -142,6 +143,9 @@ public class DirtinessCheckerUtils {
+       boolean cacheable = isCacheableType(fileType);
+       SkyValue newValue =
+           checker.createNewValue(skyKey, cacheable ? syscallCache : SyscallCache.NO_CACHE, tsgm);
++      if (fileType == FileType.EXTERNAL_REPO && newValue instanceof FileStateValue newState) {
++        newValue = externalFilesHelper.presentRepoFileState(rootedPath, newState);
++      }
+       if (Objects.equal(newValue, oldValue)) {
+         return DirtyResult.notDirty();
+       }
+@@ -156,7 +160,12 @@ public class DirtinessCheckerUtils {
+           case DIFFERENT -> {
+             var repositoryName = externalFilesHelper.getExternalRepoName(rootedPath);
+             if (repositoryName != null) {
+-              dirtyExternalRepos.putIfAbsent(repositoryName, rootedPath);
++              if (externalFilesHelper.isChangeInLinkedRepo(
++                  repositoryName, rootedPath, oldFileState)) {
++                dirtyLinkedRepos.add(repositoryName);
++              } else {
++                dirtyExternalRepos.putIfAbsent(repositoryName, rootedPath);
++              }
+             }
+             yield DirtyResult.dirty();
+           }
+@@ -176,6 +185,10 @@ public class DirtinessCheckerUtils {
+       return Collections.unmodifiableMap(dirtyExternalRepos);
+     }
+ 
++    Set<RepositoryName> getDirtyLinkedRepos() {
++      return Collections.unmodifiableSet(dirtyLinkedRepos);
++    }
++
+     private static boolean isCacheableType(FileType fileType) {
+       return switch (fileType) {
+         case INTERNAL, EXTERNAL_OTHER, BUNDLED -> true;
 diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/ExternalFilesHelper.java b/src/main/java/com/google/devtools/build/lib/skyframe/ExternalFilesHelper.java
-index 0336c674405d7fbdfbe747c213ac58c2a29c3a9e..dc29b592556f5503955750089057e7e9916daf1c 100644
+index 0336c674405d7fbdfbe747c213ac58c2a29c3a9e..139357f39910ce24d7dfb9973db646f3b5d33b51 100644
 --- a/src/main/java/com/google/devtools/build/lib/skyframe/ExternalFilesHelper.java
 +++ b/src/main/java/com/google/devtools/build/lib/skyframe/ExternalFilesHelper.java
-@@ -216,11 +216,12 @@ public class ExternalFilesHelper {
+@@ -14,16 +14,16 @@
+ package com.google.devtools.build.lib.skyframe;
+ 
+ import com.google.common.base.Preconditions;
+-import com.google.common.collect.Interner;
+ import com.google.common.collect.Iterables;
+ import com.google.common.collect.Sets;
+ import com.google.common.flogger.GoogleLogger;
++import com.google.devtools.build.lib.actions.FileStateType;
++import com.google.devtools.build.lib.actions.FileStateValue;
+ import com.google.devtools.build.lib.analysis.BlazeDirectories;
+ import com.google.devtools.build.lib.analysis.ConfiguredRuleClassProvider.BundledFileSystem;
+ import com.google.devtools.build.lib.cmdline.LabelConstants;
+ import com.google.devtools.build.lib.cmdline.LabelSyntaxException;
+ import com.google.devtools.build.lib.cmdline.RepositoryName;
+-import com.google.devtools.build.lib.concurrent.BlazeInterners;
+ import com.google.devtools.build.lib.concurrent.ThreadSafety.ThreadCompatible;
+ import com.google.devtools.build.lib.concurrent.ThreadSafety.ThreadSafe;
+ import com.google.devtools.build.lib.events.Event;
+@@ -33,7 +33,6 @@ import com.google.devtools.build.lib.rules.repository.RepositoryDirectoryValue;
+ import com.google.devtools.build.lib.util.TestType;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+-import com.google.devtools.build.lib.vfs.Root;
+ import com.google.devtools.build.lib.vfs.RootedPath;
+ import com.google.devtools.build.skyframe.SkyFunction;
+ import com.google.devtools.build.skyframe.SkyFunction.Environment;
+@@ -57,8 +56,6 @@ public class ExternalFilesHelper {
+   private final Supplier<Path> repoContentsCachePathSupplier;
+   private final AtomicInteger numExternalFilesLogged = new AtomicInteger(0);
+   private static final int MAX_EXTERNAL_FILES_TO_TRACK = 2500;
+-  private static final Interner<Root> repoContentsCacheEntryRoots =
+-      BlazeInterners.newWeakInterner();
+ 
+   // These variables are set to true from multiple threads, but only read in the main thread.
+   // So volatility or an AtomicBoolean is not needed.
+@@ -132,29 +129,6 @@ public class ExternalFilesHelper {
+     return repoContentsCachePathSupplier.get();
+   }
+ 
+-  /**
+-   * Returns the root of the repo contents cache entry that contains {@code path}, or {@code null}
+-   * if there is no such entry.
+-   */
+-  @Nullable
+-  Root getRepoContentsCacheEntryRoot(Path path) {
+-    Path repoContentsCachePath = repoContentsCachePathSupplier.get();
+-    if (repoContentsCachePath == null || !path.startsWith(repoContentsCachePath)) {
+-      return null;
+-    }
+-    // Entries are the <predeclared inputs hash>/<uuid> directories of the cache.
+-    int entrySegmentCount = repoContentsCachePath.asFragment().segmentCount() + 2;
+-    int segmentCount = path.asFragment().segmentCount();
+-    if (segmentCount < entrySegmentCount) {
+-      return null;
+-    }
+-    Path entry =
+-        segmentCount == entrySegmentCount
+-            ? path
+-            : path.getFileSystem().getPath(path.asFragment().subFragment(0, entrySegmentCount));
+-    return repoContentsCacheEntryRoots.intern(Root.fromPath(entry));
+-  }
+-
+   /**
+    * The action to take when an external path is encountered. See {@link FileType} for the
+    * definition of "external".
+@@ -216,11 +190,12 @@ public class ExternalFilesHelper {
      EXTERNAL_REPO,
  
      /**
@@ -3404,7 +3568,18 @@ index 0336c674405d7fbdfbe747c213ac58c2a29c3a9e..dc29b592556f5503955750089057e7e9
       *
       * <p>Note: If these directories ever need to be checked for dirtiness during diffing, they have
       * to be made non-cacheable according to {@code
-@@ -323,8 +324,9 @@ public class ExternalFilesHelper {
+@@ -235,8 +210,8 @@ public class ExternalFilesHelper {
+      * None of the above. We encounter these paths when outputs, source files or external repos
+      * symlink to files outside aforementioned Bazel-managed directories. For example, C compilation
+      * by the host compiler may depend on /usr/bin/gcc. Bazel makes a best-effort attempt to detect
+-     * changes in such files. This type also includes files in repo contents cache entries, which
+-     * are created by Bazel but never modified after creation.
++     * changes in such files. This type also includes the directories of repo contents cache
++     * entries, which are created by Bazel but never modified after creation.
+      */
+     EXTERNAL_OTHER,
+   }
+@@ -323,8 +298,9 @@ public class ExternalFilesHelper {
      }
      var repoContentsCachePath = repoContentsCachePathSupplier.get();
      if (repoContentsCachePath != null
@@ -3416,6 +3591,165 @@ index 0336c674405d7fbdfbe747c213ac58c2a29c3a9e..dc29b592556f5503955750089057e7e9
        return FileType.REPO_CONTENTS_CACHE_DIRS;
      }
      // The outputBase may be null if we're not actually running a build.
+@@ -400,6 +376,46 @@ public class ExternalFilesHelper {
+     }
+   }
+ 
++  /**
++   * Returns the state that Skyframe should use for a path of type {@link FileType#EXTERNAL_REPO}.
++   *
++   * <p>A repo root that links into the repo contents cache is presented as a directory so that the
++   * real paths of the repo's files don't depend on which cached repo it links to.
++   */
++  FileStateValue presentRepoFileState(RootedPath rootedPath, FileStateValue state) {
++    return state.getType() == FileStateType.SYMLINK
++            && getExternalDirectory().equals(rootedPath.asPath().getParentDirectory())
++            && isInRepoContentsCache(rootedPath.asPath(), state.getSymlinkTarget())
++        ? FileStateValue.DIRECTORY_FILE_STATE_NODE
++        : state;
++  }
++
++  /**
++   * Returns whether a changed file in the given repo is explained by the repo contents cache rather
++   * than by an external modification, such as its entry having been garbage collected.
++   *
++   * <p>A repo that links into the cache has no marker file. A change to the link itself still is an
++   * external modification, unless the link wasn't a symlink for Skyframe due to {@link
++   * #presentRepoFileState}.
++   */
++  boolean isChangeInLinkedRepo(
++      RepositoryName repositoryName, RootedPath rootedPath, FileStateValue oldState) {
++    Path repoRoot = getExternalDirectory().getChild(repositoryName.getName());
++    try {
++      return repoRoot.isSymbolicLink()
++          && !getExternalDirectory().getRelative(repositoryName.getMarkerFileName()).exists()
++          && (!rootedPath.asPath().equals(repoRoot) || oldState.getType() != FileStateType.SYMLINK);
++    } catch (IOException e) {
++      return false;
++    }
++  }
++
++  private boolean isInRepoContentsCache(Path link, PathFragment target) {
++    Path repoContentsCachePath = repoContentsCachePathSupplier.get();
++    return repoContentsCachePath != null
++        && link.getParentDirectory().getRelative(target).startsWith(repoContentsCachePath);
++  }
++
+   /**
+    * For a file of type {@link FileType#EXTERNAL_REPO}, returns the name of the external repository
+    * it is in or null if the path is not in a valid external repository.
+@@ -421,7 +437,9 @@ public class ExternalFilesHelper {
+   }
+ 
+   Iterable<SkyKey> getExtraKeysToInvalidate(
+-      Map<RepositoryName, RootedPath> dirtyExternalRepos, ExtendedEventHandler eventHandler) {
++      Map<RepositoryName, RootedPath> dirtyExternalRepos,
++      Set<RepositoryName> dirtyLinkedRepos,
++      ExtendedEventHandler eventHandler) {
+     dirtyExternalRepos.forEach(
+         (repoName, file) -> {
+           eventHandler.handle(
+@@ -440,7 +458,9 @@ public class ExternalFilesHelper {
+             // our goal of forcing a re-fetch of the repository.
+           }
+         });
+-    return Iterables.transform(dirtyExternalRepos.keySet(), RepositoryDirectoryValue::key);
++    return Iterables.transform(
++        Iterables.concat(dirtyExternalRepos.keySet(), dirtyLinkedRepos),
++        RepositoryDirectoryValue::key);
+   }
+ 
+   private Path getExternalDirectory() {
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/FileFunction.java b/src/main/java/com/google/devtools/build/lib/skyframe/FileFunction.java
+index 297defa9ce48ac1c46a105963c334f5f51dafcd6..bc97838ae70c944fbc1732201aa7cce96f5e9da5 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/FileFunction.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/FileFunction.java
+@@ -61,18 +61,14 @@ import javax.annotation.Nullable;
+ public class FileFunction implements SkyFunction {
+   private final AtomicReference<PathPackageLocator> pkgLocator;
+   private final ImmutableList<Root> immutablePaths;
+-  private final ExternalFilesHelper externalFilesHelper;
+ 
+   public FileFunction(
+-      AtomicReference<PathPackageLocator> pkgLocator,
+-      BlazeDirectories directories,
+-      ExternalFilesHelper externalFilesHelper) {
++      AtomicReference<PathPackageLocator> pkgLocator, BlazeDirectories directories) {
+     this.pkgLocator = pkgLocator;
+     this.immutablePaths =
+         ImmutableList.of(
+             Root.fromPath(directories.getOutputBase()),
+             Root.fromPath(directories.getInstallBase()));
+-    this.externalFilesHelper = externalFilesHelper;
+   }
+ 
+   private static class SymlinkResolutionState {
+@@ -170,14 +166,6 @@ public class FileFunction implements SkyFunction {
+     // We check whether the path to be transformed is under the output base or the install base.
+     // These directories are under the control of Bazel and it therefore does not make much sense
+     // to check for changes in them or in their ancestors in the usual Skyframe way.
+-    // The same holds for the entries of the repo contents cache, which Bazel never modifies after
+-    // creating them. Rooting a path at its entry also keeps the long path of the cache out of the
+-    // keys of all files in cached repos. The cache can't be in the main repo, so no package path
+-    // entry can contain it.
+-    Root repoContentsCacheEntry = externalFilesHelper.getRepoContentsCacheEntryRoot(path);
+-    if (repoContentsCacheEntry != null) {
+-      return RootedPath.toRootedPath(repoContentsCacheEntry, path);
+-    }
+     return RootedPath.toRootedPathMaybeUnderRoot(
+         path, Iterables.concat(pkgLocator.get().getPathEntries(), immutablePaths));
+   }
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/FileStateFunction.java b/src/main/java/com/google/devtools/build/lib/skyframe/FileStateFunction.java
+index 0cad4b05a01c410f8b2e5829637beee9f66f2e64..0478c70a21de61cba9eba4f51eb455270b1dc0b7 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/FileStateFunction.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/FileStateFunction.java
+@@ -66,7 +66,8 @@ public class FileStateFunction implements SkyFunction {
+       }
+       if (fileType == FileType.EXTERNAL_REPO) {
+         // do not use syscallCache as files under repositories get generated during the build
+-        return FileStateValue.create(rootedPath, SyscallCache.NO_CACHE, tsgm.get());
++        return externalFilesHelper.presentRepoFileState(
++            rootedPath, FileStateValue.create(rootedPath, SyscallCache.NO_CACHE, tsgm.get()));
+       }
+       return FileStateValue.create(rootedPath, syscallCache, tsgm.get());
+     } catch (ExternalFilesHelper.NonexistentImmutableExternalFileException e) {
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
+index 13843e233a3c3668e4be140d0c08640fc0af58c3..2d9cbe9b91930dd9d68fe3175fba923806485c9a 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
+@@ -821,7 +821,7 @@ public abstract class SkyframeExecutor implements WalkableGraphFactory {
+     map.put(
+         FileSymlinkInfiniteExpansionUniquenessFunction.NAME,
+         new FileSymlinkInfiniteExpansionUniquenessFunction());
+-    map.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories, externalFilesHelper));
++    map.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories));
+     map.put(SkyFunctions.DIRECTORY_LISTING, new DirectoryListingFunction());
+     map.put(SkyFunctions.DIRECTORY_TREE_DIGEST, new DirectoryTreeDigestFunction());
+     map.put(
+@@ -4180,7 +4180,9 @@ public abstract class SkyframeExecutor implements WalkableGraphFactory {
+       if (externalDirtinessChecker != null) {
+         recordingDiffer.invalidate(
+             externalFilesHelper.getExtraKeysToInvalidate(
+-                externalDirtinessChecker.getDirtyExternalRepos(), eventHandler));
++                externalDirtinessChecker.getDirtyExternalRepos(),
++                externalDirtinessChecker.getDirtyLinkedRepos(),
++                eventHandler));
+       }
+       handleChangedFiles(
+           diffPackageRootsUnderWhichToCheck,
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/packages/AbstractPackageLoader.java b/src/main/java/com/google/devtools/build/lib/skyframe/packages/AbstractPackageLoader.java
+index ad390573e2a15fec7df511266d7015b80746109e..a3c81479e5ad0ea0da0cee7423bb78b0458124a0 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/packages/AbstractPackageLoader.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/packages/AbstractPackageLoader.java
+@@ -554,7 +554,7 @@ public abstract class AbstractPackageLoader implements PackageLoader {
+         .put(
+             FileSymlinkInfiniteExpansionUniquenessFunction.NAME,
+             new FileSymlinkInfiniteExpansionUniquenessFunction())
+-        .put(SkyFunctions.FILE, new FileFunction(pkgLocatorRef, directories, externalFilesHelper))
++        .put(SkyFunctions.FILE, new FileFunction(pkgLocatorRef, directories))
+         .put(
+             SkyFunctions.PACKAGE_LOOKUP,
+             new PackageLookupFunction(
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/BUILD b/src/main/java/com/google/devtools/build/lib/worker/BUILD
 index 4f67d4e4f033c011c86b9158ab26cacd478d7991..ccaf82624b5fcc3c971287e749d87e00cc370c34 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/BUILD
@@ -3974,6 +4308,51 @@ index 0000000000000000000000000000000000000000..187eae78ba30431128a05488f5b208ed
 +    assertThat(entry.contentsDir().exists()).isFalse();
 +  }
 +}
+diff --git a/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/BazelDepGraphFunctionTest.java b/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/BazelDepGraphFunctionTest.java
+index 301c568522d9b5d57650179007c229e75a1f166a..81ceb77017af3a57782060875d36fe091f418f6f 100644
+--- a/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/BazelDepGraphFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/BazelDepGraphFunctionTest.java
+@@ -109,9 +109,7 @@ public class BazelDepGraphFunctionTest extends FoundationTestCase {
+     evaluator =
+         new InMemoryMemoizingEvaluator(
+             ImmutableMap.<SkyFunctionName, SkyFunction>builder()
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(packageLocator, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(packageLocator, directories))
+                 .put(
+                     FileStateKey.FILE_STATE,
+                     new FileStateFunction(
+diff --git a/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/DiscoveryTest.java b/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/DiscoveryTest.java
+index b1fb5a7d88b0f5b6267bb3c4a6b978ab58410ba9..b2fdccb677a198e4eb04d1f3b7d38bd72a976819 100644
+--- a/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/DiscoveryTest.java
++++ b/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/DiscoveryTest.java
+@@ -158,9 +158,7 @@ public class DiscoveryTest extends FoundationTestCase {
+     evaluator =
+         new InMemoryMemoizingEvaluator(
+             ImmutableMap.<SkyFunctionName, SkyFunction>builder()
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(packageLocator, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(packageLocator, directories))
+                 .put(
+                     FileStateKey.FILE_STATE,
+                     new FileStateFunction(
+diff --git a/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/ModuleFileFunctionTest.java b/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/ModuleFileFunctionTest.java
+index 74739757331e9fc3256f56c00a62265b9f619900..d4c46bf753343e0e2b3a8d8990415cf6570d8d36 100644
+--- a/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/ModuleFileFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/bazel/bzlmod/ModuleFileFunctionTest.java
+@@ -150,9 +150,7 @@ public class ModuleFileFunctionTest extends FoundationTestCase {
+     evaluator =
+         new InMemoryMemoizingEvaluator(
+             ImmutableMap.<SkyFunctionName, SkyFunction>builder()
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(packageLocator, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(packageLocator, directories))
+                 .put(
+                     FileStateKey.FILE_STATE,
+                     new FileStateFunction(
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/BUILD b/src/test/java/com/google/devtools/build/lib/bazel/repository/BUILD
 index b964d103e16d4efc57e53c5e8225f4caa935815f..461f21e3df7d6d3ef6728bdbf51326f0fc0cc145 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/BUILD
@@ -3995,7 +4374,7 @@ index b964d103e16d4efc57e53c5e8225f4caa935815f..461f21e3df7d6d3ef6728bdbf51326f0
          "//third_party/java/guava:base",
          "//third_party/java/guava:collect",
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/RepositoryDelegatorTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/RepositoryDelegatorTest.java
-index c27dd54513132cf2841d62ad76498ab10847908a..3efc47a85fba81c65684c33973b1a036e0518c94 100644
+index c27dd54513132cf2841d62ad76498ab10847908a..d36baddf7705bb1f31eaaecd7ad8c5f440e9cfc9 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/RepositoryDelegatorTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/RepositoryDelegatorTest.java
 @@ -51,9 +51,11 @@ import com.google.devtools.build.lib.bazel.repository.cache.LocalRepoContentsCac
@@ -4051,7 +4430,18 @@ index c27dd54513132cf2841d62ad76498ab10847908a..3efc47a85fba81c65684c33973b1a036
      AtomicReference<PathPackageLocator> pkgLocator =
          new AtomicReference<>(
              new PathPackageLocator(
-@@ -271,6 +280,40 @@ public class RepositoryDelegatorTest extends FoundationTestCase {
+@@ -158,9 +167,7 @@ public class RepositoryDelegatorTest extends FoundationTestCase {
+                             new TimestampGranularityMonitor(BlazeClock.instance())),
+                         SyscallCache.NO_CACHE,
+                         externalFilesHelper))
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(pkgLocator, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories))
+                 .put(SkyFunctions.REPOSITORY_DIRECTORY, delegatorFunction)
+                 .put(SkyFunctions.PACKAGE, PackageFunction.newBuilder().build())
+                 .put(
+@@ -271,6 +278,40 @@ public class RepositoryDelegatorTest extends FoundationTestCase {
      assertThat(actualPath.readSymbolicLink()).isEqualTo(overrideDirectory.asFragment());
    }
  
@@ -4092,7 +4482,7 @@ index c27dd54513132cf2841d62ad76498ab10847908a..3efc47a85fba81c65684c33973b1a036
    @Test
    public void testFetchRepositoryException_eventHandled() throws Exception {
      scratch.file(
-@@ -318,6 +361,47 @@ public class RepositoryDelegatorTest extends FoundationTestCase {
+@@ -318,6 +359,47 @@ public class RepositoryDelegatorTest extends FoundationTestCase {
      assertThat(eventHandler.getEvents()).hasSize(1);
    }
  
@@ -4159,10 +4549,10 @@ index d1ec470848c6bd36c88f3d6206aaaeb546aa136b..8efb3114f08c657e1e925f0ea7c3e56f
          "//src/test/java/com/google/devtools/build/lib/testutil:TestUtils",
          "//third_party/java/guava:collect",
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250de4966e9 100644
+index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2f0dca96f 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-@@ -13,28 +13,56 @@
+@@ -13,28 +13,57 @@
  // limitations under the License.
  package com.google.devtools.build.lib.bazel.repository.cache;
  
@@ -4200,6 +4590,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +import java.io.File;
 +import java.io.FileNotFoundException;
  import java.io.IOException;
++import java.io.InputStream;
  import java.io.UncheckedIOException;
  import java.time.Duration;
 +import java.util.ArrayList;
@@ -4219,7 +4610,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
  import org.junit.Test;
  import org.junit.runner.RunWith;
  import org.junit.runners.JUnit4;
-@@ -42,9 +70,310 @@ import org.junit.runners.JUnit4;
+@@ -42,9 +71,310 @@ import org.junit.runners.JUnit4;
  /** Tests for {@link LocalRepoContentsCache}. */
  @RunWith(JUnit4.class)
  public final class LocalRepoContentsCacheTest {
@@ -4531,7 +4922,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
      var sharedLocksAcquired = new AtomicInteger();
      var fs =
          new JavaIoFileSystem(DigestHashFunction.SHA256) {
-@@ -52,17 +381,17 @@ public final class LocalRepoContentsCacheTest {
+@@ -52,17 +382,17 @@ public final class LocalRepoContentsCacheTest {
            public Collection<Dirent> readdir(PathFragment path, boolean followSymlinks)
                throws IOException {
              var entries = super.readdir(path, followSymlinks);
@@ -4552,7 +4943,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
                              LockMode.SHARED)) {
                        sharedLocksAcquired.incrementAndGet();
                      } catch (IOException e) {
-@@ -73,67 +402,2054 @@ public final class LocalRepoContentsCacheTest {
+@@ -73,67 +403,2179 @@ public final class LocalRepoContentsCacheTest {
                  });
            }
          };
@@ -5548,6 +5939,37 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +    assertThat(next.exists()).isFalse();
 +  }
 +
++  @Test
++  public void gc_continuesPastRecordedInputsItCannotRead() throws Exception {
++    var cachePath =
++        TestUtils.createUniqueTmpDir(
++            new JavaIoFileSystem(DigestHashFunction.SHA256) {
++              @Override
++              public InputStream getInputStream(PathFragment path) throws IOException {
++                // As for those of another user, who doesn't let others read their files.
++                if (path.getBaseName()
++                    .equals(uuidOf("foreign") + LocalRepoContentsCache.RECORDED_INPUTS_SUFFIX)) {
++                  throw new IOException(path + " (Permission denied)");
++                }
++                return super.getInputStream(path);
++              }
++            });
++    var foreign = addRepo(cachePath, "first", "foreign");
++    var other = addRepo(cachePath, "first", "other");
++    // The most recently used one is read first.
++    foreign
++        .replaceName(foreign.getBaseName() + LocalRepoContentsCache.RECORDED_INPUTS_SUFFIX)
++        .setLastModifiedTimeNanos(200);
++    other
++        .replaceName(other.getBaseName() + LocalRepoContentsCache.RECORDED_INPUTS_SUFFIX)
++        .setLastModifiedTimeNanos(100);
++
++    runGc(newCache(cachePath));
++
++    assertThat(foreign.exists()).isTrue();
++    assertThat(other.exists()).isFalse();
++  }
++
 +  private static Path addSizedRepo(Path cachePath, String hashLabel, int size, long mtimeNanos)
 +      throws IOException {
 +    var repo = addRepo(cachePath, hashLabel, "repo");
@@ -6099,6 +6521,39 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +  }
 +
 +  @Test
++  public void freeSpace_deletesTheTrashWhileALeaseCannotBeRead() throws Exception {
++    var cachePath =
++        TestUtils.createUniqueTmpDir(
++            new JavaIoFileSystem(DigestHashFunction.SHA256) {
++              @Override
++              public InputStream getInputStream(PathFragment path) throws IOException {
++                // As for the lease of another user, who doesn't let others read their files.
++                if (path.getBaseName().equals("other.entries")) {
++                  throw new IOException(path + " (Permission denied)");
++                }
++                return super.getInputStream(path);
++              }
++            });
++    var orphan =
++        addContents(root(cachePath).getRelative(id("a", "orphan")), /* readOnly= */ false);
++    var trashed =
++        root(cachePath).getRelative(LocalRepoContentsCache.TRASH_PATH).getChild("gc-interrupted");
++    addContents(trashed, /* readOnly= */ false);
++    leases(cachePath).createDirectoryAndParents();
++    FileSystemUtils.writeContentAsLatin1(
++        leases(cachePath).getChild("other.entries"), id("a", "orphan") + "\n");
++
++    try (var lease =
++        ExternalFileSystemLock.getExclusive(leases(cachePath).getChild("other.lock"))) {
++      freeSpace(cachePath, 1000);
++    }
++
++    // The other server may be using it.
++    assertThat(orphan.exists()).isTrue();
++    assertThat(trashed.exists()).isFalse();
++  }
++
++  @Test
 +  public void freeSpace_freesTheSpaceOfEachEntryBeforeTheNext() throws Exception {
 +    var trashedEntries = new ArrayList<PathFragment>();
 +    var cachePath =
@@ -6154,8 +6609,8 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +  }
 +
 +  /**
-+   * Returns a cache in which the contents of an entry that a test names "repo" can't be moved while
-+   * {@code fileIsOpen}, as on Windows while another process has a file in it open.
++   * Returns a cache in which the contents that {@link #addSizedRepo} adds for "a" can't be moved
++   * while {@code fileIsOpen}, as on Windows while another process has a file in them open.
 +   */
 +  private static Path newCachePathWithOpenFile(AtomicBoolean fileIsOpen) throws IOException {
 +    return TestUtils.createUniqueTmpDir(
@@ -6163,7 +6618,9 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +          @Override
 +          public void renameTo(PathFragment sourcePath, PathFragment targetPath)
 +              throws IOException {
-+            if (fileIsOpen.get() && sourcePath.getBaseName().equals(uuidOf("repo"))) {
++            if (fileIsOpen.get()
++                && sourcePath.getBaseName().equals(uuidOf("repo"))
++                && sourcePath.getParentDirectory().getBaseName().equals(hashOf("a"))) {
 +              throw new IOException("in use");
 +            }
 +            super.renameTo(sourcePath, targetPath);
@@ -6207,6 +6664,56 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +
 +    assertThat(repo.getParentDirectory().exists()).isFalse();
 +    assertThat(added.exists()).isTrue();
++  }
++
++  @Test
++  public void sizeLimit_keepsNewerEntriesThanOneItCannotMove() throws Exception {
++    var fileIsOpen = new AtomicBoolean(true);
++    var cachePath = newCachePathWithOpenFile(fileIsOpen);
++    // Larger than the limit, so deleting all others wouldn't be enough either.
++    var inUse = addSizedRepo(cachePath, "a", 5000, 100);
++    var middle = addSizedRepo(cachePath, "b", 1000, 200);
++    var newest = addSizedRepo(cachePath, "c", 1000, 300);
++    var cache = newCache(cachePath);
++    var unused = addFetchedRepo(cache, cachePath, "d");
++
++    cache.createSizeLimitIdleTask(2500).run();
++
++    assertThat(inUse.exists()).isTrue();
++    assertThat(middle.exists()).isFalse();
++    assertThat(newest.exists()).isTrue();
++
++    // The cache isn't within the limit yet, so this runs although no command added an entry.
++    fileIsOpen.set(false);
++    cache.createSizeLimitIdleTask(2500).run();
++
++    assertThat(inUse.exists()).isFalse();
++    assertThat(newest.exists()).isTrue();
++  }
++
++  @Test
++  public void gc_keepsAnEntryIfTheTrashWasDeleted() throws Exception {
++    var cachePath =
++        TestUtils.createUniqueTmpDir(
++            new JavaIoFileSystem(DigestHashFunction.SHA256) {
++              @Override
++              public void renameTo(PathFragment sourcePath, PathFragment targetPath)
++                  throws IOException {
++                if (targetPath
++                    .getParentDirectory()
++                    .getBaseName()
++                    .equals(LocalRepoContentsCache.TRASH_PATH)) {
++                  throw new FileNotFoundException(targetPath + " (No such file or directory)");
++                }
++                super.renameTo(sourcePath, targetPath);
++              }
++            });
++    var repo = addRepo(cachePath, "first", "repo");
++
++    runGc(newCache(cachePath));
++
++    assertThat(repo.exists()).isTrue();
++    assertThat(newCache(cachePath).getCandidateRepos(hashOf("first"))).hasSize(1);
 +  }
 +
 +  /**
@@ -6267,6 +6774,15 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..f085310e3b9e1706195799a62c58e250
 +    cache.createSizeLimitIdleTask(500).run();
 +
 +    assertThat(cache.getCandidateRepos(hashOf("a"))).hasSize(1);
++    assertThat(root(cachePath).getRelative(id("d", "repo")).exists()).isFalse();
++  }
++
++  @Test
++  public void gc_maxSizeContinuesPastEntriesOfAnotherUser() throws Exception {
++    var cachePath = newCachePathWithForeignEntries();
++
++    newCache(cachePath).createGcIdleTask(Duration.ZERO, 500, Duration.ZERO).run();
++
 +    assertThat(root(cachePath).getRelative(id("d", "repo")).exists()).isFalse();
 +  }
 +
@@ -6829,6 +7345,50 @@ index 1757b2836d98baf84d4a786c7ef97e24c7fe6354..905e57199db708db67eb4858ee9586a1
          "//src/main/java/com/google/devtools/build/lib/server:grpc_command_server",
          "//src/main/java/com/google/devtools/build/lib/server:idle_task",
          "//src/main/java/com/google/devtools/build/lib/server:idle_task_manager",
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/ArtifactFunctionTestCase.java b/src/test/java/com/google/devtools/build/lib/skyframe/ArtifactFunctionTestCase.java
+index c50fb167af290c6657ab8ea598f011312d1c1b81..7d787e522a9a7cdbb1f3d502bbf3171672f057ef 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/ArtifactFunctionTestCase.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/ArtifactFunctionTestCase.java
+@@ -98,9 +98,7 @@ abstract class ArtifactFunctionTestCase {
+                             new TimestampGranularityMonitor(BlazeClock.instance())),
+                         SyscallCache.NO_CACHE,
+                         externalFilesHelper))
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(pkgLocator, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories))
+                 .put(
+                     Artifact.ARTIFACT,
+                     new ArtifactFunction(
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java
+index 16905abf23294da2f34d6ee36b65f81eb0b467e7..51bd55e7b7430b78bfb86cc1f92addabc2f3b994 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java
+@@ -109,8 +109,7 @@ public class ContainingPackageLookupFunctionTest extends FoundationTestCase {
+             Suppliers.ofInstance(new TimestampGranularityMonitor(BlazeClock.instance())),
+             SyscallCache.NO_CACHE,
+             externalFilesHelper));
+-    skyFunctions.put(
+-        SkyFunctions.FILE, new FileFunction(pkgLocator, directories, externalFilesHelper));
++    skyFunctions.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories));
+     skyFunctions.put(SkyFunctions.DIRECTORY_LISTING, new DirectoryListingFunction());
+     skyFunctions.put(
+         SkyFunctions.DIRECTORY_LISTING_STATE,
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/DirectoryTreeDigestFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/DirectoryTreeDigestFunctionTest.java
+index 8203b1fe9ce9de99f482fc43197e8bf902203b6a..8ce6630740590b2204b1ced8f28c4fecaef48a8b 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/DirectoryTreeDigestFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/DirectoryTreeDigestFunctionTest.java
+@@ -79,9 +79,7 @@ public class DirectoryTreeDigestFunctionTest extends FoundationTestCase {
+ 
+     skyFunctions =
+         ImmutableMap.<SkyFunctionName, SkyFunction>builder()
+-            .put(
+-                SkyFunctions.FILE,
+-                new FileFunction(packageLocator, directories, externalFilesHelper))
++            .put(SkyFunctions.FILE, new FileFunction(packageLocator, directories))
+             .put(
+                 FileStateKey.FILE_STATE,
+                 new FileStateFunction(
 diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java
 index 3808f71b342a68fac9706f12a47a4f284d6a3699..e7f63467d6c4282acbb846975d4df68293a220ba 100644
 --- a/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java
@@ -6870,6 +7430,161 @@ index 3808f71b342a68fac9706f12a47a4f284d6a3699..e7f63467d6c4282acbb846975d4df682
    @Test
    public void missingDiffDirtinessCheckers_nullMaxTransitiveSourceVersionForNewValue()
        throws Exception {
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java
+index 63058e9baf67437fe37e3a53d6f6ba6bd9cb7de7..7c9023685e38531839cd73d8c0cd7569c7ff94a7 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java
+@@ -175,9 +175,7 @@ public class FileFunctionTest {
+                 .put(
+                     FileSymlinkInfiniteExpansionUniquenessFunction.NAME,
+                     new FileSymlinkInfiniteExpansionUniquenessFunction())
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(pkgLocatorRef, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(pkgLocatorRef, directories))
+                 .put(SkyFunctions.PACKAGE, PackageFunction.newBuilder().build())
+                 .put(
+                     SkyFunctions.PACKAGE_LOOKUP,
+@@ -440,47 +438,32 @@ public class FileFunctionTest {
+   }
+ 
+   @Test
+-  public void testAbsoluteSymlinkToRepoContentsCacheEntry() throws Exception {
++  public void testRepoLinkedIntoRepoContentsCache() throws Exception {
+     repoContentsCachePath = fs.getPath("/repo_contents_cache");
+-    Path entry = repoContentsCachePath.getRelative("hash/uuid");
+-    Root entryRoot = Root.fromPath(entry);
+-    Path file = file(entry.getRelative("dir/file").getPathString(), "contents");
+-    symlink("repo", entry.getPathString());
+-    symlink("dir_link", entry.getRelative("dir").getPathString());
+-    RootedPath repo = rootedPath("repo");
+-    RootedPath dirLink = rootedPath("dir_link");
+-    RootedPath fileViaRepo = rootedPath("repo/dir/file");
+-    RootedPath realFile = RootedPath.toRootedPath(entryRoot, PathFragment.create("dir/file"));
++    Path firstEntry = repoContentsCachePath.getRelative("hash/uuid1");
++    Path secondEntry = repoContentsCachePath.getRelative("hash/uuid2");
++    file(firstEntry.getRelative("dir/file").getPathString(), "contents");
++    file(secondEntry.getRelative("dir/file").getPathString(), "contents");
++    Path repoLink = symlink("/output_base/external/repo", firstEntry.getPathString());
++    RootedPath repo = rootedPath("/output_base/external/repo");
++    RootedPath dir = rootedPath("/output_base/external/repo/dir");
++    RootedPath file = rootedPath("/output_base/external/repo/dir/file");
+ 
+     MemoizingEvaluator evaluator = makeEvaluator();
+-    EvaluationResult<FileValue> repoResult =
+-        evaluator.evaluate(ImmutableList.of(FileValue.key(repo)), EVALUATION_OPTIONS);
+-    assertThatEvaluationResult(repoResult).hasNoError();
+-    EvaluationResult<FileValue> dirLinkResult =
+-        evaluator.evaluate(ImmutableList.of(FileValue.key(dirLink)), EVALUATION_OPTIONS);
+-    assertThatEvaluationResult(dirLinkResult).hasNoError();
+-    assertThat(dirLinkResult.get(FileValue.key(dirLink)).realRootedPath(dirLink).getRoot())
+-        .isSameInstanceAs(repoResult.get(FileValue.key(repo)).realRootedPath(repo).getRoot());
+-    EvaluationResult<FileValue> fileResult =
+-        evaluator.evaluate(ImmutableList.of(FileValue.key(fileViaRepo)), EVALUATION_OPTIONS);
+-    assertThatEvaluationResult(fileResult).hasNoError();
+-    FileValue fileValue = fileResult.get(FileValue.key(fileViaRepo));
+-    assertThat(fileValue.realRootedPath(fileViaRepo)).isEqualTo(realFile);
++    FileValue fileValue = valueForRootedPathHelper(file, evaluator);
++    assertThat(fileValue.isFile()).isTrue();
++    assertThat(fileValue.realRootedPath(file)).isEqualTo(file);
++    assertThat(valueForRootedPathHelper(repo, evaluator).isSymlink()).isFalse();
+     assertThat(filesSeen(evaluator))
+         .containsExactly(
+-            rootedPath(""),
+-            dirLink,
+-            repo,
+-            RootedPath.toRootedPath(entryRoot, PathFragment.EMPTY_FRAGMENT),
+-            RootedPath.toRootedPath(entryRoot, PathFragment.create("dir")),
+-            realFile);
+-
+-    FileSystemUtils.writeContentAsLatin1(file, "other contents");
+-    differencer.invalidate(ImmutableList.of(FileStateValue.key(realFile)));
+-    fileResult =
+-        evaluator.evaluate(ImmutableList.of(FileValue.key(fileViaRepo)), EVALUATION_OPTIONS);
+-    assertThatEvaluationResult(fileResult).hasNoError();
+-    assertThat(fileResult.get(FileValue.key(fileViaRepo))).isNotEqualTo(fileValue);
++            rootedPath("/output_base"), rootedPath("/output_base/external"), repo, dir, file);
++
++    repoLink.delete();
++    repoLink.createSymbolicLink(secondEntry.asFragment());
++    differencer.invalidate(
++        ImmutableList.of(
++            FileStateValue.key(repo), FileStateValue.key(dir), FileStateValue.key(file)));
++    assertThat(valueForRootedPathHelper(file, evaluator)).isEqualTo(fileValue);
+   }
+ 
+   @Test
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java
+index 3dfcc9cfe9419650a9bdce28c850e1d87166453f..8bbf28cc30e43772f76d80e9facae287a5e80109 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java
+@@ -301,8 +301,7 @@ public final class FilesystemValueCheckerTest {
+             Suppliers.ofInstance(new TimestampGranularityMonitor(BlazeClock.instance())),
+             SyscallCache.NO_CACHE,
+             externalFilesHelper));
+-    skyFunctions.put(
+-        SkyFunctions.FILE, new FileFunction(pkgLocator, directories, externalFilesHelper));
++    skyFunctions.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories));
+     skyFunctions.put(
+         FileSymlinkCycleUniquenessFunction.NAME, new FileSymlinkCycleUniquenessFunction());
+     skyFunctions.put(
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java b/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java
+index 5db41443a3eb82cf048811081ee1475387d1d24a..15f6a77d6753a5c83043878e0574424e8a0342fa 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java
+@@ -165,8 +165,7 @@ public abstract class GlobTestBase {
+     skyFunctions.put(
+         FileSymlinkInfiniteExpansionUniquenessFunction.NAME,
+         new FileSymlinkCycleUniquenessFunction());
+-    skyFunctions.put(
+-        SkyFunctions.FILE, new FileFunction(pkgLocator, directories, externalFilesHelper));
++    skyFunctions.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories));
+     skyFunctions.put(
+         FileSymlinkCycleUniquenessFunction.NAME, new FileSymlinkCycleUniquenessFunction());
+     skyFunctions.put(
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/PackageLookupFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/PackageLookupFunctionTest.java
+index 32f286baeaa46f4ab8113e3fbd6726f6cd044236..3fc8fb836da2a8154b2403f1dfeb8e5a057fff45 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/PackageLookupFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/PackageLookupFunctionTest.java
+@@ -117,8 +117,7 @@ public class PackageLookupFunctionTest extends FoundationTestCase {
+             Suppliers.ofInstance(new TimestampGranularityMonitor(BlazeClock.instance())),
+             SyscallCache.NO_CACHE,
+             externalFilesHelper));
+-    skyFunctions.put(
+-        SkyFunctions.FILE, new FileFunction(pkgLocator, directories, externalFilesHelper));
++    skyFunctions.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories));
+     skyFunctions.put(SkyFunctions.DIRECTORY_LISTING, new DirectoryListingFunction());
+     skyFunctions.put(
+         SkyFunctions.DIRECTORY_LISTING_STATE,
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/RecursiveFilesystemTraversalFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/RecursiveFilesystemTraversalFunctionTest.java
+index 7c50c5f3f686c96159c0ae1d42b84e6800f11450..beda655279a13b942838c707d1edee6dc13e6754 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/RecursiveFilesystemTraversalFunctionTest.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/RecursiveFilesystemTraversalFunctionTest.java
+@@ -160,8 +160,7 @@ public final class RecursiveFilesystemTraversalFunctionTest extends FoundationTe
+             Suppliers.ofInstance(new TimestampGranularityMonitor(BlazeClock.instance())),
+             SyscallCache.NO_CACHE,
+             externalFilesHelper));
+-    skyFunctions.put(
+-        SkyFunctions.FILE, new FileFunction(pkgLocator, directories, externalFilesHelper));
++    skyFunctions.put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories));
+     skyFunctions.put(SkyFunctions.DIRECTORY_LISTING, new DirectoryListingFunction());
+     skyFunctions.put(
+         SkyFunctions.DIRECTORY_LISTING_STATE,
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/TimestampBuilderTestCase.java b/src/test/java/com/google/devtools/build/lib/skyframe/TimestampBuilderTestCase.java
+index 87ce1e3b56f01f4b03f0d74db2cc8bd3b2f75a6f..8e94bae057419af0e0f69350ee0a1b9c95ba1eaf 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/TimestampBuilderTestCase.java
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/TimestampBuilderTestCase.java
+@@ -256,9 +256,7 @@ public abstract class TimestampBuilderTestCase extends FoundationTestCase {
+                 .put(
+                     FileStateKey.FILE_STATE,
+                     new FileStateFunction(() -> tsgm, SyscallCache.NO_CACHE, externalFilesHelper))
+-                .put(
+-                    SkyFunctions.FILE,
+-                    new FileFunction(pkgLocator, directories, externalFilesHelper))
++                .put(SkyFunctions.FILE, new FileFunction(pkgLocator, directories))
+                 .put(
+                     Artifact.ARTIFACT,
+                     new ArtifactFunction(
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/BUILD b/src/test/java/com/google/devtools/build/lib/worker/BUILD
 index eda7f551e3184328efabd4f48a877bb20d99c57b..a6421d6fc5794d523e22270590bcec84fddbecf4 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/BUILD

@@ -23,11 +23,27 @@ FREE_SPACE = """  private boolean freeSpace(long minFreeSpace) throws Interrupte
 KEPT_BY_CHECK = """        if (leasedAtStart.contains(entry.candidate().id()) || isLinked(entry.candidate())) {
 """
 LEASED = """    if (leased.contains(candidate.id())) {
-      return 0;
+      return Deletion.IN_USE;
     }
+"""
+FREE_ORPHANS = """      deleteAllOrphans(leases, trashDir);
+      deleteTrash(trashDir);
+"""
+RETURNS_UNMOVABLE = """      logMoveFailure(candidate.contentsDir(), e);
+      return Deletion.UNMOVABLE;
+"""
+CONTENTS_NOT_MOVED = """    } catch (IOException e) {
+      logMoveFailure(candidate.contentsDir(), e);
+      try {
 """
 STAGE_INPUTS = '      candidate.recordedInputsFile().renameTo(stagedInputs);\n'
 KEEP_INPUTS = '        stagedInputs.renameTo(candidate.recordedInputsFile());\n'
+# Without the call: it also deletes every value that isn't up to date, whatever it is asked for.
+DELETE_VALUES = """    evaluator.delete(
+        k ->
+            k.functionName().equals(SkyFunctions.REPOSITORY_DIRECTORY)
+                && toForget.contains(k.argument()));
+"""
 
 # Name: (file, [(old text, new text)]).
 MUTATIONS = {
@@ -58,20 +74,32 @@ MUTATIONS = {
                 ('      stagedInputs.delete();\n', '      candidate.recordedInputsFile().delete();\n'),
                 (KEEP_INPUTS, '        stagedInputs.delete();\n')]),
     'recorded-inputs-that-stay-stop-all': (
-        CACHE, [('      logMoveFailure(candidate.contentsDir(), e);\n      return false;\n',
+        CACHE, [(RETURNS_UNMOVABLE,
                  '      throw new java.io.UncheckedIOException(e);\n')]),
     'recorded-inputs-not-kept-stop-all': (
         CACHE, [('        logger.atInfo().withCause(e2).log("Could not keep %s", candidate.contentsDir());\n',
                  '        throw new java.io.UncheckedIOException(e2);\n')]),
     'unreadable-directory-stops-all': (
-        CACHE, [('      logger.atInfo().withCause(e).log("Could not list %s", entryDir);\n      return ImmutableList.of();\n',
+        CACHE, [('      logListFailure(entryDir, e);\n      return ImmutableList.of();\n',
                  '      throw new java.io.UncheckedIOException(e);\n')]),
     'free-space-keeps-leftovers': (
         CACHE, [('      deleteAllOrphans(leases, trashDir);\n      deleteTrash(trashDir);\n', '      deleteTrash(trashDir);\n')]),
     'size-limit-keeps-leftovers': (
-        CACHE, [('    try {\n      deleteAllOrphans(leases, trashDir);\n    } catch (UnreadableLeaseException e) {\n'
-                 '      // If the size is over the limit, the next step finds and logs this too.\n    }\n', '')]),
-    'unmoved-counts-as-freed': (CACHE, [('    return moved ? entry.size() : 0;\n', '    return entry.size();\n')]),
+        CACHE, [('    deleteAllOrphans(leases, trashDir);\n    boolean limited', '    boolean limited')]),
+    'unmoved-counts-as-freed': (CACHE, [('deletion == Deletion.MOVED ? size : 0', 'deletion == Deletion.IN_USE ? 0 : size')]),
+    'unmovable-evicts-newer': (
+        CACHE, [('if (deletion == Deletion.IN_USE) {', 'if (deletion == Deletion.IN_USE || deletion == Deletion.UNMOVABLE) {')]),
+    'unmovable-counts-as-limited': (CACHE, [(' && !unmovable;', ';')]),
+    'unreadable-lease-keeps-trash': (
+        CACHE, [(FREE_ORPHANS, '      Set<String> unused = leases.read();\n' + FREE_ORPHANS)]),
+    'unlistable-directory-stops-gc': (
+        CACHE, [('      logListFailure(entryDir, e);\n      return;\n', '      throw new java.io.UncheckedIOException(e);\n')]),
+    'unreadable-inputs-stop-gc': (
+        CACHE, [('        logger.atInfo().log("Could not read %s: %s", recordedInputsFile, e);\n        continue;\n',
+                 '        throw new java.io.UncheckedIOException(e);\n')]),
+    'missing-trash-deletes-entry': (
+        CACHE, [('if (candidate.contentsDir().exists(Symlinks.NOFOLLOW)) {', 'if (trashDir != null) {'),
+                (CONTENTS_NOT_MOVED, '    } catch (FileNotFoundException e) {\n      moved = false;\n' + CONTENTS_NOT_MOVED)]),
     'unknown-space-is-a-full-disk': (
         CACHE, [('    if (usable == 0 && file.getTotalSpace() == 0) {\n', '    if (usable < 0) {\n')]),
     'freed-by-others-ignored': (CACHE, [('    return usable >= minFreeSpace ? 0 : Math', '    return Math')]),
@@ -96,8 +124,7 @@ MUTATIONS = {
                   '        if (skyframeExecutor.getEvaluator() == null) {\n'
                   '          forgetLinksOfUndefinedRepos(skyframeExecutor.getEvaluator());\n        }\n')]),
     'values-kept': (
-        MODULE, [('            k.functionName().equals(SkyFunctions.REPOSITORY_DIRECTORY)\n',
-                  '            k.functionName() == null\n')]),
+        MODULE, [(DELETE_VALUES, '')]),
     'no-check-before-fetch': (FETCH, [('      repoContentsCache.freeSpaceDuringCommand();\n', '')]),
     'no-check-before-download': (
         DOWNLOAD, [('    freeSpaceCheck.run();\n    for (int attempt', '    for (int attempt')]),
