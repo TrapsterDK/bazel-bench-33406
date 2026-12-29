@@ -1,10 +1,30 @@
 [
  {
-  "name": "java-lombok-no-api",
-  "ref": "upstream-test/managed-java-lombok",
+  "name": "ex_fuzz-1.20.5",
+  "ref": "upstream-test/managed-ex_fuzz",
+  "os": "macos-15",
+  "dir": ".",
+  "bazel": "",
+  "elixir": "1.20.5",
+  "otp": "29.1.2",
+  "commands": "rustup toolchain install 1.99.1 --profile minimal -c rustfmt,clippy && rustup default 1.99.1\nMIX_ENV=test mix local.hex --force && MIX_ENV=test mix local.rebar --force && MIX_ENV=test mix deps.get --only test\nMIX_ENV=test mix test --warnings-as-errors\ncargo test\ncargo fmt --check\ncargo clippy --all-targets -- -D warnings\nfor i in 1 2 3 4 5; do cargo test a_seeded_run_does_not_depend_on_execution_times; done\nperl -pi -e 's/timed: config.rng_seed.is_none\\(\\),/timed: true,/' native/engine/src/drivers/libafl/mod.rs ; ! git diff --stat --exit-code\ncargo test a_seeded_run_does_not_depend_on_execution_times"
+ },
+ {
+  "name": "dune",
+  "ref": "upstream-test/managed-dune",
   "os": "ubuntu-24.04",
   "dir": ".",
-  "bazel": "9.x",
-  "commands": "mkdir -p ../app && echo H4sIAPjiM2sC/+2W32/TMBDH+5y/wop4SEVxfqg/UCekgYYY0oBJaLygKnJS02a4cWQnkxja/875R7NubOJprYD7PNT2+Xx3av0998Onk4uzt7Rg11wMnogEmI7HdgTuj8kkyfq5s89m4+mAJIM90OmWKUg5+D/ZyGUneFSzDSevSMiaJhwG9jbkS970dgVOOr9kVwy2hSyZyBvWrnN5xZWqljxycfIH/EfEeBojpbG1Q4h12zawrcDcaZ4r3sjc7EXhsUveSil0HLuh6CqxhHq+6dh4zs1pWlwLiB1uI+0E7asWclPI7+DVKWHWxkHPYxskpRt2xWsq1Sq2syw200bJS1627mTsh5SmL+k488sXfkld1r/7939z8f7s5Gnl/0f9T9Pf9D/NMtT/PhCSLUF0t3qNY/M5N2LbSswYclEViqkf/boR3aqq4f7vrKKAAFv1eY9RYK0grJJrLVVeCqb1rTypYF1drunrupYtaytZn29dT6GzqGcPbEBQExM6lAn0NTz2Qo2NJBejwFfla+77QcOVllAR0ap0B8+thdpGtYBOZUt2W3NfP5gfyfNIlpXivOVqN807Z+rz9AHnvqTFofrIzhdwMP0n08ld/afwn2CG+t8H/kbTL0x0PGi6QlQlcQp1V4P8BKl9blVVr6yyj4KbYID8K+x2pkPpP52M7+s/Syao/31wR/H+MljJa/Pkllvl2zct8h3BvVlD60aI4m2nahKeciEkCclzv09XvP0IDSMaHoHfDbYNBEEQBEEQBEEQBEEQBEEQBEGQvfALtjzScwAoAAA= | base64 -d | tar -xz -C ../app\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build --java_language_version=21 --java_runtime_version=remotejdk_21 --tool_java_language_version=21 --tool_java_runtime_version=remotejdk_21 //:greeter\ngit fetch -q --depth 1 https://github.com/bazelbuild/rules_java 597870194c9530c4acea9de925abbf31b2df2e9a && git checkout -q FETCH_HEAD -- java && git diff --cached --stat\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build --java_language_version=21 --java_runtime_version=remotejdk_21 --tool_java_language_version=21 --tool_java_runtime_version=remotejdk_21 //:greeter"
+  "bazel": "",
+  "ocaml": "5.5.x",
+  "commands": "opam exec -- make release\nopam pin -y -n . --with-version=3.26.0 && opam install -y . --deps-only --with-test > /dev/null && opam install -y ocamlfind 'ppx_expect>=v0.17' ppx_inline_test ppx_optcomp 'ppxlib>=0.37.0' core_bench ppx_bench > /dev/null && sudo rm /usr/bin/shellcheck && opam exec -- make install-ocamlformat | tail -1\nopam exec -- ./dune.exe runtest test/blackbox-tests/test-cases/core/vendored-sha-strict-c.t\nopam exec -- ./dune.exe build @check @fmt\nopam exec -- make test-core\ngit fetch -q --depth 1 https://github.com/ocaml/dune 18b7b41cd91bea3da0df590e105dd3e42d0966f7 && git checkout -q FETCH_HEAD -- vendor/sha/bitfn.h && git diff --cached --stat\nopam exec -- ./dune.exe runtest test/blackbox-tests/test-cases/core/vendored-sha-strict-c.t"
+ },
+ {
+  "name": "dune-test",
+  "ref": "upstream-test/managed-dune-test",
+  "os": "ubuntu-24.04",
+  "dir": ".",
+  "bazel": "",
+  "ocaml": "5.5.x",
+  "commands": "opam exec -- make release\nopam pin -y -n . --with-version=3.26.0 && opam install -y . --deps-only --with-test > /dev/null && opam install -y ocamlfind 'ppx_expect>=v0.17' ppx_inline_test ppx_optcomp 'ppxlib>=0.37.0' core_bench ppx_bench > /dev/null && sudo rm /usr/bin/shellcheck && opam exec -- make install-ocamlformat | tail -1\nopam exec -- ./dune.exe runtest test/blackbox-tests/test-cases/core/vendored-sha-strict-c.t\nopam exec -- ./dune.exe build @check @fmt\nopam exec -- make test-core\nopam exec -- ./dune.exe show aliases test/blackbox-tests/test-cases/core | grep -i sha"
  }
 ]
