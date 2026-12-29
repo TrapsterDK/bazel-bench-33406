@@ -1,0 +1,3198 @@
+diff --git a/.github/workflows/ci-workflows.yaml b/.github/workflows/ci-workflows.yaml
+index b1fd385ebe6b861123a659e75fbd87658db19842..21e1685a6d72ec86921f82abe703b9b02bed91e2 100644
+--- a/.github/workflows/ci-workflows.yaml
++++ b/.github/workflows/ci-workflows.yaml
+@@ -54,7 +54,7 @@ jobs:
+               run: bazel run @uv -- run --locked --group dev -- ruff check .
+             - name: Typecheck maintained Python
+               run: |
+-                runtime310=(
++                runtime=(
+                   py/private/launcher_env/rules_py_launcher_env.py
+                   py/private/py_image_layer_validator.py
+                   py/private/py_venv/templates/link.py
+@@ -70,14 +70,10 @@ jobs:
+                   uv/private/pep517_whl/tools/build_helper.py
+                   uv/private/pep517_whl/tools/memory_monitor.py
+                   uv/private/py_entrypoint_binary/search.py
+-                )
+-                runtime311=(
+                   uv/private/sdist_configure/detect_native.py
+                 )
+-                bazel run @uv -- run --locked --group dev -- pyright --pythonversion 3.10 --warnings "${runtime310[@]}"
+-                bazel run @uv -- run --locked --group dev -- pyright --pythonversion 3.11 --warnings "${runtime311[@]}"
+-                bazel run @uv -- run --locked --group dev -- ty check --python-version 3.10 --error-on-warning --output-format github "${runtime310[@]}"
+-                bazel run @uv -- run --locked --group dev -- ty check --python-version 3.11 --error-on-warning --output-format github "${runtime311[@]}"
++                bazel run @uv -- run --locked --group dev -- pyright --pythonversion 3.11 --warnings "${runtime[@]}"
++                bazel run @uv -- run --locked --group dev -- ty check --python-version 3.11 --error-on-warning --output-format github "${runtime[@]}"
+     test:
+         name: test (${{ matrix.workspace.path }}, ${{ matrix.bazel.id }})
+         runs-on: ubuntu-latest
+diff --git a/README.md b/README.md
+index c7992e182b14b006534b03a7e39654e990ec9f84..ed8625796ce863da726207ace15e74b3583207dc 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@
+ > [!WARNING]
+ > **This is the 2.x ALPHA branch.** APIs and behavior may change without notice. For stable documentation, see the [1.x branch](https://github.com/aspect-build/rules_py/tree/1.x).
+ 
+-`rules_py` is a high-performance alternative to [rules_python](https://github.com/bazelbuild/rules_python), the
++`rules_py` is a high-performance alternative to [rules_python](https://github.com/bazel-contrib/rules_python), the
+ reference Python ruleset for Bazel.
+ 
+ It provides drop-in replacements for `py_binary`, `py_library`, and `py_test` that prioritize:
+@@ -27,23 +27,17 @@ RBE) environments.
+ 
+ ## Advantages Over `rules_python`
+ 
+-| Feature                   | rules_python                                                                                            | rules_py                                                                                                                 |
+-|:--------------------------|:--------------------------------------------------------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------|
+-| Dependency resolution     | `pip.parse` (repo rules, loading phase)                                                                 | Build-action wheel installs (`whl_install`)                                                                              |
+-| uv integration            | `uv pip compile` → `requirements.txt` → `pip.parse`                                                     | Native `uv.lock` consumption                                                                                             |
+-| Cross-platform lockfile   | `requirements.txt` (`uv.lock` via `uv pip compile`)                                                     | Native single `uv.lock` consumption                                                                                      |
+-| sdist / PEP 517 builds    | Not supported ([#2410](https://github.com/bazel-contrib/rules_python/issues/2410), open since Nov 2024) | Build actions (`pep517_whl`, `pep517_native_whl`)                                                                        |
+-| Interpreter provisioning  | Download via rules_python extension                                                                     | Own [python-build-standalone](https://github.com/astral-sh/python-build-standalone) extension — no rules_python required |
+-| Site-packages layout      | Standard `site-packages` layout (flag-enabled)                                                          | Standard `site-packages` symlink tree                                                                                    |
+-| Cross-compilation         | Limited                                                                                                 | Native platform transitions (e.g. arm64 image on amd64 host)                                                             |
+-| Virtual dependencies      | No                                                                                                      | `virtual_deps` — swap implementations at binary level                                                                    |
+-| PEP 735 dependency groups | No                                                                                                      | `--@pypi//dep_group=prod` flag                                                                                                |
+-
+-> [!NOTE]
+-> **rules_python's uv support**: `rules_python`'s uv integration runs `uv pip compile` as a build action to
+-> generate a `requirements.txt`—it is a faster `pip-compile` replacement. The result still feeds into `pip.parse()` →
+-> `whl_library` repository rules at loading phase. There is no `uv.lock` consumption; the rules_python maintainer has
+-> [suggested](https://github.com/bazel-contrib/rules_python/discussions/3391) this work belongs in a dedicated project.
++| Feature                   | rules_python (2.5.2)                                                                                                                       | rules_py                                                                                                                               |
++|:--------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------|
++| Dependency resolution     | `pip.parse` via repository rules (`whl_library`)                                                                                           | Build-action wheel installs (`whl_install`)                                                                                            |
++| uv integration            | `pip.parse(uv_lock = ...)` and `uv` lock rule (`requirements.txt` or `uv.lock`)                                                            | Native `uv.lock` consumption via `uv.project`                                                                                          |
++| Cross-platform lockfile   | Single `uv.lock` (per Python version in `pip.parse`) or per-platform `requirements.txt`                                                    | Single `uv.lock` across platforms and Python versions                                                                                  |
++| sdist / PEP 517 builds    | Host repository-rule builds via `pip`; build-action builds tracked in [#2410](https://github.com/bazel-contrib/rules_python/issues/2410)   | Sandboxed build actions (`pep517_whl`, `pep517_native_whl`)                                                                            |
++| Interpreter provisioning  | [python-build-standalone](https://github.com/astral-sh/python-build-standalone) via `python` extension                                     | Own [python-build-standalone](https://github.com/astral-sh/python-build-standalone) extension (no `rules_python` toolchain setup needed) |
++| Site-packages layout      | Symlinked `site-packages` venv (opt-in via `--venvs_site_packages=yes`)                                                                    | Symlinked `site-packages` venv by default (plus opt-in indexed imports)                                                                |
++| Cross-compilation         | Prebuilt wheel selection via `pip.parse.target_platforms` (experimental, selects platforms for evaluating requirements)                    | Platform transitions for prebuilt wheels and C/Rust sdist builds                                                                       |
++| Virtual dependencies      | Unified `@pypi` hub via `pip.dep` (routes across `pip.parse` hubs with `--venv`)                                                           | `virtual_deps` + `resolutions` (bind any target per binary, including first-party targets)                                             |
++| PEP 735 dependency groups | Not supported (no group-selection flag)                                                                                                    | `--@pypi//dep_group=<group>` flag                                                                                                      |
+ 
+ ### Native `uv.lock` Dependency Resolution
+ 
+@@ -56,8 +50,9 @@ a Rust-native Python package resolver.
+   cross-platform builds (e.g. building Linux `aarch64` wheels on a macOS `x86_64` host)
+ - **Native `uv.lock` parsing**: Consumes `uv.lock` directly; no `requirements.txt` generation step
+ - **Universal lockfiles**: A single `uv.lock` works across all platforms
+-- **sdist / PEP 517 builds**: Build source distributions as Bazel actions (rules_python has no equivalent;
+-  [#2410](https://github.com/bazel-contrib/rules_python/issues/2410) open since November 2024)
++- **sdist / PEP 517 builds**: Build source distributions as sandboxed Bazel actions (`rules_python` currently builds
++  sdists in a host repository rule; build-action sdist builds are tracked in
++  [#2410](https://github.com/bazel-contrib/rules_python/issues/2410))
+ - **PEP 735 dependency groups**: Define `prod`, `dev`, `test` dependency groups and switch between them with a flag
+ - **Editable requirements**: Override locked packages with local `py_library` targets via `uv.override_package()`
+ - **Lazy downloads**: Wheel installation happens during the build phase, not repository loading—fully compatible with private
+@@ -159,13 +154,9 @@ bazel_dep(name = "rules_py", version = "<version>")  # See https://github.com/as
+ 
+ ### Requirements
+ 
+-The minimum supported Python version is **3.10**. The launcher, test runners, and build
+-tools that run under your configured interpreter use 3.10 syntax, and CI only exercises
+-3.10 and newer. Older interpreters can still be fetched via `interpreters.configure()`,
+-but `py_binary` and `py_test` targets will fail at startup on them.
+-
+-On Windows the minimum is **3.11**: `py_binary`, `py_test` and `py_venv` targets that use an
+-older version fail during analysis.
++The minimum supported Python version is **3.11**. Older interpreters can still be
++fetched via `interpreters.configure()`, but `py_binary`, `py_test` and `py_venv` targets
++that use them fail during analysis.
+ 
+ Some `uv` features need newer versions:
+ 
+diff --git a/docs/BUILD.bazel b/docs/BUILD.bazel
+index 8cf5dade1a56823aadfad50886ba33136f5d954e..b0c9f40eeea3c379787f89f2af303d3a28e1444c 100644
+--- a/docs/BUILD.bazel
++++ b/docs/BUILD.bazel
+@@ -7,7 +7,7 @@ aliases, etc., and stardoc is a dev_dependency, invisible outside the root
+ module). The cost is exports_files() in py/ and uv/, scoped to this package.
+ 
+ Usage:
+-    bazel run //docs:update_docs   # regenerate docs/api/py.md and docs/api/uv.md
++    bazel run //docs:update_docs   # regenerate docs/api/{py,py_transitions,uv}.md
+     bazel test //docs:all          # diff tests fail if committed docs are stale
+ """
+ 
+@@ -21,6 +21,13 @@ stardoc(
+     deps = ["//py:defs"],
+ )
+ 
++stardoc(
++    name = "py_transitions_api",
++    out = "py_transitions.md",
++    input = "//py:transitions.bzl",
++    deps = ["//py:transitions"],
++)
++
+ stardoc(
+     name = "uv_api",
+     out = "uv_api.md",
+@@ -32,6 +39,7 @@ write_source_files(
+     name = "update_docs",
+     files = {
+         "api/py.md": ":py_api",
++        "api/py_transitions.md": ":py_transitions_api",
+         "api/uv.md": ":uv_api",
+     },
+     # The output is specific to the version in .bazelversion: a symbolic macro's
+diff --git a/docs/api/py.md b/docs/api/py.md
+index 4f1c7485cc0f0132d175aa59ab8d33099c79bc99..f3a126b0afdc765d941d385ee358e2d91de64a09 100644
+--- a/docs/api/py.md
++++ b/docs/api/py.md
+@@ -10,7 +10,7 @@ which has been registered in the `MODULE.bazel` file, e.g.:
+ 
+ ```starlark
+ interpreters = use_extension("@rules_py//py:extensions.bzl", "python_interpreters")
+-interpreters.toolchain(python_version = "3.10")
++interpreters.toolchain(python_version = "3.11")
+ interpreters.toolchain(python_version = "3.12")
+ use_repo(interpreters, "python_interpreters")
+ 
+diff --git a/docs/api/py_transitions.md b/docs/api/py_transitions.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2537c6f357edb16d1e9ee56edc52da0bfec0b5d
+--- /dev/null
++++ b/docs/api/py_transitions.md
+@@ -0,0 +1,22 @@
++<!-- Generated with Stardoc: http://skydoc.bazel.build -->
++
++Transitions for dependency edges that must discard a caller's Python settings.
++
++`reset_python_flags_transition` restores the inherited `python_version`,
++`freethreaded` and `dep_group` values captured by a Python terminal, including
++the equivalent rules_python flags, and clears their internal baselines. Use it
++on a native generator that does not need the caller's Python environment. It
++does not change the target platform or any other build settings. Do not use it
++for Python environments or tools that need the selected Python flags. It does
++not compose with another rule transition.
++
++```starlark
++load("@rules_py//py:transitions.bzl", "reset_python_flags_transition")
++
++native_generator = rule(
++    implementation = _native_generator_impl,
++    attrs = {"tool": attr.label(cfg = "exec")},
++    cfg = reset_python_flags_transition,
++)
++```
++
+diff --git a/docs/interpreter.md b/docs/interpreter.md
+index 1523ca9d0950afcab3aa198e9548d2d1b7079942..980558375044c0ff4e2f9a2198b54e700fcd667b 100644
+--- a/docs/interpreter.md
++++ b/docs/interpreter.md
+@@ -16,8 +16,8 @@ it — no repinning, no manifest regeneration.
+ **No editorial decisions.** We don't decide which Python versions you can use.
+ Any version published in a PBS release is available. Need a version that newer
+ releases dropped? Add an older release date that includes it. Note that the
+-rules themselves require Python 3.10 or newer at runtime, and 3.11 or newer on
+-Windows (see [Requirements](../README.md#requirements)).
++rules themselves require Python 3.11 or newer (see
++[Requirements](../README.md#requirements)).
+ 
+ **Windows and cross-platform support.** 9 platforms are registered out of the
+ box, including Windows (x86_64, aarch64, i686), Linux (glibc and musl), and
+@@ -86,7 +86,7 @@ interpreters.configure(
+ )
+ 
+ interpreters.toolchain(python_version = "3.12")
+-interpreters.toolchain(python_version = "3.10")  # Resolved from 20241002 once newer releases drop it
++interpreters.toolchain(python_version = "3.11")  # Resolved from 20241002 once newer releases drop it
+ 
+ use_repo(interpreters, "python_interpreters")
+ register_toolchains("@python_interpreters//:all")
+diff --git a/e2e/cases/BUILD.bazel b/e2e/cases/BUILD.bazel
+index 4bdcc42fcd4cd0ee2c45f3a23f723beca5e6d2ca..9bad9f11865b09b769d069fff0317664dba4fd75 100644
+--- a/e2e/cases/BUILD.bazel
++++ b/e2e/cases/BUILD.bazel
+@@ -257,9 +257,6 @@ write_source_files(
+         "snapshots/pth_install_tree_fallback_namespace.venv.pth": "//pth-install-tree-fallback:namespace_test.venv.pth",
+ 
+         # PBS pyvenv.cfg home handling (cases/pbs-symlink-prefix-1048).
+-        # 3.11 is inside the empty-home gate; 3.10 proves the normal
+-        # retained-home line stays intact outside it.
+-        "snapshots/pbs_symlink_prefix_1048.python310.pyvenv.cfg": "//pbs-symlink-prefix-1048:action_probe_310.venv.cfg",
+         "snapshots/pbs_symlink_prefix_1048.python311.pyvenv.cfg": "//pbs-symlink-prefix-1048:action_probe_311.venv.cfg",
+ 
+         # Pins post-install exclusions and the retained RECORD-derived topology.
+diff --git a/e2e/cases/MODULE.bazel b/e2e/cases/MODULE.bazel
+index 388b753b560709d9d13a8ef28a671256e6eb0211..3dc9f0aa49873b231a32fe12da3f6f7d11c3d26b 100644
+--- a/e2e/cases/MODULE.bazel
++++ b/e2e/cases/MODULE.bazel
+@@ -30,6 +30,8 @@ interpreters.configure(
+         "20260814",
+     ],
+ )
++
++# Older than the minimum, for //minimum-python and the tests of version selection.
+ interpreters.toolchain(
+     python_version = "3.10",
+ )
+@@ -150,6 +152,7 @@ include("//uv-patching-829:setup.MODULE.bazel")
+ include("//uv-platform-filter-844:setup.MODULE.bazel")
+ include("//uv-plus-version:setup.MODULE.bazel")
+ include("//uv-project-deps-with-groups:setup.MODULE.bazel")
++include("//uv-project-name-collision-1093:setup.MODULE.bazel")
+ include("//uv-pyproject-cases:setup.MODULE.bazel")
+ include("//uv-requirements-bzl:setup.MODULE.bazel")
+ include("//uv-sdist-cc-deps:setup.MODULE.bazel")
+diff --git a/e2e/cases/google-native-overlay/BUILD.bazel b/e2e/cases/google-native-overlay/BUILD.bazel
+index ee9562e744908d74b846fe26d0874b1667856cd9..e8c075818f6c3d80d126b2b8dc28855463131d40 100644
+--- a/e2e/cases/google-native-overlay/BUILD.bazel
++++ b/e2e/cases/google-native-overlay/BUILD.bazel
+@@ -11,7 +11,7 @@ py_test(
+     # Protobuf publishes native CPython wheels for glibc Linux, macOS,
+     # and Windows. It has no musllinux wheel, so do not let this native-root
+     # regression silently select protobuf's pure-Python fallback there.
+-    python_version = "3.10",
++    python_version = "3.11",
+     target_compatible_with = select({
+         "@rules_py//uv/private/constraints/platform:is_musl": ["@platforms//:incompatible"],
+         "//conditions:default": [],
+diff --git a/e2e/cases/interpreter-version-541/BUILD.bazel b/e2e/cases/interpreter-version-541/BUILD.bazel
+index a857115918dfa906d6bd67a489a4d89dc369e0ec..50f4cb6c2eb3badd7121f87ae5b3d693f57240ad 100644
+--- a/e2e/cases/interpreter-version-541/BUILD.bazel
++++ b/e2e/cases/interpreter-version-541/BUILD.bazel
+@@ -39,7 +39,6 @@ load("@rules_py//py:defs.bzl", "py_test")
+         ),
+     ]
+     for ver in [
+-        "3.10",
+         "3.11",
+         "3.14",
+     ]
+diff --git a/e2e/cases/minimum-python/BUILD.bazel b/e2e/cases/minimum-python/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f7802732a978d96a08ae9a630a46d8e6c00ff8f
+--- /dev/null
++++ b/e2e/cases/minimum-python/BUILD.bazel
+@@ -0,0 +1,16 @@
++load("@rules_py//py:defs.bzl", "py_binary")
++load(":analysis_failure_test.bzl", "analysis_failure_test")
++
++py_binary(
++    name = "app",
++    srcs = ["app.py"],
++    main = "app.py",
++    python_version = "3.10",
++    tags = ["manual"],
++)
++
++analysis_failure_test(
++    name = "test",
++    expected_error = "rules_py needs Python 3.11 or newer, but this target uses Python 3.10.",
++    target_under_test = ":app",
++)
+diff --git a/e2e/cases/minimum-python/analysis_failure_test.bzl b/e2e/cases/minimum-python/analysis_failure_test.bzl
+new file mode 100644
+index 0000000000000000000000000000000000000000..72d885e49a0eb7a8d1d515aebf76d923897d9725
+--- /dev/null
++++ b/e2e/cases/minimum-python/analysis_failure_test.bzl
+@@ -0,0 +1,14 @@
++"""Asserts that a target fails analysis with a given diagnostic."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _analysis_failure_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    asserts.expect_failure(env, ctx.attr.expected_error)
++    return analysistest.end(env)
++
++analysis_failure_test = analysistest.make(
++    _analysis_failure_test_impl,
++    attrs = {"expected_error": attr.string(mandatory = True)},
++    expect_failure = True,
++)
+diff --git a/e2e/cases/windows-minimum-python/app.py b/e2e/cases/minimum-python/app.py
+similarity index 100%
+rename from e2e/cases/windows-minimum-python/app.py
+rename to e2e/cases/minimum-python/app.py
+diff --git a/e2e/cases/pbs-symlink-prefix-1048/BUILD.bazel b/e2e/cases/pbs-symlink-prefix-1048/BUILD.bazel
+index 7d0c3787686ce81fd577d4b64bc11efacd1d2c1e..335ff6c977c86b7f11ce364b2972d0095a4d1351 100644
+--- a/e2e/cases/pbs-symlink-prefix-1048/BUILD.bazel
++++ b/e2e/cases/pbs-symlink-prefix-1048/BUILD.bazel
+@@ -3,11 +3,6 @@
+ load("@bazel_skylib//rules:build_test.bzl", "build_test")
+ load(":action_probe.bzl", "pbs_action_probe", "pbs_pyvenv_cfg_snapshot")
+ 
+-pbs_action_probe(
+-    name = "action_probe_310",
+-    python_version = "3.10",
+-)
+-
+ pbs_action_probe(
+     name = "action_probe_311",
+     python_version = "3.11",
+@@ -28,9 +23,8 @@ pbs_action_probe(
+     python_version = "3.14",
+ )
+ 
+-# Snapshot one runtime on each side of the CPython 3.11+ gate so a
+-# generated-code diff shows the intentional empty 'home' value and the
+-# unchanged retained-home shape. The extractor normalizes platform-dependent
++# Snapshot one runtime so a generated-code diff shows the intentional empty
++# 'home' value. The extractor normalizes platform-dependent
+ # PBS interpreter repository names without hiding a retained line.
+ pbs_pyvenv_cfg_snapshot(
+     name = "action_probe_311_venv_cfg_snapshot",
+@@ -38,16 +32,9 @@ pbs_pyvenv_cfg_snapshot(
+     venv = ":action_probe_311.venv",
+ )
+ 
+-pbs_pyvenv_cfg_snapshot(
+-    name = "action_probe_310_venv_cfg_snapshot",
+-    out = "action_probe_310.venv.cfg",
+-    venv = ":action_probe_310.venv",
+-)
+-
+ build_test(
+     name = "action_test",
+     targets = [
+-        ":action_probe_310_output",
+         ":action_probe_311_output",
+         ":action_probe_312_output",
+         ":action_probe_313_output",
+diff --git a/e2e/cases/python-version-flag/test.sh b/e2e/cases/python-version-flag/test.sh
+index 03abd16de622f7a6f61695b81119ab7e8b902460..a3c675ae19986ea59c80642ddc3b02aca519258b 100755
+--- a/e2e/cases/python-version-flag/test.sh
++++ b/e2e/cases/python-version-flag/test.sh
+@@ -21,7 +21,7 @@ BAZEL="${BAZEL:-bazel}"
+     --lockfile_mode=off \
+     -- //python-version-flag:version_check 3.11
+ 
+-for version in 3.10 3.11 3.12 3.13 3.14; do
++for version in 3.11 3.12 3.13 3.14; do
+     "$BAZEL" run \
+         --lockfile_mode=off \
+         "--@rules_py//py:python_version=${version}" \
+diff --git a/e2e/cases/snapshots/pbs_symlink_prefix_1048.python310.pyvenv.cfg b/e2e/cases/snapshots/pbs_symlink_prefix_1048.python310.pyvenv.cfg
+deleted file mode 100644
+index 185b574ccc185578ff14763f66a49e7f32efbb82..0000000000000000000000000000000000000000
+--- a/e2e/cases/snapshots/pbs_symlink_prefix_1048.python310.pyvenv.cfg
++++ /dev/null
+@@ -1,5 +0,0 @@
+-home = <PBS_INTERPRETER_HOME>
+-implementation = CPython
+-version_info = 3.10.21
+-include-system-site-packages = false
+-relocatable = true
+diff --git a/e2e/cases/uv-project-name-collision-1093/BUILD.bazel b/e2e/cases/uv-project-name-collision-1093/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed3903e15481a7def4bb221529886ce1646eb77a
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/BUILD.bazel
+@@ -0,0 +1,21 @@
++load("@rules_py//py:defs.bzl", "py_test")
++
++py_test(
++    name = "older",
++    srcs = ["test_version.py"],
++    args = ["5.0"],
++    dep_group = "runtime",
++    main = "test_version.py",
++    python_version = "3.11",
++    deps = ["@pypi_name_collision_older//cowsay"],
++)
++
++py_test(
++    name = "newer",
++    srcs = ["test_version.py"],
++    args = ["6.1"],
++    dep_group = "runtime",
++    main = "test_version.py",
++    python_version = "3.11",
++    deps = ["@pypi_name_collision_newer//cowsay"],
++)
+diff --git a/e2e/cases/uv-project-name-collision-1093/newer/BUILD.bazel b/e2e/cases/uv-project-name-collision-1093/newer/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/e2e/cases/uv-project-name-collision-1093/newer/pyproject.toml b/e2e/cases/uv-project-name-collision-1093/newer/pyproject.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f00ebd7873d73c15dde44e263a2698ec10af090
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/newer/pyproject.toml
+@@ -0,0 +1,9 @@
++[project]
++name = "runtime"
++version = "0.0.0"
++requires-python = ">=3.11"
++dependencies = [
++    "build",
++    "setuptools",
++    "cowsay==6.1",
++]
+diff --git a/e2e/cases/uv-project-name-collision-1093/newer/uv.lock b/e2e/cases/uv-project-name-collision-1093/newer/uv.lock
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d8e01cb72d17eaa2a552c7c11fbed9c46ed8c61
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/newer/uv.lock
+@@ -0,0 +1,78 @@
++version = 1
++revision = 3
++requires-python = ">=3.11"
++
++[[package]]
++name = "build"
++version = "1.6.1"
++source = { registry = "https://pypi.org/simple" }
++dependencies = [
++    { name = "colorama", marker = "os_name == 'nt'" },
++    { name = "packaging" },
++    { name = "pyproject-hooks" },
++]
++sdist = { url = "https://files.pythonhosted.org/packages/bd/67/4898a44ea4f3f8e213b0954ec0aa0a16971d62a6212d6ea3931e97115b99/build-1.6.1.tar.gz", hash = "sha256:51cc11666391ab6f092070437ac747002ff46f3e4113a3622177ee6b488bfc53", size = 113427, upload-time = "2026-09-10T07:56:00.417Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/ad/9b/9fb3585dabcd73a1b2a6267f63f62649347c9e6d072c9fde365b105abb2c/build-1.6.1-py3-none-any.whl", hash = "sha256:ecd351a4be9d35a9eaaba244a7687143c9c7d4aea6ac964e7e7ddab20cbcf4e7", size = 31179, upload-time = "2026-09-10T07:55:59.148Z" },
++]
++
++[[package]]
++name = "colorama"
++version = "0.4.6"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
++]
++
++[[package]]
++name = "cowsay"
++version = "6.1"
++source = { registry = "https://pypi.org/simple" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/f1/13/63c0a02c44024ee16f664e0b36eefeb22d54e93531630bd99e237986f534/cowsay-6.1-py3-none-any.whl", hash = "sha256:274b1e6fc1b966d53976333eb90ac94cb07a450a700b455af9fbdf882244b30a", size = 25560, upload-time = "2023-09-25T16:30:01.619Z" },
++]
++
++[[package]]
++name = "packaging"
++version = "26.4"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
++]
++
++[[package]]
++name = "pyproject-hooks"
++version = "1.3.3"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/6d/5d/f2ddeef4a855a102aaae5e97826a0260007522ab504421b75addfdb1517c/pyproject_hooks-1.3.3.tar.gz", hash = "sha256:defda19b854fa0d3bd4f76ea4ddcba8abd7dcfcdd585a6690ade050744fc5f43", size = 21013, upload-time = "2026-09-16T08:58:03.999Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/85/11/044d1ae1b4ec0d7af88ee5bc91e081be1022533032b906a7bdabdbb60977/pyproject_hooks-1.3.3-py3-none-any.whl", hash = "sha256:5fc53fdac9f7bd63fbcdc868fb5f90b4784d78a53a3d3388cd738b807441a20b", size = 10724, upload-time = "2026-09-16T08:58:02.96Z" },
++]
++
++[[package]]
++name = "runtime"
++version = "0.0.0"
++source = { virtual = "." }
++dependencies = [
++    { name = "build" },
++    { name = "cowsay" },
++    { name = "setuptools" },
++]
++
++[package.metadata]
++requires-dist = [
++    { name = "build" },
++    { name = "cowsay", specifier = "==6.1" },
++    { name = "setuptools" },
++]
++
++[[package]]
++name = "setuptools"
++version = "84.2.1"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
++]
+diff --git a/e2e/cases/uv-project-name-collision-1093/older/BUILD.bazel b/e2e/cases/uv-project-name-collision-1093/older/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/e2e/cases/uv-project-name-collision-1093/older/pyproject.toml b/e2e/cases/uv-project-name-collision-1093/older/pyproject.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..918230cab2b087437362e9e6775345018a730f23
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/older/pyproject.toml
+@@ -0,0 +1,9 @@
++[project]
++name = "runtime"
++version = "0.0.0"
++requires-python = ">=3.11"
++dependencies = [
++    "build",
++    "setuptools",
++    "cowsay==5.0",
++]
+diff --git a/e2e/cases/uv-project-name-collision-1093/older/uv.lock b/e2e/cases/uv-project-name-collision-1093/older/uv.lock
+new file mode 100644
+index 0000000000000000000000000000000000000000..348ba765b641995de65cbaf01570e11d5b67abce
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/older/uv.lock
+@@ -0,0 +1,76 @@
++version = 1
++revision = 3
++requires-python = ">=3.11"
++
++[[package]]
++name = "build"
++version = "1.6.1"
++source = { registry = "https://pypi.org/simple" }
++dependencies = [
++    { name = "colorama", marker = "os_name == 'nt'" },
++    { name = "packaging" },
++    { name = "pyproject-hooks" },
++]
++sdist = { url = "https://files.pythonhosted.org/packages/bd/67/4898a44ea4f3f8e213b0954ec0aa0a16971d62a6212d6ea3931e97115b99/build-1.6.1.tar.gz", hash = "sha256:51cc11666391ab6f092070437ac747002ff46f3e4113a3622177ee6b488bfc53", size = 113427, upload-time = "2026-09-10T07:56:00.417Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/ad/9b/9fb3585dabcd73a1b2a6267f63f62649347c9e6d072c9fde365b105abb2c/build-1.6.1-py3-none-any.whl", hash = "sha256:ecd351a4be9d35a9eaaba244a7687143c9c7d4aea6ac964e7e7ddab20cbcf4e7", size = 31179, upload-time = "2026-09-10T07:55:59.148Z" },
++]
++
++[[package]]
++name = "colorama"
++version = "0.4.6"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/d8/53/6f443c9a4a8358a93a6792e2acffb9d9d5cb0a5cfd8802644b7b1c9a02e4/colorama-0.4.6.tar.gz", hash = "sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44", size = 27697, upload-time = "2022-10-25T02:36:22.414Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl", hash = "sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6", size = 25335, upload-time = "2022-10-25T02:36:20.889Z" },
++]
++
++[[package]]
++name = "cowsay"
++version = "5.0"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/6b/b8/9f497fd045d74fe21d91cbe8debae0b451229989e35b539d218547d79fc6/cowsay-5.0.tar.gz", hash = "sha256:c00e02444f5bc7332826686bd44d963caabbaba9a804a63153822edce62bbbf3", size = 25760, upload-time = "2022-06-22T01:21:41.932Z" }
++
++[[package]]
++name = "packaging"
++version = "26.4"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/c3/75/ffb1dc0ed12352139fb4ca0e3fde4325a23e3d0f3f40efe89717bc4f557b/packaging-26.4.tar.gz", hash = "sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a", size = 355877, upload-time = "2026-11-23T21:44:11.152Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl", hash = "sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2", size = 140049, upload-time = "2026-11-23T21:44:09.531Z" },
++]
++
++[[package]]
++name = "pyproject-hooks"
++version = "1.3.3"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/6d/5d/f2ddeef4a855a102aaae5e97826a0260007522ab504421b75addfdb1517c/pyproject_hooks-1.3.3.tar.gz", hash = "sha256:defda19b854fa0d3bd4f76ea4ddcba8abd7dcfcdd585a6690ade050744fc5f43", size = 21013, upload-time = "2026-09-16T08:58:03.999Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/85/11/044d1ae1b4ec0d7af88ee5bc91e081be1022533032b906a7bdabdbb60977/pyproject_hooks-1.3.3-py3-none-any.whl", hash = "sha256:5fc53fdac9f7bd63fbcdc868fb5f90b4784d78a53a3d3388cd738b807441a20b", size = 10724, upload-time = "2026-09-16T08:58:02.96Z" },
++]
++
++[[package]]
++name = "runtime"
++version = "0.0.0"
++source = { virtual = "." }
++dependencies = [
++    { name = "build" },
++    { name = "cowsay" },
++    { name = "setuptools" },
++]
++
++[package.metadata]
++requires-dist = [
++    { name = "build" },
++    { name = "cowsay", specifier = "==5.0" },
++    { name = "setuptools" },
++]
++
++[[package]]
++name = "setuptools"
++version = "84.2.1"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
++]
+diff --git a/e2e/cases/uv-project-name-collision-1093/setup.MODULE.bazel b/e2e/cases/uv-project-name-collision-1093/setup.MODULE.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce9f8f29e4513a991e979138ed2cbf3d7587d152
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/setup.MODULE.bazel
+@@ -0,0 +1,16 @@
++"""Regression for #1093: two uv projects with the same name in different hubs."""
++
++uv = use_extension("@rules_py//uv:extensions.bzl", "uv")
++uv.declare_hub(hub_name = "pypi_name_collision_older")
++uv.declare_hub(hub_name = "pypi_name_collision_newer")
++uv.project(
++    hub_name = "pypi_name_collision_older",
++    lock = "//uv-project-name-collision-1093/older:uv.lock",
++    pyproject = "//uv-project-name-collision-1093/older:pyproject.toml",
++)
++uv.project(
++    hub_name = "pypi_name_collision_newer",
++    lock = "//uv-project-name-collision-1093/newer:uv.lock",
++    pyproject = "//uv-project-name-collision-1093/newer:pyproject.toml",
++)
++use_repo(uv, "pypi_name_collision_newer", "pypi_name_collision_older")
+diff --git a/e2e/cases/uv-project-name-collision-1093/test_version.py b/e2e/cases/uv-project-name-collision-1093/test_version.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd9f4aa7cc665189de85badb7e21ad08b7767574
+--- /dev/null
++++ b/e2e/cases/uv-project-name-collision-1093/test_version.py
+@@ -0,0 +1,6 @@
++"""Each hub resolves cowsay from its own lockfile (#1093)."""
++
++from importlib.metadata import version
++import sys
++
++assert version("cowsay") == sys.argv[1], (version("cowsay"), sys.argv[1])
+diff --git a/e2e/cases/windows-minimum-python/BUILD.bazel b/e2e/cases/windows-minimum-python/BUILD.bazel
+deleted file mode 100644
+index 82fbf4bbd5b2a48d307c2944b061aa5564162367..0000000000000000000000000000000000000000
+--- a/e2e/cases/windows-minimum-python/BUILD.bazel
++++ /dev/null
+@@ -1,24 +0,0 @@
+-load("@rules_py//py:defs.bzl", "py_binary")
+-load(":windows_analysis_failure_test.bzl", "windows_analysis_failure_test")
+-
+-platform(
+-    name = "windows_x64",
+-    constraint_values = [
+-        "@platforms//os:windows",
+-        "@platforms//cpu:x86_64",
+-    ],
+-)
+-
+-py_binary(
+-    name = "app",
+-    srcs = ["app.py"],
+-    main = "app.py",
+-    python_version = "3.10",
+-    tags = ["manual"],
+-)
+-
+-windows_analysis_failure_test(
+-    name = "test",
+-    expected_error = "rules_py venvs on Windows need Python 3.11 or newer, but this target uses Python 3.10.",
+-    target_under_test = ":app",
+-)
+diff --git a/e2e/cases/windows-minimum-python/windows_analysis_failure_test.bzl b/e2e/cases/windows-minimum-python/windows_analysis_failure_test.bzl
+deleted file mode 100644
+index 8fb5619308a78bd3bd80d69846072dd4dbecb21b..0000000000000000000000000000000000000000
+--- a/e2e/cases/windows-minimum-python/windows_analysis_failure_test.bzl
++++ /dev/null
+@@ -1,19 +0,0 @@
+-"""Asserts that a target built for Windows fails analysis with a given diagnostic."""
+-
+-load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+-
+-def _windows_analysis_failure_test_impl(ctx):
+-    env = analysistest.begin(ctx)
+-    asserts.expect_failure(env, ctx.attr.expected_error)
+-    return analysistest.end(env)
+-
+-windows_analysis_failure_test = analysistest.make(
+-    _windows_analysis_failure_test_impl,
+-    attrs = {"expected_error": attr.string(mandatory = True)},
+-    config_settings = {
+-        "//command_line_option:platforms": [
+-            str(Label("//windows-minimum-python:windows_x64")),
+-        ],
+-    },
+-    expect_failure = True,
+-)
+diff --git a/e2e/rules-python-interop/MODULE.bazel b/e2e/rules-python-interop/MODULE.bazel
+index ab5c1911a7bca05dc223b6a8d2eb8bcf022f88e2..60ed3b2404482aec6c456ea2609cbd33594357b8 100644
+--- a/e2e/rules-python-interop/MODULE.bazel
++++ b/e2e/rules-python-interop/MODULE.bazel
+@@ -50,16 +50,13 @@ pip.parse(
+ use_repo(pip, "console_script_pip", "django", "pip")
+ 
+ # rules_py's own interpreters, spanning every version outside rules_python's
+-# lane. The 3.10-3.14 span (minus 3.11) backs the exec-tools sweep in test.sh.
++# lane. The 3.12-3.14 span backs the exec-tools sweep in test.sh.
+ interpreters = use_extension("@rules_py//py:extensions.bzl", "python_interpreters")
+ interpreters.configure(
+     releases = [
+         "20260303",
+     ],
+ )
+-interpreters.toolchain(
+-    python_version = "3.10",
+-)
+ interpreters.toolchain(
+     python_version = "3.12",
+ )
+diff --git a/e2e/rules-python-interop/reset-data-edges/BUILD.bazel b/e2e/rules-python-interop/reset-data-edges/BUILD.bazel
+index 4249b442fb8185712f4904191461c2842bf7e522..5cdd00af8ae854b08ea5b6b95e93adde6e6c52a6 100644
+--- a/e2e/rules-python-interop/reset-data-edges/BUILD.bazel
++++ b/e2e/rules-python-interop/reset-data-edges/BUILD.bazel
+@@ -1,5 +1,5 @@
+ load("@rules_py//py:defs.bzl", "py_binary", "py_library", "py_venv")
+-load(":tests.bzl", "probe", "reset_data_edges_test_suite", "root", "terminal", "versioned_terminal")
++load(":tests.bzl", "exec_generator", "exec_reset_generator", "exec_root", "exec_tools_test_suite", "native_leaf", "probe", "reset_data_edges_test_suite", "root", "terminal", "versioned_terminal")
+ 
+ package(default_testonly = True)
+ 
+@@ -195,3 +195,50 @@ root(
+ )
+ 
+ reset_data_edges_test_suite()
++
++native_leaf(
++    name = "native_leaf",
++    tags = ["manual"],
++)
++
++exec_generator(
++    name = "native_generator",
++    tags = ["manual"],
++    tool = ":native_leaf",
++)
++
++terminal(
++    name = "before_terminal",
++    dep_group = "grpc-tests",
++    tags = ["manual"],
++    deps = [":native_generator"],
++)
++
++exec_root(
++    name = "before_exec",
++    tags = ["manual"],
++    tool = ":native_leaf",
++    deps = [":before_terminal"],
++)
++
++exec_reset_generator(
++    name = "native_reset_generator",
++    tags = ["manual"],
++    tool = ":native_leaf",
++)
++
++terminal(
++    name = "after_terminal",
++    dep_group = "grpc-tests",
++    tags = ["manual"],
++    deps = [":native_reset_generator"],
++)
++
++exec_root(
++    name = "after_exec",
++    tags = ["manual"],
++    tool = ":native_leaf",
++    deps = [":after_terminal"],
++)
++
++exec_tools_test_suite()
+diff --git a/e2e/rules-python-interop/reset-data-edges/tests.bzl b/e2e/rules-python-interop/reset-data-edges/tests.bzl
+index de9c70d15ba761b32d4339a23ed09883c65f78b4..4a39c5218521af8175ba00598938ae3c02195297 100644
+--- a/e2e/rules-python-interop/reset-data-edges/tests.bzl
++++ b/e2e/rules-python-interop/reset-data-edges/tests.bzl
+@@ -2,8 +2,9 @@
+ 
+ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+ load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
++load("@rules_py//py:transitions.bzl", "reset_python_flags_transition")
+ load("@rules_py//py/private:py_info.bzl", "PyInfo")
+-load("@rules_py//py/private:transitions.bzl", "python_transition", "reset_python_flags_transition")
++load("@rules_py//py/private:transitions.bzl", "python_transition")
+ 
+ _DEP_GROUP_FLAG = "@rules_py//uv/private/constraints/dep_group:dep_group"
+ _PYTHON_VERSION_FLAG = "@rules_py//py/private/interpreter:python_version"
+@@ -313,3 +314,75 @@ def reset_data_edges_test_suite():
+         tags = ["manual"],
+         target_under_test = ":binaries_root",
+     )
++
++_ExecConfigsInfo = provider(fields = ["bin_dirs"])
++
++def _exec_aspect_impl(target, ctx):
++    direct = [ctx.bin_dir.path] if target.label.name == "native_leaf" else []
++    transitive = []
++    for attr_name in ["data", "deps", "tool"]:
++        value = getattr(ctx.rule.attr, attr_name, None)
++        if value == None:
++            continue
++        deps = value if type(value) == "list" else [value]
++        for dep in deps:
++            if _ExecConfigsInfo in dep:
++                transitive.append(dep[_ExecConfigsInfo].bin_dirs)
++    return [_ExecConfigsInfo(bin_dirs = depset(direct = direct, transitive = transitive))]
++
++_exec_aspect = aspect(
++    implementation = _exec_aspect_impl,
++    attr_aspects = ["data", "deps", "tool"],
++)
++
++def _exec_root_impl(ctx):
++    return [_ExecConfigsInfo(bin_dirs = depset(transitive = [
++        dep[_ExecConfigsInfo].bin_dirs
++        for dep in ctx.attr.deps + [ctx.attr.tool]
++    ]))]
++
++native_leaf = rule(implementation = _terminal_impl)
++
++exec_generator = rule(
++    implementation = _terminal_impl,
++    attrs = {"tool": attr.label(cfg = "exec", mandatory = True)},
++)
++
++exec_reset_generator = rule(
++    implementation = _terminal_impl,
++    attrs = {"tool": attr.label(cfg = "exec", mandatory = True)},
++    cfg = reset_python_flags_transition,
++)
++
++exec_root = rule(
++    implementation = _exec_root_impl,
++    attrs = {
++        "deps": attr.label_list(aspects = [_exec_aspect]),
++        "tool": attr.label(cfg = "exec", mandatory = True, aspects = [_exec_aspect]),
++    },
++)
++
++def _exec_config_count_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    bin_dirs = analysistest.target_under_test(env)[_ExecConfigsInfo].bin_dirs.to_list()
++    asserts.equals(env, ctx.attr.expected, len(bin_dirs), "unexpected native exec configuration count")
++    return analysistest.end(env)
++
++_exec_config_count_test = analysistest.make(
++    _exec_config_count_test_impl,
++    attrs = {"expected": attr.int()},
++)
++
++def exec_tools_test_suite():
++    _exec_config_count_test(
++        name = "exec_tools_without_reset_test",
++        expected = 2,
++        tags = ["manual"],
++        target_under_test = ":before_exec",
++    )
++    _exec_config_count_test(
++        name = "exec_tools_with_public_reset_test",
++        expected = 1,
++        tags = ["manual"],
++        target_under_test = ":after_exec",
++    )
+diff --git a/e2e/rules-python-interop/test.sh b/e2e/rules-python-interop/test.sh
+index 3a5f9a52fb6ccd85f4842c6d4c00d985c2ec7e17..f7e9f8e4a6dedd9a2ac42591504faf4e29c752b9 100755
+--- a/e2e/rules-python-interop/test.sh
++++ b/e2e/rules-python-interop/test.sh
+@@ -33,7 +33,7 @@ check_resolved_runtime() {
+ # own interpreter against the expected version passed as argv[1]. The py_*
+ # transition normalizes both flags, so either entry point reaches every
+ # version — including 3.11, which only rules_python provisions.
+-for version in 3.10 3.11 3.12 3.13 3.14; do
++for version in 3.11 3.12 3.13 3.14; do
+     "$BAZEL" run \
+         --lockfile_mode=off \
+         "--@rules_py//py:python_version=${version}" \
+@@ -50,7 +50,7 @@ done
+ # both flags inside rules_py's lane: rules_python's 3.11 toolchain is gated on
+ # rules_python's own flag, and the exec-tools toolchain type has no
+ # rules_python provider at all.
+-for version in 3.10 3.12 3.13 3.14; do
++for version in 3.12 3.13 3.14; do
+     check_resolved_runtime @rules_py//py:python_version //:report_version "${version}" python_interpreters
+     check_resolved_runtime @rules_py//py:python_version //:report_exec_version "${version}" python_interpreters
+ 
+@@ -79,6 +79,8 @@ echo "PASS: rules_py Python version selected the 3.13 launcher"
+ "$BAZEL" test --lockfile_mode=off \
+     --@rules_py//py:python_version=3.13 \
+     -- \
++    //reset-data-edges:exec_tools_without_reset_test \
++    //reset-data-edges:exec_tools_with_public_reset_test \
+     //reset-data-edges:passthrough_terminals_test \
+     //reset-data-edges:reset_data_edges_test \
+     //reset-data-edges:shared_binaries_test
+diff --git a/examples/multi_version/BUILD.bazel b/examples/multi_version/BUILD.bazel
+index 9db67f16d560e96a29d5703b3970d46d9df55f1a..c48367767cf81cf2faf6a48a4d022f3afa78e977 100644
+--- a/examples/multi_version/BUILD.bazel
++++ b/examples/multi_version/BUILD.bazel
+@@ -3,7 +3,7 @@ load("@rules_py//py:defs.bzl", "py_binary", "py_pytest_main", "py_test")
+ py_binary(
+     name = "multi_version",
+     srcs = ["say.py"],
+-    python_version = "3.10",
++    python_version = "3.11",
+     deps = [
+         "@pypi//cowsay",
+     ],
+@@ -21,13 +21,13 @@ py_test(
+         ":__test__",
+     ],
+     main = ":__test__.py",
+-    python_version = "3.10",
++    python_version = "3.11",
+     deps = [
+         ":__test__",
+     ],
+ )
+ 
+-# No python_version: resolves to the default toolchain (3.10).
++# No python_version: resolves to the default toolchain (3.11).
+ py_test(
+     name = "py_version_default_test",
+     srcs = [
+diff --git a/examples/multi_version/MODULE.bazel b/examples/multi_version/MODULE.bazel
+index a77f18d8810fdd25d387b452b893a34e7d821dd7..63e78bce935b2ce2525755f8a5aa9047ab8376ba 100644
+--- a/examples/multi_version/MODULE.bazel
++++ b/examples/multi_version/MODULE.bazel
+@@ -13,7 +13,7 @@ python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+ # Default toolchain (targets without an explicit python_version resolve here).
+ python.toolchain(
+     is_default = True,
+-    python_version = "3.10",
++    python_version = "3.11",
+ )
+ 
+ # A second registered version, selectable via `python_version = "3.12"`.
+diff --git a/examples/multi_version/py_version_default_test.py b/examples/multi_version/py_version_default_test.py
+index 90830446e0e5bd9dacd575a49daabe95707d2591..51a6fb0cde54c76921da4aca5392b0938fcf044b 100644
+--- a/examples/multi_version/py_version_default_test.py
++++ b/examples/multi_version/py_version_default_test.py
+@@ -2,4 +2,4 @@ import sys
+ 
+ def test_default_py_version() -> None:
+     assert sys.version_info.major == 3, "sys.version_info.major == 3"
+-    assert sys.version_info.minor == 10, "sys.version_info.minor == 10"
++    assert sys.version_info.minor == 11, "sys.version_info.minor == 11"
+diff --git a/examples/multi_version/py_version_test.py b/examples/multi_version/py_version_test.py
+index 9ef9c20023d2331d948472f1d0da219aeadcb0b2..524f2b3e199d21c7a8118824e3a45ed1ca30e317 100644
+--- a/examples/multi_version/py_version_test.py
++++ b/examples/multi_version/py_version_test.py
+@@ -2,4 +2,4 @@ import sys
+ 
+ def test_specific_py_version() -> None:
+     assert sys.version_info.major == 3, "sys.version_info.major == 3"
+-    assert sys.version_info.minor == 10, "sys.version_info.minor == 10"
++    assert sys.version_info.minor == 11, "sys.version_info.minor == 11"
+diff --git a/examples/uv_pip_compile/MODULE.bazel b/examples/uv_pip_compile/MODULE.bazel
+index 6711b74d6d8ef3f6ad3f19a5bcee1582a0d2c05a..c9bab29c7b13851093e1b4244c9f0264848f94f2 100644
+--- a/examples/uv_pip_compile/MODULE.bazel
++++ b/examples/uv_pip_compile/MODULE.bazel
+@@ -7,13 +7,13 @@ bazel_dep(name = "aspect_bazel_lib", version = "2.22.5", repo_name = None)
+ bazel_dep(name = "rules_cc", version = "0.2.16", repo_name = None)
+ 
+ python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+-python.toolchain(python_version = "3.10")
+-use_repo(python, "python_3_10")
++python.toolchain(python_version = "3.11")
++use_repo(python, "python_3_11")
+ 
+ pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+ pip.parse(
+     hub_name = "pypi",
+-    python_version = "3.10",
++    python_version = "3.11",
+     requirements_lock = "//:requirements.txt",
+ )
+ use_repo(pip, "pypi")
+diff --git a/py/BUILD.bazel b/py/BUILD.bazel
+index eb746b44eaa07e3b1c2eb6ffda511a8f334f21aa..6faf0ed0144d9c9ed6f6bd4ff2e004b68c2d6bf0 100644
+--- a/py/BUILD.bazel
++++ b/py/BUILD.bazel
+@@ -5,10 +5,13 @@ load("//py/private:lazy_graph.bzl", "py_lazy_graph_leaf")
+ load("//py/private:pyc.bzl", "PRECOMPILE_MODES", "PYC_MODES")
+ load("//py/private/interpreter:launcher.bzl", "py_interpreter_launcher")
+ 
+-# Consumed by //docs:py_api (stardoc). exports_files gives the implicit .bzl file
+-# target cross-package visibility; scoped to the docs package only.
++# Consumed by the Stardoc targets in //docs. exports_files gives the implicit
++# .bzl file target cross-package visibility; scoped to the docs package only.
+ exports_files(
+-    ["defs.bzl"],
++    [
++        "defs.bzl",
++        "transitions.bzl",
++    ],
+     visibility = ["//docs:__pkg__"],
+ )
+ 
+@@ -177,6 +180,13 @@ bzl_library(
+     deps = ["//py/private/interpreter:current_py_toolchain"],
+ )
+ 
++bzl_library(
++    name = "transitions",
++    srcs = ["transitions.bzl"],
++    visibility = ["//visibility:public"],
++    deps = ["//py/private:transitions"],
++)
++
+ bzl_library(
+     name = "defs",
+     srcs = ["defs.bzl"],
+diff --git a/py/defs.bzl b/py/defs.bzl
+index ad9be384bb92c9256a66f58ca60e7dc76728bac1..60dd3a87ddfb31a227db4e9064f8e4a19f0b1270 100644
+--- a/py/defs.bzl
++++ b/py/defs.bzl
+@@ -8,7 +8,7 @@ which has been registered in the `MODULE.bazel` file, e.g.:
+ 
+ ```starlark
+ interpreters = use_extension("@rules_py//py:extensions.bzl", "python_interpreters")
+-interpreters.toolchain(python_version = "3.10")
++interpreters.toolchain(python_version = "3.11")
+ interpreters.toolchain(python_version = "3.12")
+ use_repo(interpreters, "python_interpreters")
+ 
+diff --git a/py/private/launcher_env/rules_py_launcher_env.py b/py/private/launcher_env/rules_py_launcher_env.py
+index 5785f2b78a4585b7c400bd39cae95dc90139838e..41677d5cb864810484e1a065b6a11ac470eddac5 100644
+--- a/py/private/launcher_env/rules_py_launcher_env.py
++++ b/py/private/launcher_env/rules_py_launcher_env.py
+@@ -7,7 +7,6 @@ resolves the environment they set up, so the two drivers cannot drift apart.
+ 
+ import atexit
+ import hashlib
+-import importlib
+ import json
+ import os
+ import re
+@@ -215,17 +214,17 @@ def _write_process_config_file(config: Any, serialized: str) -> str | None:
+     """
+     if "TEST_TMPDIR" not in os.environ:
+         return None
++    import tomllib
++
+     # One per process: a test that starts another test launcher shares TEST_TMPDIR with it.
+     path = os.path.join(os.path.abspath(os.environ["TEST_TMPDIR"]), _PROCESS_CONFIG_FILE % os.getpid())
+     try:
+-        # What coverage parses TOML with; before Python 3.11, only if installed.
+-        toml_parser = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
+         # Deserialized, the config has the absolute paths a subprocess needs.
+         toml = _process_config_toml(config.deserialize(serialized))
+-        toml_parser.loads(toml)
++        tomllib.loads(toml)
+         with open(path, "w", encoding="utf-8") as f:
+             f.write(toml)
+-    except (AttributeError, ImportError, OSError, TypeError, ValueError):
++    except (AttributeError, OSError, TypeError, ValueError):
+         return None
+     return path
+ 
+diff --git a/py/private/py_image_layer.bzl b/py/private/py_image_layer.bzl
+index 9543bc68e2861932a6f4317009a08114599a414d..66d86a5688c2e401cce19ce14c59c8d75c886d0d 100644
+--- a/py/private/py_image_layer.bzl
++++ b/py/private/py_image_layer.bzl
+@@ -349,6 +349,14 @@ def _terminal_venv(ctx):
+ 
+ _LAUNCHER_RULE_KINDS = ("py_binary", "py_test", "py_venv_exec", "py_venv_exec_test")
+ 
++def _attr_targets(value):
++    """The targets an attribute of a rule holds, whatever else the attribute carries."""
++    if type(value) == "Target":
++        return [value]
++    if type(value) in ("dict", "list"):
++        return [dep for dep in value if type(dep) == "Target"]
++    return []
++
+ def _collect_from_deps(ctx, provider):
+     """Walk deps/data/actual/venv and return a list of provider values from each matching dep.
+ 
+@@ -359,7 +367,7 @@ def _collect_from_deps(ctx, provider):
+     venv = _terminal_venv(ctx)
+     attr_names = ["data"] if venv != None and ctx.rule.kind in _LAUNCHER_RULE_KINDS else ["deps", "data", "_lazy"]
+     for attr_name in attr_names:
+-        for dep in getattr(ctx.rule.attr, attr_name, []):
++        for dep in _attr_targets(getattr(ctx.rule.attr, attr_name, None)):
+             if provider in dep:
+                 results.append(dep[provider])
+ 
+@@ -392,7 +400,7 @@ def _opaque_dep_files(rule_attr, attr_names):
+     # PyInfo deps (including wheel leaves) self-capture via the aspect.
+     parts = []
+     for attr_name in attr_names:
+-        for dep in getattr(rule_attr, attr_name, None) or []:
++        for dep in _attr_targets(getattr(rule_attr, attr_name, None)):
+             if not has_py_info(dep) and DefaultInfo in dep:
+                 parts.append(_runtime_files(dep))
+     return parts
+diff --git a/py/private/py_venv/toolchains_resolver.bzl b/py/private/py_venv/toolchains_resolver.bzl
+index 8a06b4f8139444523c30222987393a87d8dccc1b..e7d0254e6018a775f9083807dd1c9cd38d70f9b2 100644
+--- a/py/private/py_venv/toolchains_resolver.bzl
++++ b/py/private/py_venv/toolchains_resolver.bzl
+@@ -53,16 +53,11 @@ def _venv_root_escape(package_depth):
+     """
+     return _relative_up(2 + package_depth)
+ 
+-def _check_windows_python(py_toolchain):
+-    """Fail for a Python that can't start from a relocatable venv on Windows.
+-
+-    With the empty ``home`` that Windows needs (see ``_uses_empty_venv_home``),
+-    CPython 3.10 and older find their standard library only if the venv's
+-    ``python.exe`` is a symlink to the interpreter, which Windows can't rely on.
+-    """
++def _check_python_version(py_toolchain):
++    """Fail for a Python older than the minimum that rules_py supports."""
+     version = py_toolchain.interpreter_version_info
+     if (version.major, version.minor) < (3, 11):
+-        fail("rules_py venvs on Windows need Python 3.11 or newer, but this target uses Python {}.{}.".format(
++        fail("rules_py needs Python 3.11 or newer, but this target uses Python {}.{}.".format(
+             version.major,
+             version.minor,
+         ))
+@@ -76,7 +71,7 @@ def _uses_empty_venv_home(py_toolchain, is_windows):
+     symlink:
+     https://github.com/python/cpython/blob/v3.14.3/Modules/getpath.py#L448-L449
+ 
+-    CPython 3.11+ runfiles interpreters with build-time venv support
++    CPython runfiles interpreters with build-time venv support
+     elsewhere resolve a relocatable ``bin/python`` symlink correctly
+     only when ``home`` is empty and ``relocatable = true``. With a
+     non-empty relative ``home``, ``getpath.py`` resolves from the startup
+@@ -98,9 +93,7 @@ def _uses_empty_venv_home(py_toolchain, is_windows):
+         return True
+     return (
+         getattr(py_toolchain.toolchain, "implementation_name", None) == "cpython" and
+-        getattr(py_toolchain.toolchain, "supports_build_time_venv", False) and
+-        py_toolchain.interpreter_version_info.major == 3 and
+-        py_toolchain.interpreter_version_info.minor >= 11
++        getattr(py_toolchain.toolchain, "supports_build_time_venv", False)
+     )
+ 
+ def _pyvenv_home(ctx, py_toolchain, is_windows, venv_root_escape):
+@@ -108,7 +101,7 @@ def _pyvenv_home(ctx, py_toolchain, is_windows, venv_root_escape):
+ 
+     Two branches:
+ 
+-    - Empty on Windows and for qualifying CPython 3.11+ (see
++    - Empty on Windows and for qualifying CPython (see
+       ``_uses_empty_venv_home``).
+     - A venv-root-relative path to the interpreter's ``bin/`` otherwise.
+     """
+@@ -210,8 +203,7 @@ def resolve_venv_toolchain(ctx, *, py_toolchain, is_windows, venv_name):
+       ``pyvenv_home``, ``versioned_python_names``,
+       ``bin_python_target_path``, ``windows_bin_links``.
+     """
+-    if is_windows:
+-        _check_windows_python(py_toolchain)
++    _check_python_version(py_toolchain)
+     wheel_py_ver, venv_py_ver = _py_versions(py_toolchain)
+     depth = _package_depth(ctx)
+     venv_to_runfiles_escape = _venv_root_escape(depth)
+diff --git a/py/private/pytest_main.py b/py/private/pytest_main.py
+index 8f00102895089d17339c2232ced532c5b0a410a0..8bef4890b0f4692c42e0245ae81cb4f950e9ef44 100644
+--- a/py/private/pytest_main.py
++++ b/py/private/pytest_main.py
+@@ -13,7 +13,6 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
+-import importlib
+ import sys
+ import os
+ 
+@@ -126,9 +125,10 @@ def _is_pytest_config(path: str) -> bool:
+         return True
+     try:
+         if name == "pyproject.toml":
+-            toml_parser = importlib.import_module("tomllib" if sys.version_info >= (3, 11) else "tomli")
++            import tomllib
++
+             with open(path, "rb") as f:
+-                return "pytest" in toml_parser.load(f).get("tool", {})
++                return "pytest" in tomllib.load(f).get("tool", {})
+         import iniconfig
+ 
+         section = "pytest" if name == "tox.ini" else "tool:pytest"
+diff --git a/py/tests/image-layer-labels/BUILD.bazel b/py/tests/image-layer-labels/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f33bcae6ca6286c0a6340577c1fc540c9bddf1a
+--- /dev/null
++++ b/py/tests/image-layer-labels/BUILD.bazel
+@@ -0,0 +1,3 @@
++load(":normalize_label_test.bzl", "normalize_label_test_suite")
++
++normalize_label_test_suite(name = "normalize_label_tests")
+diff --git a/py/tests/image-layer-labels/normalize_label_test.bzl b/py/tests/image-layer-labels/normalize_label_test.bzl
+new file mode 100644
+index 0000000000000000000000000000000000000000..6cb92e1b122a5e1b56174090f6f405072c476f3e
+--- /dev/null
++++ b/py/tests/image-layer-labels/normalize_label_test.bzl
+@@ -0,0 +1,23 @@
++"""Unit tests for `normalize_label` on whl_install repository labels."""
++
++load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
++load("//py/private:py_image_layer.bzl", "normalize_label")
++
++def _whl_install_label_test_impl(ctx):
++    env = unittest.begin(ctx)
++    asserts.equals(
++        env,
++        "@pip//colorama:colorama",
++        normalize_label("@@rules_py++uv+whl_install__images__colorama__0_4_6//:install"),
++    )
++    asserts.equals(
++        env,
++        "@pip//cowsay:cowsay",
++        normalize_label("@@rules_py++uv+whl_install__runtime.uv_project_name_collision_1093_older__cowsay__5_0//:install"),
++    )
++    return unittest.end(env)
++
++whl_install_label_test = unittest.make(_whl_install_label_test_impl)
++
++def normalize_label_test_suite(name):
++    unittest.suite(name, whl_install_label_test)
+diff --git a/py/tests/image-layer-rule-attrs/BUILD.bazel b/py/tests/image-layer-rule-attrs/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..c31459ed3366d0d4fa8f77a3a21c89fbbb8be935
+--- /dev/null
++++ b/py/tests/image-layer-rule-attrs/BUILD.bazel
+@@ -0,0 +1,35 @@
++load(
++    "//py:defs.bzl",
++    "py_binary",
++    "py_image_layer",
++)
++load(
++    ":rules.bzl",
++    "annotated_lib",
++    "annotated_lib_test",
++)
++
++package(default_testonly = True)
++
++annotated_lib(
++    name = "annotated",
++    srcs = ["annotated.py"],
++    data = {"note.txt": "not a label"},
++)
++
++py_binary(
++    name = "bin",
++    srcs = ["main.py"],
++    main = "main.py",
++    deps = [":annotated"],
++)
++
++py_image_layer(
++    name = "layers",
++    binary = ":bin",
++)
++
++annotated_lib_test(
++    name = "annotated_lib_test",
++    target_under_test = ":layers",
++)
+diff --git a/py/tests/image-layer-rule-attrs/annotated.py b/py/tests/image-layer-rule-attrs/annotated.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..bcc703505e9bbdbacc0b14ea9b26977cfb8f3afb
+--- /dev/null
++++ b/py/tests/image-layer-rule-attrs/annotated.py
+@@ -0,0 +1 @@
++NAME = "annotated"
+diff --git a/py/tests/image-layer-rule-attrs/main.py b/py/tests/image-layer-rule-attrs/main.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac3f76b26f42b50678f99edd66a93405c39abcf6
+--- /dev/null
++++ b/py/tests/image-layer-rule-attrs/main.py
+@@ -0,0 +1 @@
++print("layered")
+diff --git a/py/tests/image-layer-rule-attrs/rules.bzl b/py/tests/image-layer-rule-attrs/rules.bzl
+new file mode 100644
+index 0000000000000000000000000000000000000000..1081e267819d6984bd08026c06c31436359814de
+--- /dev/null
++++ b/py/tests/image-layer-rule-attrs/rules.bzl
+@@ -0,0 +1,37 @@
++"""Analysis test for a library whose rule keeps a `data` attribute `py_image_layer` is not meant to read."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++load("//py:defs.bzl", "PyInfo")
++
++def _annotated_lib_impl(ctx):
++    return [
++        DefaultInfo(
++            files = depset(ctx.files.srcs),
++            default_runfiles = ctx.runfiles(files = ctx.files.srcs),
++        ),
++        PyInfo(
++            imports = depset(),
++            transitive_pyi_files = depset(),
++            transitive_sources = depset(ctx.files.srcs),
++            virtual_dependencies = depset(),
++            virtual_resolutions = depset(),
++        ),
++    ]
++
++annotated_lib = rule(
++    implementation = _annotated_lib_impl,
++    attrs = {
++        "srcs": attr.label_list(allow_files = [".py"]),
++        "data": attr.string_dict(),
++    },
++)
++
++def _annotated_lib_impl_test(ctx):
++    env = analysistest.begin(ctx)
++    for action in analysistest.target_actions(env):
++        if any(["_default." in out.basename for out in action.outputs.to_list()]):
++            inputs = [f.basename for f in action.inputs.to_list()]
++            asserts.true(env, "annotated.py" in inputs, "the library's own source is an input of the source layer")
++    return analysistest.end(env)
++
++annotated_lib_test = analysistest.make(_annotated_lib_impl_test)
+diff --git a/py/tools/pex/BUILD.bazel b/py/tools/pex/BUILD.bazel
+index c6e20d1156784913ba5b47cf58d2190d292d45e7..228e9447d02b582590a8be2816702eb1243d40eb 100644
+--- a/py/tools/pex/BUILD.bazel
++++ b/py/tools/pex/BUILD.bazel
+@@ -1,4 +1,4 @@
+-load("//py:defs.bzl", "py_binary", "py_unpacked_wheel")
++load("//py:defs.bzl", "py_binary", "py_test", "py_unpacked_wheel")
+ 
+ py_unpacked_wheel(
+     name = "pex_unpacked",
+@@ -12,3 +12,11 @@ py_binary(
+     visibility = ["//visibility:public"],
+     deps = [":pex_unpacked"],
+ )
++
++py_test(
++    name = "main_test",
++    srcs = ["main_test.py"],
++    data = ["main.py"],
++    main = "main_test.py",
++    deps = [":pex_unpacked"],
++)
+diff --git a/py/tools/pex/main.py b/py/tools/pex/main.py
+index 6bc790e698567ec0736a3124950606f463fc2d19..84fdf83483b803411c5104ddbff6a111d071f3ce 100644
+--- a/py/tools/pex/main.py
++++ b/py/tools/pex/main.py
+@@ -4,8 +4,39 @@
+ # https://github.com/pex-tool/pex/blob/252459bdd879fc1e3446a6221571875d46fad1bd/pex/commands/command.py#L362-L382
+ import os
+ import re
++import sysconfig
+ import warnings
+ 
++_WINDOWS_ARCH_BY_PLATFORM = {
++    "win-amd64": "AMD64",
++    "win-arm64": "ARM64",
++    "win-arm32": "ARM",
++    "win32": "x86",
++}
++
++
++def _ensure_windows_processor_architecture() -> None:
++    """Seed PROCESSOR_ARCHITECTURE on Windows when strict action env omits it.
++
++    CPython 3.13's `platform._get_machine_win32()` queries WMI first and falls
++    back to `PROCESSOR_ARCHITEW6432` / `PROCESSOR_ARCHITECTURE` when WMI fails
++    under load. Bazel's `--incompatible_strict_action_env` strips both, leaving
++    `platform.machine()` empty and crashing pex's `SysPlatform.CURRENT` (and
++    child interpreter probes spawned from `os.environ`) with `windows / `.
++    `sysconfig.get_platform()` derives the architecture purely from
++    `sys.version`, without WMI or environment variables.
++    """
++    if os.name != "nt":
++        return
++    if os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE"):
++        return
++    arch = _WINDOWS_ARCH_BY_PLATFORM.get(sysconfig.get_platform())
++    if arch:
++        os.environ["PROCESSOR_ARCHITECTURE"] = arch
++
++
++_ensure_windows_processor_architecture()
++
+ # Importing pex probes for musl libc by running `ldd`, which is not on an action's
+ # PATH, so it warns on every build and assumes glibc. Building a PEX does not
+ # depend on the answer.
+diff --git a/py/tools/pex/main_test.py b/py/tools/pex/main_test.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b1baa1fd37df52300fc325da747965b2c402cad
+--- /dev/null
++++ b/py/tools/pex/main_test.py
+@@ -0,0 +1,150 @@
++import json
++import os
++import subprocess
++import sys
++import unittest
++from pathlib import Path
++
++_MAIN_PY = Path(__file__).with_name("main.py")
++
++_HARNESS = r"""
++import json
++import multiprocessing
++import os
++import platform
++import runpy
++import shutil
++import subprocess
++import sys
++import sysconfig
++import tempfile
++import zipfile
++
++main_py, mode, version_banner, in_process_env_json = sys.argv[1:5]
++
++if mode == "windows":
++    if os.name != "nt":
++        sysconfig.get_config_vars()
++        sys.platform = "win32"
++        from pex.vendor._vendored.appdirs import appdirs
++
++        appdirs._get_win_folder = lambda *args, **kwargs: tempfile.gettempdir()
++        os.name = "nt"
++        if hasattr(os, "uname"):
++            delattr(os, "uname")
++        platform.win32_ver = lambda *args, **kwargs: ("11", "10.0.26100", "", "")
++    if version_banner:
++        sys.version = version_banner
++    platform._wmi = None
++    platform._uname_cache = None
++
++if in_process_env_json:
++    os.environ.update(json.loads(in_process_env_json))
++
++sys.argv = [main_py, "--help"]
++try:
++    runpy.run_path(main_py, run_name="__main__")
++except SystemExit as exc:
++    if exc.code != 0:
++        raise
++
++from pex.sysconfig import SysPlatform
++
++print(
++    json.dumps(
++        {
++            "processor_architecture": os.environ.get("PROCESSOR_ARCHITECTURE"),
++            "processor_architew6432": os.environ.get("PROCESSOR_ARCHITEW6432"),
++            "platform_name": SysPlatform.CURRENT.value,
++        }
++    )
++)
++"""
++
++
++def _run_main(
++    *,
++    mode: str,
++    version_banner: str = "",
++    extra_env: dict[str, str] | None = None,
++    in_process_env: dict[str, str] | None = None,
++) -> subprocess.CompletedProcess[str]:
++    env = {
++        k: v
++        for k, v in os.environ.items()
++        if k.upper() not in ("PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432")
++    }
++    if extra_env:
++        env.update(extra_env)
++    return subprocess.run(
++        [
++            sys.executable,
++            "-c",
++            _HARNESS,
++            str(_MAIN_PY),
++            mode,
++            version_banner,
++            json.dumps(in_process_env) if in_process_env else "",
++        ],
++        env=env,
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++
++
++class PexMainWindowsMachineTest(unittest.TestCase):
++    def test_windows_amd64_succeeds_without_processor_architecture_or_wmi(self) -> None:
++        result = _run_main(
++            mode="windows",
++            version_banner="3.13.3 (main) [MSC v.1942 64 bit (AMD64)]",
++        )
++        self.assertEqual(result.returncode, 0, msg=result.stderr)
++        payload = json.loads(result.stdout.splitlines()[-1])
++        self.assertEqual(payload["processor_architecture"], "AMD64")
++        self.assertEqual(payload["platform_name"], "windows-x86_64")
++
++    def test_windows_arm64_succeeds_without_processor_architecture_or_wmi(self) -> None:
++        result = _run_main(
++            mode="windows",
++            version_banner="3.13.3 (main) [MSC v.1942 64 bit (ARM64)]",
++        )
++        self.assertEqual(result.returncode, 0, msg=result.stderr)
++        payload = json.loads(result.stdout.splitlines()[-1])
++        self.assertEqual(payload["processor_architecture"], "ARM64")
++        self.assertEqual(payload["platform_name"], "windows-aarch64")
++
++    def test_windows_preserves_existing_processor_architecture(self) -> None:
++        result = _run_main(
++            mode="windows",
++            version_banner="3.13.3 (main) [MSC v.1942 64 bit (AMD64)]",
++            extra_env={"PROCESSOR_ARCHITECTURE": "ARM64"},
++        )
++        self.assertEqual(result.returncode, 0, msg=result.stderr)
++        payload = json.loads(result.stdout.splitlines()[-1])
++        self.assertEqual(payload["processor_architecture"], "ARM64")
++        self.assertEqual(payload["platform_name"], "windows-aarch64")
++
++    def test_windows_preserves_existing_processor_architew6432(self) -> None:
++        result = _run_main(
++            mode="windows",
++            version_banner="3.13.3 (main) [MSC v.1942 64 bit (AMD64)]",
++            in_process_env={"PROCESSOR_ARCHITEW6432": "ARM64"},
++        )
++        self.assertEqual(result.returncode, 0, msg=result.stderr)
++        payload = json.loads(result.stdout.splitlines()[-1])
++        self.assertIsNone(payload["processor_architecture"])
++        self.assertEqual(payload["processor_architew6432"], "ARM64")
++        self.assertEqual(payload["platform_name"], "windows-aarch64")
++
++    def test_non_windows_leaves_processor_architecture_unset(self) -> None:
++        if os.name == "nt":
++            self.skipTest("POSIX-only assertion")
++        result = _run_main(mode="native")
++        self.assertEqual(result.returncode, 0, msg=result.stderr)
++        payload = json.loads(result.stdout.splitlines()[-1])
++        self.assertIsNone(payload["processor_architecture"])
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/py/transitions.bzl b/py/transitions.bzl
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e887e225302d54a644b8b8bae9ce7e5ebf80b4e
+--- /dev/null
++++ b/py/transitions.bzl
+@@ -0,0 +1,24 @@
++"""Transitions for dependency edges that must discard a caller's Python settings.
++
++`reset_python_flags_transition` restores the inherited `python_version`,
++`freethreaded` and `dep_group` values captured by a Python terminal, including
++the equivalent rules_python flags, and clears their internal baselines. Use it
++on a native generator that does not need the caller's Python environment. It
++does not change the target platform or any other build settings. Do not use it
++for Python environments or tools that need the selected Python flags. It does
++not compose with another rule transition.
++
++```starlark
++load("@rules_py//py:transitions.bzl", "reset_python_flags_transition")
++
++native_generator = rule(
++    implementation = _native_generator_impl,
++    attrs = {"tool": attr.label(cfg = "exec")},
++    cfg = reset_python_flags_transition,
++)
++```
++"""
++
++load("//py/private:transitions.bzl", _reset_python_flags_transition = "reset_python_flags_transition")
++
++reset_python_flags_transition = _reset_python_flags_transition
+diff --git a/pyproject.toml b/pyproject.toml
+index b2452d17523a1e402fa759dcc796fd38cb2529ab..7362523979d5397112de13a14e054f6539f28363 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -2,7 +2,7 @@
+ name = "rules_py"
+ version = "0.0.0"
+ authors = []
+-requires-python = ">=3.10, <3.14"
++requires-python = ">=3.11, <3.14"
+ dependencies = [
+    "setuptools",
+    "build",
+@@ -30,7 +30,7 @@ dev-dependencies = [
+ ]
+ 
+ [tool.ruff]
+-target-version = "py310"
++target-version = "py311"
+ extend-exclude = [
+    # Intentionally unparsable .py-as-data fixture.
+    "py/tests/py-venv-multi-exec/broken_data.py",
+diff --git a/uv.lock b/uv.lock
+index 27545c584c25b152e87ff46c14080f6b91c8e17d..722f76eb99dada24c8753d916b62b3ce7324d2ee 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -1,10 +1,9 @@
+ version = 1
+-revision = 3
+-requires-python = ">=3.10, <3.14"
++revision = 5
++requires-python = ">=3.11, <3.14"
+ resolution-markers = [
+     "python_full_version >= '3.12'",
+-    "python_full_version == '3.11.*'",
+-    "python_full_version < '3.11'",
++    "python_full_version < '3.12'",
+ ]
+ 
+ [[package]]
+@@ -24,9 +23,6 @@ wheels = [
+ name = "asgiref"
+ version = "3.8.1"
+ source = { registry = "https://pypi.org/simple" }
+-dependencies = [
+-    { name = "typing-extensions", marker = "python_full_version < '3.11'" },
+-]
+ sdist = { url = "https://files.pythonhosted.org/packages/29/38/b3395cc9ad1b56d2ddac9970bc8f4141312dbaec28bc7c218b0dfafd0f42/asgiref-3.8.1.tar.gz", hash = "sha256:c343bd80a0bec947a9860adb4c432ffa7db769836c64238fc34bdc3fec84d590", size = 35186, upload-time = "2024-03-22T14:39:36.863Z" }
+ wheels = [
+     { url = "https://files.pythonhosted.org/packages/39/e3/893e8757be2612e6c266d9bb58ad2e3651524b5b40cf56761e985a28b13e/asgiref-3.8.1-py3-none-any.whl", hash = "sha256:3e1e3ecc849832fe52ccf2cb6686b7a55f82bb1d6aee72a58826471390335e47", size = 23828, upload-time = "2024-03-22T14:39:34.521Z" },
+@@ -121,10 +117,8 @@ version = "1.3.0"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "colorama", marker = "os_name == 'nt'" },
+-    { name = "importlib-metadata", marker = "python_full_version < '3.10.2'" },
+     { name = "packaging" },
+     { name = "pyproject-hooks" },
+-    { name = "tomli", marker = "python_full_version < '3.11'" },
+ ]
+ sdist = { url = "https://files.pythonhosted.org/packages/25/1c/23e33405a7c9eac261dff640926b8b5adaed6a6eb3e1767d441ed611d0c0/build-1.3.0.tar.gz", hash = "sha256:698edd0ea270bde950f53aed21f3a0135672206f3911e0176261a31e0e07b397", size = 48544, upload-time = "2025-08-01T21:27:09.268Z" }
+ wheels = [
+@@ -146,21 +140,6 @@ version = "3.3.2"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/63/09/c1bc53dab74b1816a00d8d030de5bf98f724c52c1635e07681d312f20be8/charset-normalizer-3.3.2.tar.gz", hash = "sha256:f30c3cb33b24454a82faecaf01b19c18562b1e89558fb6c56de4d9118a032fd5", size = 104809, upload-time = "2023-11-01T04:04:59.997Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/2b/61/095a0aa1a84d1481998b534177c8566fdc50bb1233ea9a0478cd3cc075bd/charset_normalizer-3.3.2-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:25baf083bf6f6b341f4121c2f3c548875ee6f5339300e08be3f2b2ba1721cdd3", size = 194219, upload-time = "2023-11-01T04:02:29.048Z" },
+-    { url = "https://files.pythonhosted.org/packages/cc/94/f7cf5e5134175de79ad2059edf2adce18e0685ebdb9227ff0139975d0e93/charset_normalizer-3.3.2-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:06435b539f889b1f6f4ac1758871aae42dc3a8c0e24ac9e60c2384973ad73027", size = 122521, upload-time = "2023-11-01T04:02:32.452Z" },
+-    { url = "https://files.pythonhosted.org/packages/46/6a/d5c26c41c49b546860cc1acabdddf48b0b3fb2685f4f5617ac59261b44ae/charset_normalizer-3.3.2-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:9063e24fdb1e498ab71cb7419e24622516c4a04476b17a2dab57e8baa30d6e03", size = 120383, upload-time = "2023-11-01T04:02:34.11Z" },
+-    { url = "https://files.pythonhosted.org/packages/b8/60/e2f67915a51be59d4539ed189eb0a2b0d292bf79270410746becb32bc2c3/charset_normalizer-3.3.2-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:6897af51655e3691ff853668779c7bad41579facacf5fd7253b0133308cf000d", size = 138223, upload-time = "2023-11-01T04:02:36.213Z" },
+-    { url = "https://files.pythonhosted.org/packages/05/8c/eb854996d5fef5e4f33ad56927ad053d04dc820e4a3d39023f35cad72617/charset_normalizer-3.3.2-cp310-cp310-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl", hash = "sha256:1d3193f4a680c64b4b6a9115943538edb896edc190f0b222e73761716519268e", size = 148101, upload-time = "2023-11-01T04:02:38.067Z" },
+-    { url = "https://files.pythonhosted.org/packages/f6/93/bb6cbeec3bf9da9b2eba458c15966658d1daa8b982c642f81c93ad9b40e1/charset_normalizer-3.3.2-cp310-cp310-manylinux_2_17_s390x.manylinux2014_s390x.whl", hash = "sha256:cd70574b12bb8a4d2aaa0094515df2463cb429d8536cfb6c7ce983246983e5a6", size = 140699, upload-time = "2023-11-01T04:02:39.436Z" },
+-    { url = "https://files.pythonhosted.org/packages/da/f1/3702ba2a7470666a62fd81c58a4c40be00670e5006a67f4d626e57f013ae/charset_normalizer-3.3.2-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:8465322196c8b4d7ab6d1e049e4c5cb460d0394da4a27d23cc242fbf0034b6b5", size = 142065, upload-time = "2023-11-01T04:02:41.357Z" },
+-    { url = "https://files.pythonhosted.org/packages/3f/ba/3f5e7be00b215fa10e13d64b1f6237eb6ebea66676a41b2bcdd09fe74323/charset_normalizer-3.3.2-cp310-cp310-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:a9a8e9031d613fd2009c182b69c7b2c1ef8239a0efb1df3f7c8da66d5dd3d537", size = 144505, upload-time = "2023-11-01T04:02:43.108Z" },
+-    { url = "https://files.pythonhosted.org/packages/33/c3/3b96a435c5109dd5b6adc8a59ba1d678b302a97938f032e3770cc84cd354/charset_normalizer-3.3.2-cp310-cp310-musllinux_1_1_aarch64.whl", hash = "sha256:beb58fe5cdb101e3a055192ac291b7a21e3b7ef4f67fa1d74e331a7f2124341c", size = 139425, upload-time = "2023-11-01T04:02:45.427Z" },
+-    { url = "https://files.pythonhosted.org/packages/43/05/3bf613e719efe68fb3a77f9c536a389f35b95d75424b96b426a47a45ef1d/charset_normalizer-3.3.2-cp310-cp310-musllinux_1_1_i686.whl", hash = "sha256:e06ed3eb3218bc64786f7db41917d4e686cc4856944f53d5bdf83a6884432e12", size = 145287, upload-time = "2023-11-01T04:02:46.705Z" },
+-    { url = "https://files.pythonhosted.org/packages/58/78/a0bc646900994df12e07b4ae5c713f2b3e5998f58b9d3720cce2aa45652f/charset_normalizer-3.3.2-cp310-cp310-musllinux_1_1_ppc64le.whl", hash = "sha256:2e81c7b9c8979ce92ed306c249d46894776a909505d8f5a4ba55b14206e3222f", size = 149929, upload-time = "2023-11-01T04:02:48.098Z" },
+-    { url = "https://files.pythonhosted.org/packages/eb/5c/97d97248af4920bc68687d9c3b3c0f47c910e21a8ff80af4565a576bd2f0/charset_normalizer-3.3.2-cp310-cp310-musllinux_1_1_s390x.whl", hash = "sha256:572c3763a264ba47b3cf708a44ce965d98555f618ca42c926a9c1616d8f34269", size = 141605, upload-time = "2023-11-01T04:02:49.605Z" },
+-    { url = "https://files.pythonhosted.org/packages/a8/31/47d018ef89f95b8aded95c589a77c072c55e94b50a41aa99c0a2008a45a4/charset_normalizer-3.3.2-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:fd1abc0d89e30cc4e02e4064dc67fcc51bd941eb395c502aac3ec19fab46b519", size = 142646, upload-time = "2023-11-01T04:02:51.35Z" },
+-    { url = "https://files.pythonhosted.org/packages/ae/d5/4fecf1d58bedb1340a50f165ba1c7ddc0400252d6832ff619c4568b36cc0/charset_normalizer-3.3.2-cp310-cp310-win32.whl", hash = "sha256:3d47fa203a7bd9c5b6cee4736ee84ca03b8ef23193c0d1ca99b5089f72645c73", size = 92846, upload-time = "2023-11-01T04:02:52.679Z" },
+-    { url = "https://files.pythonhosted.org/packages/a2/a0/4af29e22cb5942488cf45630cbdd7cefd908768e69bdd90280842e4e8529/charset_normalizer-3.3.2-cp310-cp310-win_amd64.whl", hash = "sha256:10955842570876604d404661fbccbc9c7e684caf432c09c715ec38fbae45ae09", size = 100343, upload-time = "2023-11-01T04:02:53.915Z" },
+     { url = "https://files.pythonhosted.org/packages/68/77/02839016f6fbbf808e8b38601df6e0e66c17bbab76dff4613f7511413597/charset_normalizer-3.3.2-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:802fe99cca7457642125a8a88a084cef28ff0cf9407060f7b93dca5aa25480db", size = 191647, upload-time = "2023-11-01T04:02:55.329Z" },
+     { url = "https://files.pythonhosted.org/packages/3e/33/21a875a61057165e92227466e54ee076b73af1e21fe1b31f1e292251aa1e/charset_normalizer-3.3.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:573f6eac48f4769d667c4442081b1794f52919e7edada77495aaed9236d13a96", size = 121434, upload-time = "2023-11-01T04:02:57.173Z" },
+     { url = "https://files.pythonhosted.org/packages/dd/51/68b61b90b24ca35495956b718f35a9756ef7d3dd4b3c1508056fa98d1a1b/charset_normalizer-3.3.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:549a3a73da901d5bc3ce8d24e0600d1fa85524c10287f6004fbab87672bf3e1e", size = 118979, upload-time = "2023-11-01T04:02:58.442Z" },
+@@ -221,16 +200,6 @@ version = "7.6.10"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/84/ba/ac14d281f80aab516275012e8875991bb06203957aa1e19950139238d658/coverage-7.6.10.tar.gz", hash = "sha256:7fb105327c8f8f0682e29843e2ff96af9dcbe5bab8eeb4b398c6a33a16d80a23", size = 803868, upload-time = "2024-12-26T16:59:18.734Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/c5/12/2a2a923edf4ddabdffed7ad6da50d96a5c126dae7b80a33df7310e329a1e/coverage-7.6.10-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:5c912978f7fbf47ef99cec50c4401340436d200d41d714c7a4766f377c5b7b78", size = 207982, upload-time = "2024-12-26T16:57:00.767Z" },
+-    { url = "https://files.pythonhosted.org/packages/ca/49/6985dbca9c7be3f3cb62a2e6e492a0c88b65bf40579e16c71ae9c33c6b23/coverage-7.6.10-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:a01ec4af7dfeb96ff0078ad9a48810bb0cc8abcb0115180c6013a6b26237626c", size = 208414, upload-time = "2024-12-26T16:57:03.826Z" },
+-    { url = "https://files.pythonhosted.org/packages/35/93/287e8f1d1ed2646f4e0b2605d14616c9a8a2697d0d1b453815eb5c6cebdb/coverage-7.6.10-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:a3b204c11e2b2d883946fe1d97f89403aa1811df28ce0447439178cc7463448a", size = 236860, upload-time = "2024-12-26T16:57:06.509Z" },
+-    { url = "https://files.pythonhosted.org/packages/de/e1/cfdb5627a03567a10031acc629b75d45a4ca1616e54f7133ca1fa366050a/coverage-7.6.10-cp310-cp310-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:32ee6d8491fcfc82652a37109f69dee9a830e9379166cb73c16d8dc5c2915165", size = 234758, upload-time = "2024-12-26T16:57:09.089Z" },
+-    { url = "https://files.pythonhosted.org/packages/6d/85/fc0de2bcda3f97c2ee9fe8568f7d48f7279e91068958e5b2cc19e0e5f600/coverage-7.6.10-cp310-cp310-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:675cefc4c06e3b4c876b85bfb7c59c5e2218167bbd4da5075cbe3b5790a28988", size = 235920, upload-time = "2024-12-26T16:57:10.445Z" },
+-    { url = "https://files.pythonhosted.org/packages/79/73/ef4ea0105531506a6f4cf4ba571a214b14a884630b567ed65b3d9c1975e1/coverage-7.6.10-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:f4f620668dbc6f5e909a0946a877310fb3d57aea8198bde792aae369ee1c23b5", size = 234986, upload-time = "2024-12-26T16:57:13.298Z" },
+-    { url = "https://files.pythonhosted.org/packages/c6/4d/75afcfe4432e2ad0405c6f27adeb109ff8976c5e636af8604f94f29fa3fc/coverage-7.6.10-cp310-cp310-musllinux_1_2_i686.whl", hash = "sha256:4eea95ef275de7abaef630c9b2c002ffbc01918b726a39f5a4353916ec72d2f3", size = 233446, upload-time = "2024-12-26T16:57:14.742Z" },
+-    { url = "https://files.pythonhosted.org/packages/86/5b/efee56a89c16171288cafff022e8af44f8f94075c2d8da563c3935212871/coverage-7.6.10-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:e2f0280519e42b0a17550072861e0bc8a80a0870de260f9796157d3fca2733c5", size = 234566, upload-time = "2024-12-26T16:57:17.368Z" },
+-    { url = "https://files.pythonhosted.org/packages/f2/db/67770cceb4a64d3198bf2aa49946f411b85ec6b0a9b489e61c8467a4253b/coverage-7.6.10-cp310-cp310-win32.whl", hash = "sha256:bc67deb76bc3717f22e765ab3e07ee9c7a5e26b9019ca19a3b063d9f4b874244", size = 210675, upload-time = "2024-12-26T16:57:18.775Z" },
+-    { url = "https://files.pythonhosted.org/packages/8d/27/e8bfc43f5345ec2c27bc8a1fa77cdc5ce9dcf954445e11f14bb70b889d14/coverage-7.6.10-cp310-cp310-win_amd64.whl", hash = "sha256:0f460286cb94036455e703c66988851d970fdfd8acc2a1122ab7f4f904e4029e", size = 211518, upload-time = "2024-12-26T16:57:21.415Z" },
+     { url = "https://files.pythonhosted.org/packages/85/d2/5e175fcf6766cf7501a8541d81778fd2f52f4870100e791f5327fd23270b/coverage-7.6.10-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:ea3c8f04b3e4af80e17bab607c386a830ffc2fb88a5484e1df756478cf70d1d3", size = 208088, upload-time = "2024-12-26T16:57:22.833Z" },
+     { url = "https://files.pythonhosted.org/packages/4b/6f/06db4dc8fca33c13b673986e20e466fd936235a6ec1f0045c3853ac1b593/coverage-7.6.10-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:507a20fc863cae1d5720797761b42d2d87a04b3e5aeb682ef3b7332e90598f43", size = 208536, upload-time = "2024-12-26T16:57:25.578Z" },
+     { url = "https://files.pythonhosted.org/packages/0d/62/c6a0cf80318c1c1af376d52df444da3608eafc913b82c84a4600d8349472/coverage-7.6.10-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:d37a84878285b903c0fe21ac8794c6dab58150e9359f1aaebbeddd6412d53132", size = 240474, upload-time = "2024-12-26T16:57:28.659Z" },
+@@ -271,7 +240,6 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/50/69/b3f2416725621e9f112e74e8470793d5b5995f146f596f133678a633b77e/coverage-7.6.10-cp313-cp313t-musllinux_1_2_x86_64.whl", hash = "sha256:6f93531882a5f68c28090f901b1d135de61b56331bba82028489bc51bdd818d2", size = 248737, upload-time = "2024-12-26T16:58:45.919Z" },
+     { url = "https://files.pythonhosted.org/packages/3c/6e/fe899fb937657db6df31cc3e61c6968cb56d36d7326361847440a430152e/coverage-7.6.10-cp313-cp313t-win32.whl", hash = "sha256:89d76815a26197c858f53c7f6a656686ec392b25991f9e409bcef020cd532312", size = 211611, upload-time = "2024-12-26T16:58:47.883Z" },
+     { url = "https://files.pythonhosted.org/packages/1c/55/52f5e66142a9d7bc93a15192eba7a78513d2abf6b3558d77b4ca32f5f424/coverage-7.6.10-cp313-cp313t-win_amd64.whl", hash = "sha256:54a5f0f43950a36312155dae55c505a76cd7f2b12d26abeebbe7a0b36dbc868d", size = 212781, upload-time = "2024-12-26T16:58:50.822Z" },
+-    { url = "https://files.pythonhosted.org/packages/a1/70/de81bfec9ed38a64fc44a77c7665e20ca507fc3265597c28b0d989e4082e/coverage-7.6.10-pp39.pp310-none-any.whl", hash = "sha256:fd34e7b3405f0cc7ab03d54a334c17a9e802897580d964bd8c2001f4b9fd488f", size = 200223, upload-time = "2024-12-26T16:59:16.968Z" },
+ ]
+ 
+ [[package]]
+@@ -296,18 +264,6 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/0e/77/86af525feb6a9951d2bc96371ae3652f11bb35933b21966abc594f777956/Django-4.2.15-py3-none-any.whl", hash = "sha256:61ee4a130efb8c451ef3467c67ca99fdce400fedd768634efc86a68c18d80d30", size = 7992797, upload-time = "2024-08-06T13:16:35.691Z" },
+ ]
+ 
+-[[package]]
+-name = "exceptiongroup"
+-version = "1.3.1"
+-source = { registry = "https://pypi.org/simple" }
+-dependencies = [
+-    { name = "typing-extensions", marker = "python_full_version < '3.12'" },
+-]
+-sdist = { url = "https://files.pythonhosted.org/packages/50/79/66800aadf48771f6b62f7eb014e352e5d06856655206165d775e675a02c9/exceptiongroup-1.3.1.tar.gz", hash = "sha256:8b412432c6055b0b7d14c310000ae93352ed6754f70fa8f7c34141f91c4e3219", size = 30371, upload-time = "2025-11-21T23:01:54.787Z" }
+-wheels = [
+-    { url = "https://files.pythonhosted.org/packages/8a/0e/97c33bf5009bdbac74fd2beace167cab3f978feb69cc36f1ef79360d6c4e/exceptiongroup-1.3.1-py3-none-any.whl", hash = "sha256:a7a39a3bd276781e98394987d3a5701d0c4edffb633bb7a5144577f82c773598", size = 16740, upload-time = "2025-11-21T23:01:53.443Z" },
+-]
+-
+ [[package]]
+ name = "fqdn"
+ version = "1.5.1"
+@@ -371,18 +327,6 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/e5/3e/741d8c82801c347547f8a2a06aa57dbb1992be9e948df2ea0eda2c8b79e8/idna-3.7-py3-none-any.whl", hash = "sha256:82fee1fc78add43492d3a1898bfa6d8a904cc97d8427f683ed8e798d07761aa0", size = 66836, upload-time = "2024-04-11T03:34:41.447Z" },
+ ]
+ 
+-[[package]]
+-name = "importlib-metadata"
+-version = "8.7.1"
+-source = { registry = "https://pypi.org/simple" }
+-dependencies = [
+-    { name = "zipp", marker = "python_full_version < '3.12'" },
+-]
+-sdist = { url = "https://files.pythonhosted.org/packages/f3/49/3b30cad09e7771a4982d9975a8cbf64f00d4a1ececb53297f1d9a7be1b10/importlib_metadata-8.7.1.tar.gz", hash = "sha256:49fef1ae6440c182052f407c8d34a68f72efc36db9ca90dc0113398f2fdde8bb", size = 57107, upload-time = "2025-12-21T10:00:19.278Z" }
+-wheels = [
+-    { url = "https://files.pythonhosted.org/packages/fa/5e/f8e9a1d23b9c20a551a8a02ea3637b4642e22c2626e3a13a9a29cdea99eb/importlib_metadata-8.7.1-py3-none-any.whl", hash = "sha256:5a1f80bf1daa489495071efbb095d75a634cf28a8bc299581244063b53176151", size = 27865, upload-time = "2025-12-21T10:00:18.329Z" },
+-]
+-
+ [[package]]
+ name = "iniconfig"
+ version = "2.0.0"
+@@ -474,9 +418,6 @@ wheels = [
+ name = "maturin"
+ version = "1.11.5"
+ source = { registry = "https://pypi.org/simple" }
+-dependencies = [
+-    { name = "tomli", marker = "python_full_version < '3.11'" },
+-]
+ sdist = { url = "https://files.pythonhosted.org/packages/a4/84/bfed8cc10e2d8b6656cf0f0ca6609218e6fcb45a62929f5094e1063570f7/maturin-1.11.5.tar.gz", hash = "sha256:7579cf47640fb9595a19fe83a742cbf63203f0343055c349c1cab39045a30c29", size = 226885, upload-time = "2026-01-09T11:06:13.801Z" }
+ wheels = [
+     { url = "https://files.pythonhosted.org/packages/d2/6c/3443d2f8c6d4eae5fc7479cd4053542aff4c1a8566d0019d0612d241b15a/maturin-1.11.5-py3-none-linux_armv6l.whl", hash = "sha256:edd1d4d35050ea2b9ef42aa01e87fe019a1e822940346b35ccb973e0aa8f6d82", size = 8845897, upload-time = "2026-01-09T11:06:17.327Z" },
+@@ -509,17 +450,6 @@ version = "1.0.8"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/08/4c/17adf86a8fbb02c144c7569dc4919483c01a2ac270307e2d59e1ce394087/msgpack-1.0.8.tar.gz", hash = "sha256:95c02b0e27e706e48d0e5426d1710ca78e0f0628d6e89d5b5a5b91a5f12274f3", size = 167014, upload-time = "2024-03-02T01:19:21.299Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/b3/c2/8ecbafd6d3178ad408989c82d6d518fec76e053bae20c0fd9f47bffe7dda/msgpack-1.0.8-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:505fe3d03856ac7d215dbe005414bc28505d26f0c128906037e66d98c4e95868", size = 157691, upload-time = "2024-03-01T12:34:50.572Z" },
+-    { url = "https://files.pythonhosted.org/packages/0d/7e/93373ffbe6561e719996a90b6d112604f52da3ab46e7c395db7607458553/msgpack-1.0.8-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:e6b7842518a63a9f17107eb176320960ec095a8ee3b4420b5f688e24bf50c53c", size = 87954, upload-time = "2024-03-01T12:34:52.52Z" },
+-    { url = "https://files.pythonhosted.org/packages/ba/13/d000e53b067aee19d57a4f26d5bffed7890e6896538ac5f97605b0f64985/msgpack-1.0.8-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:376081f471a2ef24828b83a641a02c575d6103a3ad7fd7dade5486cad10ea659", size = 84945, upload-time = "2024-03-01T12:34:55.055Z" },
+-    { url = "https://files.pythonhosted.org/packages/2b/6e/3dcd4f7d8b978277393fd5b7c0abd9d2b6ef7ba8eb12834bed59158ecf5f/msgpack-1.0.8-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:5e390971d082dba073c05dbd56322427d3280b7cc8b53484c9377adfbae67dc2", size = 376004, upload-time = "2024-03-01T12:34:57.709Z" },
+-    { url = "https://files.pythonhosted.org/packages/d9/96/a1868dd8997d65732476dfc70fef44d046c1b4dbe36ec1481ab744d87775/msgpack-1.0.8-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:00e073efcba9ea99db5acef3959efa45b52bc67b61b00823d2a1a6944bf45982", size = 385107, upload-time = "2024-03-01T12:35:00.529Z" },
+-    { url = "https://files.pythonhosted.org/packages/9b/db/8d629233bba3cbe6d7a6e0fd018ed684c5f0befea4428d4217ce066d2f20/msgpack-1.0.8-cp310-cp310-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:82d92c773fbc6942a7a8b520d22c11cfc8fd83bba86116bfcf962c2f5c2ecdaa", size = 374290, upload-time = "2024-03-01T12:35:02.857Z" },
+-    { url = "https://files.pythonhosted.org/packages/f0/75/553cc9ddfe59c62654dd398c16cd8ab1b3eeb145e56805f52115cbe9f5a0/msgpack-1.0.8-cp310-cp310-musllinux_1_1_aarch64.whl", hash = "sha256:9ee32dcb8e531adae1f1ca568822e9b3a738369b3b686d1477cbc643c4a9c128", size = 380759, upload-time = "2024-03-01T12:35:07.369Z" },
+-    { url = "https://files.pythonhosted.org/packages/7c/40/c6f31cef899b54e3f6a759204d0b152c9205aef7219c9d2279f608c421eb/msgpack-1.0.8-cp310-cp310-musllinux_1_1_i686.whl", hash = "sha256:e3aa7e51d738e0ec0afbed661261513b38b3014754c9459508399baf14ae0c9d", size = 413943, upload-time = "2024-03-01T12:35:10.271Z" },
+-    { url = "https://files.pythonhosted.org/packages/b0/a8/29426f7af85406116e1cdbd21d8f02e30ef8f4afe3cfcbb43c498cbadadf/msgpack-1.0.8-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:69284049d07fce531c17404fcba2bb1df472bc2dcdac642ae71a2d079d950653", size = 385405, upload-time = "2024-03-01T12:35:13.438Z" },
+-    { url = "https://files.pythonhosted.org/packages/98/b4/a32559cd8604402f55560ab7e5ebf20a92b533f376d693bb67a9c0aff41e/msgpack-1.0.8-cp310-cp310-win32.whl", hash = "sha256:13577ec9e247f8741c84d06b9ece5f654920d8365a4b636ce0e44f15e07ec693", size = 69043, upload-time = "2024-03-01T12:35:17.896Z" },
+-    { url = "https://files.pythonhosted.org/packages/21/47/b7217d54e15dbae5492b845364427fa3cb1b0ccb58160b04ba47b551d7d9/msgpack-1.0.8-cp310-cp310-win_amd64.whl", hash = "sha256:e532dbd6ddfe13946de050d7474e3f5fb6ec774fbb1a188aaf469b08cf04189a", size = 75106, upload-time = "2024-03-01T12:35:19.963Z" },
+     { url = "https://files.pythonhosted.org/packages/3e/0e/96477b0448c593cc5c679e855c7bb58bb6543a065760e67cad0c3f90deb1/msgpack-1.0.8-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:9517004e21664f2b5a5fd6333b0731b9cf0817403a941b393d89a2f1dc2bd836", size = 157669, upload-time = "2024-03-01T12:35:22.949Z" },
+     { url = "https://files.pythonhosted.org/packages/46/ca/96051d40050cd17bf054996662dbf8900da9995fa0a3308f2597a47bedad/msgpack-1.0.8-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:d16a786905034e7e34098634b184a7d81f91d4c3d246edc6bd7aefb2fd8ea6ad", size = 87994, upload-time = "2024-03-01T12:35:25.248Z" },
+     { url = "https://files.pythonhosted.org/packages/17/29/7f3f30dd40bf1c2599350099645d3664b3aadb803583cbfce57a28047c4d/msgpack-1.0.8-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:e2872993e209f7ed04d963e4b4fbae72d034844ec66bc4ca403329db2074377b", size = 84887, upload-time = "2024-03-01T12:35:26.465Z" },
+@@ -589,14 +519,6 @@ version = "1.26.4"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/65/6e/09db70a523a96d25e115e71cc56a6f9031e7b8cd166c1ac8438307c14058/numpy-1.26.4.tar.gz", hash = "sha256:2a02aba9ed12e4ac4eb3ea9421c420301a0c6460d9830d74a9df87efa4912010", size = 15786129, upload-time = "2024-02-06T00:26:44.495Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/a7/94/ace0fdea5241a27d13543ee117cbc65868e82213fb31a8eb7fe9ff23f313/numpy-1.26.4-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:9ff0f4f29c51e2803569d7a51c2304de5554655a60c5d776e35b4a41413830d0", size = 20631468, upload-time = "2024-02-05T23:48:01.194Z" },
+-    { url = "https://files.pythonhosted.org/packages/20/f7/b24208eba89f9d1b58c1668bc6c8c4fd472b20c45573cb767f59d49fb0f6/numpy-1.26.4-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:2e4ee3380d6de9c9ec04745830fd9e2eccb3e6cf790d39d7b98ffd19b0dd754a", size = 13966411, upload-time = "2024-02-05T23:48:29.038Z" },
+-    { url = "https://files.pythonhosted.org/packages/fc/a5/4beee6488160798683eed5bdb7eead455892c3b4e1f78d79d8d3f3b084ac/numpy-1.26.4-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:d209d8969599b27ad20994c8e41936ee0964e6da07478d6c35016bc386b66ad4", size = 14219016, upload-time = "2024-02-05T23:48:54.098Z" },
+-    { url = "https://files.pythonhosted.org/packages/4b/d7/ecf66c1cd12dc28b4040b15ab4d17b773b87fa9d29ca16125de01adb36cd/numpy-1.26.4-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:ffa75af20b44f8dba823498024771d5ac50620e6915abac414251bd971b4529f", size = 18240889, upload-time = "2024-02-05T23:49:25.361Z" },
+-    { url = "https://files.pythonhosted.org/packages/24/03/6f229fe3187546435c4f6f89f6d26c129d4f5bed40552899fcf1f0bf9e50/numpy-1.26.4-cp310-cp310-musllinux_1_1_aarch64.whl", hash = "sha256:62b8e4b1e28009ef2846b4c7852046736bab361f7aeadeb6a5b89ebec3c7055a", size = 13876746, upload-time = "2024-02-05T23:49:51.983Z" },
+-    { url = "https://files.pythonhosted.org/packages/39/fe/39ada9b094f01f5a35486577c848fe274e374bbf8d8f472e1423a0bbd26d/numpy-1.26.4-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:a4abb4f9001ad2858e7ac189089c42178fcce737e4169dc61321660f1a96c7d2", size = 18078620, upload-time = "2024-02-05T23:50:22.515Z" },
+-    { url = "https://files.pythonhosted.org/packages/d5/ef/6ad11d51197aad206a9ad2286dc1aac6a378059e06e8cf22cd08ed4f20dc/numpy-1.26.4-cp310-cp310-win32.whl", hash = "sha256:bfe25acf8b437eb2a8b2d49d443800a5f18508cd811fea3181723922a8a82b07", size = 5972659, upload-time = "2024-02-05T23:50:35.834Z" },
+-    { url = "https://files.pythonhosted.org/packages/19/77/538f202862b9183f54108557bfda67e17603fc560c384559e769321c9d92/numpy-1.26.4-cp310-cp310-win_amd64.whl", hash = "sha256:b97fe8060236edf3662adfc2c633f56a08ae30560c56310562cb4f95500022d5", size = 15808905, upload-time = "2024-02-05T23:51:03.701Z" },
+     { url = "https://files.pythonhosted.org/packages/11/57/baae43d14fe163fa0e4c47f307b6b2511ab8d7d30177c491960504252053/numpy-1.26.4-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:4c66707fabe114439db9068ee468c26bbdf909cac0fb58686a42a24de1760c71", size = 20630554, upload-time = "2024-02-05T23:51:50.149Z" },
+     { url = "https://files.pythonhosted.org/packages/1a/2e/151484f49fd03944c4a3ad9c418ed193cfd02724e138ac8a9505d056c582/numpy-1.26.4-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:edd8b5fe47dab091176d21bb6de568acdd906d1887a4584a15a9a96a1dca06ef", size = 13997127, upload-time = "2024-02-05T23:52:15.314Z" },
+     { url = "https://files.pythonhosted.org/packages/79/ae/7e5b85136806f9dadf4878bf73cf223fe5c2636818ba3ab1c585d0403164/numpy-1.26.4-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:7ab55401287bfec946ced39700c053796e7cc0e3acbef09993a9ad2adba6ca6e", size = 14222994, upload-time = "2024-02-05T23:52:47.569Z" },
+@@ -645,13 +567,6 @@ dependencies = [
+ ]
+ sdist = { url = "https://files.pythonhosted.org/packages/88/d9/ecf715f34c73ccb1d8ceb82fc01cd1028a65a5f6dbc57bfa6ea155119058/pandas-2.2.2.tar.gz", hash = "sha256:9e79019aba43cb4fda9e4d983f8e88ca0373adbb697ae9c6c43093218de28b54", size = 4398391, upload-time = "2024-04-10T19:45:48.342Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/d1/2d/39600d073ea70b9cafdc51fab91d69c72b49dd92810f24cb5ac6631f387f/pandas-2.2.2-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:90c6fca2acf139569e74e8781709dccb6fe25940488755716d1d354d6bc58bce", size = 12551798, upload-time = "2024-04-10T19:44:10.36Z" },
+-    { url = "https://files.pythonhosted.org/packages/fd/4b/0cd38e68ab690b9df8ef90cba625bf3f93b82d1c719703b8e1b333b2c72d/pandas-2.2.2-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:c7adfc142dac335d8c1e0dcbd37eb8617eac386596eb9e1a1b77791cf2498238", size = 11287392, upload-time = "2024-04-15T13:26:36.237Z" },
+-    { url = "https://files.pythonhosted.org/packages/01/c6/d3d2612aea9b9f28e79a30b864835dad8f542dcf474eee09afeee5d15d75/pandas-2.2.2-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:4abfe0be0d7221be4f12552995e58723c7422c80a659da13ca382697de830c08", size = 15634823, upload-time = "2024-04-10T19:44:14.933Z" },
+-    { url = "https://files.pythonhosted.org/packages/89/1b/12521efcbc6058e2673583bb096c2b5046a9df39bd73eca392c1efed24e5/pandas-2.2.2-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:8635c16bf3d99040fdf3ca3db669a7250ddf49c55dc4aa8fe0ae0fa8d6dcc1f0", size = 13032214, upload-time = "2024-04-10T19:44:19.013Z" },
+-    { url = "https://files.pythonhosted.org/packages/e4/d7/303dba73f1c3a9ef067d23e5afbb6175aa25e8121be79be354dcc740921a/pandas-2.2.2-cp310-cp310-musllinux_1_1_aarch64.whl", hash = "sha256:40ae1dffb3967a52203105a077415a86044a2bea011b5f321c6aa64b379a3f51", size = 16278302, upload-time = "2024-04-10T19:44:23.198Z" },
+-    { url = "https://files.pythonhosted.org/packages/ba/df/8ff7c5ed1cc4da8c6ab674dc8e4860a4310c3880df1283e01bac27a4333d/pandas-2.2.2-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:8e5a0b00e1e56a842f922e7fae8ae4077aee4af0acb5ae3622bd4b4c30aedf99", size = 13892866, upload-time = "2024-04-10T19:44:27.777Z" },
+-    { url = "https://files.pythonhosted.org/packages/69/a6/81d5dc9a612cf0c1810c2ebc4f2afddb900382276522b18d128213faeae3/pandas-2.2.2-cp310-cp310-win_amd64.whl", hash = "sha256:ddf818e4e6c7c6f4f7c8a12709696d193976b591cc7dc50588d3d1a6b5dc8772", size = 11621592, upload-time = "2024-04-10T19:44:31.481Z" },
+     { url = "https://files.pythonhosted.org/packages/1b/70/61704497903d43043e288017cb2b82155c0d41e15f5c17807920877b45c2/pandas-2.2.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:696039430f7a562b74fa45f540aca068ea85fa34c244d0deee539cb6d70aa288", size = 12574808, upload-time = "2024-04-10T19:44:35.516Z" },
+     { url = "https://files.pythonhosted.org/packages/16/c6/75231fd47afd6b3f89011e7077f1a3958441264aca7ae9ff596e3276a5d0/pandas-2.2.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:8e90497254aacacbc4ea6ae5e7a8cd75629d6ad2b30025a4a8b09aa4faf55151", size = 11304876, upload-time = "2024-04-10T19:44:39.37Z" },
+     { url = "https://files.pythonhosted.org/packages/97/2d/7b54f80b93379ff94afb3bd9b0cd1d17b48183a0d6f98045bc01ce1e06a7/pandas-2.2.2-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:58b84b91b0b9f4bafac2a0ac55002280c094dfc6402402332c0913a59654ab2b", size = 15602548, upload-time = "2024-04-10T19:44:42.902Z" },
+@@ -684,17 +599,6 @@ version = "10.3.0"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/ef/43/c50c17c5f7d438e836c169e343695534c38c77f60e7c90389bd77981bc21/pillow-10.3.0.tar.gz", hash = "sha256:9d2455fbf44c914840c793e89aa82d0e1763a14253a000743719ae5946814b2d", size = 46572854, upload-time = "2024-04-01T12:19:40.048Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/e3/a4/cd3e60cda9ff7aa35eeb88325f8fb06898fb49523e367bacc35a5546317a/pillow-10.3.0-cp310-cp310-macosx_10_10_x86_64.whl", hash = "sha256:90b9e29824800e90c84e4022dd5cc16eb2d9605ee13f05d47641eb183cd73d45", size = 3528879, upload-time = "2024-04-01T12:17:01.553Z" },
+-    { url = "https://files.pythonhosted.org/packages/d4/0e/e344d6532f30b3b8de3d7a36fd05d5a43e4164afd1b41882529e766ef959/pillow-10.3.0-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:a2c405445c79c3f5a124573a051062300936b0281fee57637e706453e452746c", size = 3352905, upload-time = "2024-04-01T12:17:05.1Z" },
+-    { url = "https://files.pythonhosted.org/packages/bb/a5/7958a4c0941b611a7706db510b9a85939346990df55ea05ecdfffb2b050c/pillow-10.3.0-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:78618cdbccaa74d3f88d0ad6cb8ac3007f1a6fa5c6f19af64b55ca170bfa1edf", size = 4309181, upload-time = "2024-04-01T12:17:07.378Z" },
+-    { url = "https://files.pythonhosted.org/packages/01/d7/0d3021e6c2da8f2a5d6f7e97ebf0bf540e69ebe3d0384c207401bfe88ef5/pillow-10.3.0-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:261ddb7ca91fcf71757979534fb4c128448b5b4c55cb6152d280312062f69599", size = 4420421, upload-time = "2024-04-01T12:17:09.822Z" },
+-    { url = "https://files.pythonhosted.org/packages/88/3c/708d0fc162f3c7099254b488b80ec4aba2a7fbdb958c03279390cf6e1140/pillow-10.3.0-cp310-cp310-manylinux_2_28_aarch64.whl", hash = "sha256:ce49c67f4ea0609933d01c0731b34b8695a7a748d6c8d186f95e7d085d2fe475", size = 4333092, upload-time = "2024-04-01T12:17:12.454Z" },
+-    { url = "https://files.pythonhosted.org/packages/b5/a2/7a09695dc636bf8d0a1b63022f58701177b7dc6fad30f6d6bc343e5473a4/pillow-10.3.0-cp310-cp310-manylinux_2_28_x86_64.whl", hash = "sha256:b14f16f94cbc61215115b9b1236f9c18403c15dd3c52cf629072afa9d54c1cbf", size = 4499372, upload-time = "2024-04-01T12:17:15.022Z" },
+-    { url = "https://files.pythonhosted.org/packages/dd/b8/ff0e2a7f4bba4d0121bfcd06387ea28660d7497ea038f99640bb10015125/pillow-10.3.0-cp310-cp310-musllinux_1_1_aarch64.whl", hash = "sha256:d33891be6df59d93df4d846640f0e46f1a807339f09e79a8040bc887bdcd7ed3", size = 4528038, upload-time = "2024-04-01T12:17:18.102Z" },
+-    { url = "https://files.pythonhosted.org/packages/d5/9f/f19b94322353ca97e3b653255bf26b385ded07582f33eb6cd17f44d2b2bc/pillow-10.3.0-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:b50811d664d392f02f7761621303eba9d1b056fb1868c8cdf4231279645c25f5", size = 4592192, upload-time = "2024-04-01T12:17:20.336Z" },
+-    { url = "https://files.pythonhosted.org/packages/51/ed/d419981dd1a5db1b594af2637d9cb1c7b09857c72465fbd26644ff385bfb/pillow-10.3.0-cp310-cp310-win32.whl", hash = "sha256:ca2870d5d10d8726a27396d3ca4cf7976cec0f3cb706debe88e3a5bd4610f7d2", size = 2217272, upload-time = "2024-04-01T12:17:22.281Z" },
+-    { url = "https://files.pythonhosted.org/packages/75/4c/2a850f886a2de7fbd25eedd2c40afec56db872b3e52491d8953698080505/pillow-10.3.0-cp310-cp310-win_amd64.whl", hash = "sha256:f0d0591a0aeaefdaf9a5e545e7485f89910c977087e7de2b6c388aec32011e9f", size = 2531321, upload-time = "2024-04-01T12:17:24.267Z" },
+-    { url = "https://files.pythonhosted.org/packages/8d/9a/29ed468c7b6d10b14447e58a457fd77a9d3dbf4cb921768f3ab7d42833b5/pillow-10.3.0-cp310-cp310-win_arm64.whl", hash = "sha256:ccce24b7ad89adb5a1e34a6ba96ac2530046763912806ad4c247356a8f33a67b", size = 2229533, upload-time = "2024-04-01T12:17:26.837Z" },
+     { url = "https://files.pythonhosted.org/packages/e5/51/e4b35e394b4e5ca24983e50361a1db3d7da05b1758074f9c4f5b4be4b22a/pillow-10.3.0-cp311-cp311-macosx_10_10_x86_64.whl", hash = "sha256:5f77cf66e96ae734717d341c145c5949c63180842a545c47a0ce7ae52ca83795", size = 3528936, upload-time = "2024-04-01T12:17:29.322Z" },
+     { url = "https://files.pythonhosted.org/packages/00/5c/7633f291def20082bad31b844fe5ed07742aae8504e4cfe2f331ee727178/pillow-10.3.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:e4b878386c4bf293578b48fc570b84ecfe477d3b77ba39a6e87150af77f40c57", size = 3352899, upload-time = "2024-04-01T12:17:31.843Z" },
+     { url = "https://files.pythonhosted.org/packages/1d/29/abda81a079cccd1840b0b7b13ad67ffac87cc66395ae20973027280e9f9f/pillow-10.3.0-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:fdcbb4068117dfd9ce0138d068ac512843c52295ed996ae6dd1faf537b6dbc27", size = 4317733, upload-time = "2024-04-01T12:17:34.494Z" },
+@@ -717,13 +621,6 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/c1/b3/0209f70fa29b383e7618e47db95712a45788dea03bb960601753262a2883/pillow-10.3.0-cp312-cp312-win32.whl", hash = "sha256:51243f1ed5161b9945011a7360e997729776f6e5d7005ba0c6879267d4c5139d", size = 2217547, upload-time = "2024-04-01T12:18:14.188Z" },
+     { url = "https://files.pythonhosted.org/packages/d3/23/3927d888481ff7c44fdbca3bc2a2e97588c933db46723bf115201377c436/pillow-10.3.0-cp312-cp312-win_amd64.whl", hash = "sha256:412444afb8c4c7a6cc11a47dade32982439925537e483be7c0ae0cf96c4f6a0b", size = 2531641, upload-time = "2024-04-01T12:18:16.081Z" },
+     { url = "https://files.pythonhosted.org/packages/db/36/1ecaa0541d3a1b1362f937d386eeb1875847bfa06d5225f1b0e1588d1007/pillow-10.3.0-cp312-cp312-win_arm64.whl", hash = "sha256:798232c92e7665fe82ac085f9d8e8ca98826f8e27859d9a96b41d519ecd2e49a", size = 2229746, upload-time = "2024-04-01T12:18:18.174Z" },
+-    { url = "https://files.pythonhosted.org/packages/67/75/8264c4c1a25b4868050c4c1a923e4aae0bcce2f4032de6ec416decf37dee/pillow-10.3.0-pp310-pypy310_pp73-macosx_10_10_x86_64.whl", hash = "sha256:6b02471b72526ab8a18c39cb7967b72d194ec53c1fd0a70b050565a0f366d355", size = 3482638, upload-time = "2024-04-01T12:19:07.399Z" },
+-    { url = "https://files.pythonhosted.org/packages/93/59/475343cdbc035cc5d7056c4c37cb1aaad5af05c9ae762508b6f8e8f27bf1/pillow-10.3.0-pp310-pypy310_pp73-macosx_11_0_arm64.whl", hash = "sha256:8ab74c06ffdab957d7670c2a5a6e1a70181cd10b727cd788c4dd9005b6a8acd9", size = 3324189, upload-time = "2024-04-01T12:19:09.771Z" },
+-    { url = "https://files.pythonhosted.org/packages/73/9f/cf2523a1c3a98afd0052b11d12d866453a60151bfc5876620e88cd5be55c/pillow-10.3.0-pp310-pypy310_pp73-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:048eeade4c33fdf7e08da40ef402e748df113fd0b4584e32c4af74fe78baaeb2", size = 3414179, upload-time = "2024-04-01T12:19:11.781Z" },
+-    { url = "https://files.pythonhosted.org/packages/12/d1/010dca4eaaaeb9da9edb702d2f663b6dac98ff5e84ce09e9d82f96c6a9f3/pillow-10.3.0-pp310-pypy310_pp73-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:9e2ec1e921fd07c7cda7962bad283acc2f2a9ccc1b971ee4b216b75fad6f0463", size = 3468521, upload-time = "2024-04-01T12:19:14.105Z" },
+-    { url = "https://files.pythonhosted.org/packages/ff/4c/8c7e9830ccca3219cdf4c1bdd3b0664025c91034a29242aedec5a997cbfe/pillow-10.3.0-pp310-pypy310_pp73-manylinux_2_28_aarch64.whl", hash = "sha256:4c8e73e99da7db1b4cad7f8d682cf6abad7844da39834c288fbfa394a47bbced", size = 3455893, upload-time = "2024-04-01T12:19:16.175Z" },
+-    { url = "https://files.pythonhosted.org/packages/aa/e3/a84acfed7c3ccb23ff58fa68ae9f3ec071d63cfb7885edb6eb48bbc907f7/pillow-10.3.0-pp310-pypy310_pp73-manylinux_2_28_x86_64.whl", hash = "sha256:16563993329b79513f59142a6b02055e10514c1a8e86dca8b48a893e33cf91e3", size = 3557538, upload-time = "2024-04-01T12:19:18.778Z" },
+-    { url = "https://files.pythonhosted.org/packages/a9/f7/ff318e659997961f3b513d98c336a9aecc5432524610399f5aa7bf9d511e/pillow-10.3.0-pp310-pypy310_pp73-win_amd64.whl", hash = "sha256:dd78700f5788ae180b5ee8902c6aea5a5726bac7c364b202b4b3e3ba2d293170", size = 2531671, upload-time = "2024-04-01T12:19:21.075Z" },
+ ]
+ 
+ [[package]]
+@@ -795,11 +692,9 @@ version = "8.1.1"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "colorama", marker = "sys_platform == 'win32'" },
+-    { name = "exceptiongroup", marker = "python_full_version < '3.11'" },
+     { name = "iniconfig" },
+     { name = "packaging" },
+     { name = "pluggy" },
+-    { name = "tomli", marker = "python_full_version < '3.11'" },
+ ]
+ sdist = { url = "https://files.pythonhosted.org/packages/30/b7/7d44bbc04c531dcc753056920e0988032e5871ac674b5a84cb979de6e7af/pytest-8.1.1.tar.gz", hash = "sha256:ac978141a75948948817d360297b7aae0fcb9d6ff6bc9ec6d514b85d5a65c044", size = 1409703, upload-time = "2024-03-09T11:51:08.012Z" }
+ wheels = [
+@@ -833,14 +728,6 @@ version = "6.0.1"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/cd/e5/af35f7ea75cf72f2cd079c95ee16797de7cd71f29ea7c68ae5ce7be1eda0/PyYAML-6.0.1.tar.gz", hash = "sha256:bfdf460b1736c775f2ba9f6a92bca30bc2095067b8a9d77876d1fad6cc3b4a43", size = 125201, upload-time = "2023-07-18T00:00:23.308Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/96/06/4beb652c0fe16834032e54f0956443d4cc797fe645527acee59e7deaa0a2/PyYAML-6.0.1-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:d858aa552c999bc8a8d57426ed01e40bef403cd8ccdd0fc5f6f04a00414cac2a", size = 189447, upload-time = "2023-07-17T23:57:04.325Z" },
+-    { url = "https://files.pythonhosted.org/packages/5b/07/10033a403b23405a8fc48975444463d3d10a5c2736b7eb2550b07b367429/PyYAML-6.0.1-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:fd66fc5d0da6d9815ba2cebeb4205f95818ff4b79c3ebe268e75d961704af52f", size = 169264, upload-time = "2023-07-17T23:57:07.787Z" },
+-    { url = "https://files.pythonhosted.org/packages/f1/26/55e4f21db1f72eaef092015d9017c11510e7e6301c62a6cfee91295d13c6/PyYAML-6.0.1-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:69b023b2b4daa7548bcfbd4aa3da05b3a74b772db9e23b982788168117739938", size = 677003, upload-time = "2023-07-17T23:57:13.144Z" },
+-    { url = "https://files.pythonhosted.org/packages/ba/91/090818dfa62e85181f3ae23dd1e8b7ea7f09684864a900cab72d29c57346/PyYAML-6.0.1-cp310-cp310-manylinux_2_17_s390x.manylinux2014_s390x.whl", hash = "sha256:81e0b275a9ecc9c0c0c07b4b90ba548307583c125f54d5b6946cfee6360c733d", size = 699070, upload-time = "2023-07-17T23:57:19.402Z" },
+-    { url = "https://files.pythonhosted.org/packages/29/61/bf33c6c85c55bc45a29eee3195848ff2d518d84735eb0e2d8cb42e0d285e/PyYAML-6.0.1-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:ba336e390cd8e4d1739f42dfe9bb83a3cc2e80f567d8805e11b46f4a943f5515", size = 705525, upload-time = "2023-07-17T23:57:25.272Z" },
+-    { url = "https://files.pythonhosted.org/packages/07/91/45dfd0ef821a7f41d9d0136ea3608bb5b1653e42fd56a7970532cb5c003f/PyYAML-6.0.1-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:326c013efe8048858a6d312ddd31d56e468118ad4cdeda36c719bf5bb6192290", size = 707514, upload-time = "2023-08-28T18:43:20.945Z" },
+-    { url = "https://files.pythonhosted.org/packages/b6/a0/b6700da5d49e9fed49dc3243d3771b598dad07abb37cc32e524607f96adc/PyYAML-6.0.1-cp310-cp310-win32.whl", hash = "sha256:bd4af7373a854424dabd882decdc5579653d7868b8fb26dc7d0e99f823aa5924", size = 130488, upload-time = "2023-07-17T23:57:28.144Z" },
+-    { url = "https://files.pythonhosted.org/packages/24/97/9b59b43431f98d01806b288532da38099cc6f2fea0f3d712e21e269c0279/PyYAML-6.0.1-cp310-cp310-win_amd64.whl", hash = "sha256:fd1592b3fdf65fff2ad0004b5e363300ef59ced41c2e6b3a99d4089fa8c5435d", size = 145338, upload-time = "2023-07-17T23:57:31.118Z" },
+     { url = "https://files.pythonhosted.org/packages/ec/0d/26fb23e8863e0aeaac0c64e03fd27367ad2ae3f3cccf3798ee98ce160368/PyYAML-6.0.1-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:6965a7bc3cf88e5a1c3bd2e0b5c22f8d677dc88a455344035f03399034eb3007", size = 187867, upload-time = "2023-07-17T23:57:34.35Z" },
+     { url = "https://files.pythonhosted.org/packages/28/09/55f715ddbf95a054b764b547f617e22f1d5e45d83905660e9a088078fe67/PyYAML-6.0.1-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:f003ed9ad21d6a4713f0a9b5a7a0a79e08dd0f221aff4525a2be4c346ee60aab", size = 167530, upload-time = "2023-07-17T23:57:36.975Z" },
+     { url = "https://files.pythonhosted.org/packages/5e/94/7d5ee059dfb92ca9e62f4057dcdec9ac08a9e42679644854dc01177f8145/PyYAML-6.0.1-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:42f8152b8dbc4fe7d96729ec2b99c7097d656dc1213a3229ca5383f973a5ed6d", size = 732244, upload-time = "2023-07-17T23:57:43.774Z" },
+@@ -926,19 +813,6 @@ version = "0.19.1"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/2f/fe/5217efe981c2ae8647b503ba3b8f55efc837df62f63667572b4bb75b30bc/rpds_py-0.19.1.tar.gz", hash = "sha256:31dd5794837f00b46f4096aa8ccaa5972f73a938982e32ed817bb520c465e520", size = 25022, upload-time = "2024-07-24T13:27:59.276Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/53/76/9a6d156e8654feb224c5276ee54209b4a35ad6b4cb3f403e1e0a295a9ad3/rpds_py-0.19.1-cp310-cp310-macosx_10_12_x86_64.whl", hash = "sha256:aaf71f95b21f9dc708123335df22e5a2fef6307e3e6f9ed773b2e0938cc4d491", size = 317734, upload-time = "2024-07-24T13:24:49.58Z" },
+-    { url = "https://files.pythonhosted.org/packages/33/6d/c19565106f3a15acf2db76d0a1b445be38c4f58f00cf52c04d698a5f8a6a/rpds_py-0.19.1-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:ca0dda0c5715efe2ab35bb83f813f681ebcd2840d8b1b92bfc6fe3ab382fae4a", size = 310386, upload-time = "2024-07-24T13:24:51.78Z" },
+-    { url = "https://files.pythonhosted.org/packages/1c/52/c746436e7a7a24748e5fd5e785079c89846974dd0490749d6cec0e6fd920/rpds_py-0.19.1-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:81db2e7282cc0487f500d4db203edc57da81acde9e35f061d69ed983228ffe3b", size = 367825, upload-time = "2024-07-24T13:24:53.416Z" },
+-    { url = "https://files.pythonhosted.org/packages/e5/8f/45872a6ecb6cef7df2ccc44911be84d4c99739c30331662803cf22b97ab4/rpds_py-0.19.1-cp310-cp310-manylinux_2_17_armv7l.manylinux2014_armv7l.whl", hash = "sha256:1a8dfa125b60ec00c7c9baef945bb04abf8ac772d8ebefd79dae2a5f316d7850", size = 365381, upload-time = "2024-07-24T13:24:55.314Z" },
+-    { url = "https://files.pythonhosted.org/packages/40/09/6456d39a9ff70a79a29da0037f88574f4a2a0d7936d53bd4fa6047ae3b05/rpds_py-0.19.1-cp310-cp310-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl", hash = "sha256:271accf41b02687cef26367c775ab220372ee0f4925591c6796e7c148c50cab5", size = 394335, upload-time = "2024-07-24T13:24:57.378Z" },
+-    { url = "https://files.pythonhosted.org/packages/7c/f0/af34e2a63d2a83d5b64cc1c851f7b8900aa42ac9d278f85ed5a2be562671/rpds_py-0.19.1-cp310-cp310-manylinux_2_17_s390x.manylinux2014_s390x.whl", hash = "sha256:f9bc4161bd3b970cd6a6fcda70583ad4afd10f2750609fb1f3ca9505050d4ef3", size = 427072, upload-time = "2024-07-24T13:24:58.86Z" },
+-    { url = "https://files.pythonhosted.org/packages/c7/e7/e64d5705d771743944aca033a8c62f701235a922fc1ce814410fa8079f90/rpds_py-0.19.1-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f0cf2a0dbb5987da4bd92a7ca727eadb225581dd9681365beba9accbe5308f7d", size = 355593, upload-time = "2024-07-24T13:25:00.496Z" },
+-    { url = "https://files.pythonhosted.org/packages/43/9d/80cb2b58344ecf885c6271e241cee9ad542141c0d1f49df1eb7a02ff91fc/rpds_py-0.19.1-cp310-cp310-manylinux_2_5_i686.manylinux1_i686.whl", hash = "sha256:b5e28e56143750808c1c79c70a16519e9bc0a68b623197b96292b21b62d6055c", size = 369532, upload-time = "2024-07-24T13:25:02.404Z" },
+-    { url = "https://files.pythonhosted.org/packages/48/de/20af4cfb92a401afae231c7a0b3744e7483f0967ffce88a6238c324a16ec/rpds_py-0.19.1-cp310-cp310-musllinux_1_2_aarch64.whl", hash = "sha256:c7af6f7b80f687b33a4cdb0a785a5d4de1fb027a44c9a049d8eb67d5bfe8a687", size = 543131, upload-time = "2024-07-24T13:25:04.236Z" },
+-    { url = "https://files.pythonhosted.org/packages/f9/7d/c15b9e5168fd4e4fe79c946e8832dfe75ab698581e44e0796cbd8e142e0f/rpds_py-0.19.1-cp310-cp310-musllinux_1_2_i686.whl", hash = "sha256:e429fc517a1c5e2a70d576077231538a98d59a45dfc552d1ac45a132844e6dfb", size = 544421, upload-time = "2024-07-24T13:25:06.043Z" },
+-    { url = "https://files.pythonhosted.org/packages/a5/2c/da098efa0b3d1df7270520336e0c34dec4d60c6e3766210846e1dc29e94e/rpds_py-0.19.1-cp310-cp310-musllinux_1_2_x86_64.whl", hash = "sha256:d2dbd8f4990d4788cb122f63bf000357533f34860d269c1a8e90ae362090ff3a", size = 524396, upload-time = "2024-07-24T13:25:08.004Z" },
+-    { url = "https://files.pythonhosted.org/packages/41/e9/82507af3d54cf4aabfbf59bfa9082e9587bd88fd27b052faedb99e420565/rpds_py-0.19.1-cp310-none-win32.whl", hash = "sha256:e0f9d268b19e8f61bf42a1da48276bcd05f7ab5560311f541d22557f8227b866", size = 194722, upload-time = "2024-07-24T13:25:10.061Z" },
+-    { url = "https://files.pythonhosted.org/packages/e0/26/bb2806c31c25a9047264d0da4dd3136080374be85bf4a3bc290e329a28c5/rpds_py-0.19.1-cp310-none-win_amd64.whl", hash = "sha256:df7c841813f6265e636fe548a49664c77af31ddfa0085515326342a751a6ba51", size = 210469, upload-time = "2024-07-24T13:25:11.78Z" },
+     { url = "https://files.pythonhosted.org/packages/e8/75/3280074a72a2098e422e371b5a9ea554e1eb6a0b282dff299928d47c1617/rpds_py-0.19.1-cp311-cp311-macosx_10_12_x86_64.whl", hash = "sha256:902cf4739458852fe917104365ec0efbea7d29a15e4276c96a8d33e6ed8ec137", size = 317777, upload-time = "2024-07-24T13:25:13.905Z" },
+     { url = "https://files.pythonhosted.org/packages/e3/b0/ba27288c9edee77a81cc9830f9332d7a3cb126bc4838ad993b13d33498dd/rpds_py-0.19.1-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:f3d73022990ab0c8b172cce57c69fd9a89c24fd473a5e79cbce92df87e3d9c48", size = 310360, upload-time = "2024-07-24T13:25:15.636Z" },
+     { url = "https://files.pythonhosted.org/packages/d0/b4/3e58dd849bbc85b51523bad48da9e1f8d09f5f791124ba0593ae6fc02f47/rpds_py-0.19.1-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:3837c63dd6918a24de6c526277910e3766d8c2b1627c500b155f3eecad8fad65", size = 367981, upload-time = "2024-07-24T13:25:17.399Z" },
+@@ -978,18 +852,6 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/47/b0/d35e39941c2ccf51760480766c025b8ae3f4a38d96e9bd9dd3b0aef46440/rpds_py-0.19.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:c6d20c8896c00775e6f62d8373aba32956aa0b850d02b5ec493f486c88e12859", size = 526977, upload-time = "2024-07-24T13:26:17.005Z" },
+     { url = "https://files.pythonhosted.org/packages/2d/b1/1c6a74a0dd618cba7d9e5204527978e5b3df714462b75f16119b50e6df1c/rpds_py-0.19.1-cp313-none-win32.whl", hash = "sha256:afedc35fe4b9e30ab240b208bb9dc8938cb4afe9187589e8d8d085e1aacb8309", size = 195789, upload-time = "2024-07-24T13:26:18.588Z" },
+     { url = "https://files.pythonhosted.org/packages/4e/2f/90f415041292657b2e0eabecdca708cfcd6c0865f90d2d0597577c2a06b8/rpds_py-0.19.1-cp313-none-win_amd64.whl", hash = "sha256:1d4af2eb520d759f48f1073ad3caef997d1bfd910dc34e41261a595d3f038a94", size = 210887, upload-time = "2024-07-24T13:26:19.924Z" },
+-    { url = "https://files.pythonhosted.org/packages/d4/7f/5f601d05cacfce4d925cb96aaef88e4b16583769d751f52696594e38d9ce/rpds_py-0.19.1-pp310-pypy310_pp73-macosx_10_12_x86_64.whl", hash = "sha256:7d5c7e32f3ee42f77d8ff1a10384b5cdcc2d37035e2e3320ded909aa192d32c3", size = 317786, upload-time = "2024-07-24T13:27:17.014Z" },
+-    { url = "https://files.pythonhosted.org/packages/40/95/fb5c36487d0a47aaae6fc720088edb4313321e33d9e3be2967e0b2ce3e8b/rpds_py-0.19.1-pp310-pypy310_pp73-macosx_11_0_arm64.whl", hash = "sha256:89cc8921a4a5028d6dd388c399fcd2eef232e7040345af3d5b16c04b91cf3c7e", size = 310691, upload-time = "2024-07-24T13:27:18.708Z" },
+-    { url = "https://files.pythonhosted.org/packages/4d/e8/cfd4249a1a521acd0cd7936637f564ad98fb92a564a5f74a0b4dffb9381c/rpds_py-0.19.1-pp310-pypy310_pp73-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:bca34e913d27401bda2a6f390d0614049f5a95b3b11cd8eff80fe4ec340a1208", size = 367893, upload-time = "2024-07-24T13:27:20.237Z" },
+-    { url = "https://files.pythonhosted.org/packages/fc/ff/c0461dcd1494ff8d32a1fd493fef9219a9a0c21de82c0dcc3b1bea3d1bfe/rpds_py-0.19.1-pp310-pypy310_pp73-manylinux_2_17_armv7l.manylinux2014_armv7l.whl", hash = "sha256:5953391af1405f968eb5701ebbb577ebc5ced8d0041406f9052638bafe52209d", size = 368460, upload-time = "2024-07-24T13:27:21.887Z" },
+-    { url = "https://files.pythonhosted.org/packages/7f/74/b2592dfa9f866b9f69d4b5b890f7d52da4f2a43d4891341f2c55ff452143/rpds_py-0.19.1-pp310-pypy310_pp73-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl", hash = "sha256:840e18c38098221ea6201f091fc5d4de6128961d2930fbbc96806fb43f69aec1", size = 394673, upload-time = "2024-07-24T13:27:23.43Z" },
+-    { url = "https://files.pythonhosted.org/packages/1c/e9/a2f9c313eaad011ed184ccc734a71ee98b11e19e75fe167bbdca6e605767/rpds_py-0.19.1-pp310-pypy310_pp73-manylinux_2_17_s390x.manylinux2014_s390x.whl", hash = "sha256:6d8b735c4d162dc7d86a9cf3d717f14b6c73637a1f9cd57fe7e61002d9cb1972", size = 426672, upload-time = "2024-07-24T13:27:25.204Z" },
+-    { url = "https://files.pythonhosted.org/packages/9f/ce/ca48103141e556496320442845c896342b263d7ffc5560ac545634595834/rpds_py-0.19.1-pp310-pypy310_pp73-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:ce757c7c90d35719b38fa3d4ca55654a76a40716ee299b0865f2de21c146801c", size = 354960, upload-time = "2024-07-24T13:27:26.833Z" },
+-    { url = "https://files.pythonhosted.org/packages/23/8f/0455c947d5396ba60da22cd876f77a83a27d317336e188464db62f19c79b/rpds_py-0.19.1-pp310-pypy310_pp73-manylinux_2_5_i686.manylinux1_i686.whl", hash = "sha256:a9421b23c85f361a133aa7c5e8ec757668f70343f4ed8fdb5a4a14abd5437244", size = 371468, upload-time = "2024-07-24T13:27:28.312Z" },
+-    { url = "https://files.pythonhosted.org/packages/5f/4a/5d8acb0b7b2b69184982c029dd097709b5311a9e021774c206b95acec4e6/rpds_py-0.19.1-pp310-pypy310_pp73-musllinux_1_2_aarch64.whl", hash = "sha256:3b823be829407393d84ee56dc849dbe3b31b6a326f388e171555b262e8456cc1", size = 543305, upload-time = "2024-07-24T13:27:29.811Z" },
+-    { url = "https://files.pythonhosted.org/packages/b1/66/94745c9b7835ae65ca0eb5e619f5a617063fc285e6a1638218fdc0e9a78f/rpds_py-0.19.1-pp310-pypy310_pp73-musllinux_1_2_i686.whl", hash = "sha256:5e58b61dcbb483a442c6239c3836696b79f2cd8e7eec11e12155d3f6f2d886d1", size = 545383, upload-time = "2024-07-24T13:27:31.415Z" },
+-    { url = "https://files.pythonhosted.org/packages/e8/a3/8a2decf565509916b7ec1dd42d2b060dff7a83923912555cc653c652498e/rpds_py-0.19.1-pp310-pypy310_pp73-musllinux_1_2_x86_64.whl", hash = "sha256:39d67896f7235b2c886fb1ee77b1491b77049dcef6fbf0f401e7b4cbed86bbd4", size = 524595, upload-time = "2024-07-24T13:27:33.052Z" },
+-    { url = "https://files.pythonhosted.org/packages/a7/b4/e177871d3c529fea46c040382abcaeb7a1e30e8e3dc61adcd8fa7ab114f4/rpds_py-0.19.1-pp310-pypy310_pp73-win_amd64.whl", hash = "sha256:8b32cd4ab6db50c875001ba4f5a6b30c0f42151aa1fbf9c2e7e3674893fb1dc4", size = 211087, upload-time = "2024-07-24T13:27:34.622Z" },
+ ]
+ 
+ [[package]]
+@@ -1101,19 +963,6 @@ version = "3.19.2"
+ source = { registry = "https://pypi.org/simple" }
+ sdist = { url = "https://files.pythonhosted.org/packages/79/79/3ccb95bb4154952532f280f7a41979fbfb0fbbaee4d609810ecb01650afa/simplejson-3.19.2.tar.gz", hash = "sha256:9eb442a2442ce417801c912df68e1f6ccfcd41577ae7274953ab3ad24ef7d82c", size = 85311, upload-time = "2023-10-06T08:35:22.866Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/a2/72/1dc530055a85eae444b2bbbd37b07ed2edebe14cbb889750795e78c4d894/simplejson-3.19.2-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:2f98d918f7f3aaf4b91f2b08c0c92b1774aea113334f7cde4fe40e777114dbe6", size = 94842, upload-time = "2023-10-06T08:33:24.09Z" },
+-    { url = "https://files.pythonhosted.org/packages/ca/c7/a530c9aba6a47823df3d46f20ce09be730d04aeb67aaef057a7c515654bd/simplejson-3.19.2-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:7d74beca677623481810c7052926365d5f07393c72cbf62d6cce29991b676402", size = 76404, upload-time = "2023-10-06T08:33:25.604Z" },
+-    { url = "https://files.pythonhosted.org/packages/49/7d/94ba3f8c2b83a7536f9f62f23246e071eae15c83b5e4d9bd8a165b7f70a6/simplejson-3.19.2-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:7f2398361508c560d0bf1773af19e9fe644e218f2a814a02210ac2c97ad70db0", size = 75453, upload-time = "2023-10-06T08:33:26.696Z" },
+-    { url = "https://files.pythonhosted.org/packages/b7/75/d097167ad63b1b0b2075259e57a384be85853f268bc715d10c14174f5425/simplejson-3.19.2-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:6ad331349b0b9ca6da86064a3599c425c7a21cd41616e175ddba0866da32df48", size = 138630, upload-time = "2023-10-06T08:33:28.16Z" },
+-    { url = "https://files.pythonhosted.org/packages/7e/f6/886fd5cd90fa8d74950a9bfc6763b5481c2063eea2eaaa95d494a0eece12/simplejson-3.19.2-cp310-cp310-manylinux_2_17_ppc64le.manylinux2014_ppc64le.whl", hash = "sha256:332c848f02d71a649272b3f1feccacb7e4f7e6de4a2e6dc70a32645326f3d428", size = 146741, upload-time = "2023-10-06T08:33:29.163Z" },
+-    { url = "https://files.pythonhosted.org/packages/94/f9/2671ed450a2586262ea2cfffd04bc0b93f0a00963c44356667ad5a0ff940/simplejson-3.19.2-cp310-cp310-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:25785d038281cd106c0d91a68b9930049b6464288cea59ba95b35ee37c2d23a5", size = 134438, upload-time = "2023-10-06T08:33:30.283Z" },
+-    { url = "https://files.pythonhosted.org/packages/cb/b6/ed513a0adc3e2c9654864ffb68266dcab5720d5653428d690e7e4fb32a6c/simplejson-3.19.2-cp310-cp310-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:18955c1da6fc39d957adfa346f75226246b6569e096ac9e40f67d102278c3bcb", size = 137947, upload-time = "2023-10-06T08:33:32.013Z" },
+-    { url = "https://files.pythonhosted.org/packages/42/4f/eaa30edadca1271a97697a7c1630b9db9471997e56156ee974b45f6d0a09/simplejson-3.19.2-cp310-cp310-musllinux_1_1_aarch64.whl", hash = "sha256:11cc3afd8160d44582543838b7e4f9aa5e97865322844b75d51bf4e0e413bb3e", size = 143205, upload-time = "2023-10-06T08:33:33.387Z" },
+-    { url = "https://files.pythonhosted.org/packages/b9/b8/a1d2fc3fb179d2eb3dd42682c308816991e708dfd4e4dee47291f380e2c5/simplejson-3.19.2-cp310-cp310-musllinux_1_1_i686.whl", hash = "sha256:b01fda3e95d07a6148702a641e5e293b6da7863f8bc9b967f62db9461330562c", size = 139942, upload-time = "2023-10-06T08:33:35.032Z" },
+-    { url = "https://files.pythonhosted.org/packages/ea/18/79519b59bf5c752c48c60152c6eda0b98a26b80a47eb6002e9f6ba0f9ed9/simplejson-3.19.2-cp310-cp310-musllinux_1_1_ppc64le.whl", hash = "sha256:778331444917108fa8441f59af45886270d33ce8a23bfc4f9b192c0b2ecef1b3", size = 150895, upload-time = "2023-10-06T08:33:36.596Z" },
+-    { url = "https://files.pythonhosted.org/packages/79/35/11247b37cc344519847db672c2deb1d237edc44306a879da7882c3d5b7db/simplejson-3.19.2-cp310-cp310-musllinux_1_1_x86_64.whl", hash = "sha256:9eb117db8d7ed733a7317c4215c35993b815bf6aeab67523f1f11e108c040672", size = 142999, upload-time = "2023-10-06T08:33:37.973Z" },
+-    { url = "https://files.pythonhosted.org/packages/32/25/daf3ebd201f3005731a38b4d8c18062d42b211dd45c7074c5fa5db0cdee1/simplejson-3.19.2-cp310-cp310-win32.whl", hash = "sha256:39b6d79f5cbfa3eb63a869639cfacf7c41d753c64f7801efc72692c1b2637ac7", size = 73825, upload-time = "2023-10-06T08:33:39.703Z" },
+-    { url = "https://files.pythonhosted.org/packages/7f/60/b0071b60e9318bb5c3716e5c0d506d61350670b7fba9a8532ebf3959b88a/simplejson-3.19.2-cp310-cp310-win_amd64.whl", hash = "sha256:5675e9d8eeef0aa06093c1ff898413ade042d73dc920a03e8cea2fb68f62445a", size = 75467, upload-time = "2023-10-06T08:33:40.689Z" },
+     { url = "https://files.pythonhosted.org/packages/b7/92/eaa2674296726f458220755f558e0c1cd8ef86287fcfff0d251ca5638fbf/simplejson-3.19.2-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:ed628c1431100b0b65387419551e822987396bee3c088a15d68446d92f554e0c", size = 92965, upload-time = "2023-10-06T08:33:42.193Z" },
+     { url = "https://files.pythonhosted.org/packages/bc/eb/2bd4a6ec98329158f6855520596e9f2e521e2239e292d43fe1c58cf83a9b/simplejson-3.19.2-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:adcb3332979cbc941b8fff07181f06d2b608625edc0a4d8bc3ffc0be414ad0c4", size = 75503, upload-time = "2023-10-06T08:33:43.466Z" },
+     { url = "https://files.pythonhosted.org/packages/53/a0/4430915cac272de9af75287f566cd1f06dffb69b3e9fa24b3c16b066470b/simplejson-3.19.2-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:08889f2f597ae965284d7b52a5c3928653a9406d88c93e3161180f0abc2433ba", size = 74469, upload-time = "2023-10-06T08:33:44.96Z" },
+@@ -1193,42 +1042,6 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/ba/1f/bb111cbe837e3dde18aab6324379e0ec9f5fe5aa3f623f20ff8a705b36fd/swagger_spec_validator-3.0.3-py2.py3-none-any.whl", hash = "sha256:174b5de4ab0899df9a57d35c880aaa515511c4b8b578d9d519b09a9596537055", size = 27794, upload-time = "2022-11-02T00:15:22.228Z" },
+ ]
+ 
+-[[package]]
+-name = "tomli"
+-version = "2.4.0"
+-source = { registry = "https://pypi.org/simple" }
+-sdist = { url = "https://files.pythonhosted.org/packages/82/30/31573e9457673ab10aa432461bee537ce6cef177667deca369efb79df071/tomli-2.4.0.tar.gz", hash = "sha256:aa89c3f6c277dd275d8e243ad24f3b5e701491a860d5121f2cdd399fbb31fc9c", size = 17477, upload-time = "2026-01-11T11:22:38.165Z" }
+-wheels = [
+-    { url = "https://files.pythonhosted.org/packages/3c/d9/3dc2289e1f3b32eb19b9785b6a006b28ee99acb37d1d47f78d4c10e28bf8/tomli-2.4.0-cp311-cp311-macosx_10_9_x86_64.whl", hash = "sha256:b5ef256a3fd497d4973c11bf142e9ed78b150d36f5773f1ca6088c230ffc5867", size = 153663, upload-time = "2026-01-11T11:21:45.27Z" },
+-    { url = "https://files.pythonhosted.org/packages/51/32/ef9f6845e6b9ca392cd3f64f9ec185cc6f09f0a2df3db08cbe8809d1d435/tomli-2.4.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:5572e41282d5268eb09a697c89a7bee84fae66511f87533a6f88bd2f7b652da9", size = 148469, upload-time = "2026-01-11T11:21:46.873Z" },
+-    { url = "https://files.pythonhosted.org/packages/d6/c2/506e44cce89a8b1b1e047d64bd495c22c9f71f21e05f380f1a950dd9c217/tomli-2.4.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:551e321c6ba03b55676970b47cb1b73f14a0a4dce6a3e1a9458fd6d921d72e95", size = 236039, upload-time = "2026-01-11T11:21:48.503Z" },
+-    { url = "https://files.pythonhosted.org/packages/b3/40/e1b65986dbc861b7e986e8ec394598187fa8aee85b1650b01dd925ca0be8/tomli-2.4.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:5e3f639a7a8f10069d0e15408c0b96a2a828cfdec6fca05296ebcdcc28ca7c76", size = 243007, upload-time = "2026-01-11T11:21:49.456Z" },
+-    { url = "https://files.pythonhosted.org/packages/9c/6f/6e39ce66b58a5b7ae572a0f4352ff40c71e8573633deda43f6a379d56b3e/tomli-2.4.0-cp311-cp311-musllinux_1_2_aarch64.whl", hash = "sha256:1b168f2731796b045128c45982d3a4874057626da0e2ef1fdd722848b741361d", size = 240875, upload-time = "2026-01-11T11:21:50.755Z" },
+-    { url = "https://files.pythonhosted.org/packages/aa/ad/cb089cb190487caa80204d503c7fd0f4d443f90b95cf4ef5cf5aa0f439b0/tomli-2.4.0-cp311-cp311-musllinux_1_2_x86_64.whl", hash = "sha256:133e93646ec4300d651839d382d63edff11d8978be23da4cc106f5a18b7d0576", size = 246271, upload-time = "2026-01-11T11:21:51.81Z" },
+-    { url = "https://files.pythonhosted.org/packages/0b/63/69125220e47fd7a3a27fd0de0c6398c89432fec41bc739823bcc66506af6/tomli-2.4.0-cp311-cp311-win32.whl", hash = "sha256:b6c78bdf37764092d369722d9946cb65b8767bfa4110f902a1b2542d8d173c8a", size = 96770, upload-time = "2026-01-11T11:21:52.647Z" },
+-    { url = "https://files.pythonhosted.org/packages/1e/0d/a22bb6c83f83386b0008425a6cd1fa1c14b5f3dd4bad05e98cf3dbbf4a64/tomli-2.4.0-cp311-cp311-win_amd64.whl", hash = "sha256:d3d1654e11d724760cdb37a3d7691f0be9db5fbdaef59c9f532aabf87006dbaa", size = 107626, upload-time = "2026-01-11T11:21:53.459Z" },
+-    { url = "https://files.pythonhosted.org/packages/2f/6d/77be674a3485e75cacbf2ddba2b146911477bd887dda9d8c9dfb2f15e871/tomli-2.4.0-cp311-cp311-win_arm64.whl", hash = "sha256:cae9c19ed12d4e8f3ebf46d1a75090e4c0dc16271c5bce1c833ac168f08fb614", size = 94842, upload-time = "2026-01-11T11:21:54.831Z" },
+-    { url = "https://files.pythonhosted.org/packages/3c/43/7389a1869f2f26dba52404e1ef13b4784b6b37dac93bac53457e3ff24ca3/tomli-2.4.0-cp312-cp312-macosx_10_13_x86_64.whl", hash = "sha256:920b1de295e72887bafa3ad9f7a792f811847d57ea6b1215154030cf131f16b1", size = 154894, upload-time = "2026-01-11T11:21:56.07Z" },
+-    { url = "https://files.pythonhosted.org/packages/e9/05/2f9bf110b5294132b2edf13fe6ca6ae456204f3d749f623307cbb7a946f2/tomli-2.4.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:7d6d9a4aee98fac3eab4952ad1d73aee87359452d1c086b5ceb43ed02ddb16b8", size = 149053, upload-time = "2026-01-11T11:21:57.467Z" },
+-    { url = "https://files.pythonhosted.org/packages/e8/41/1eda3ca1abc6f6154a8db4d714a4d35c4ad90adc0bcf700657291593fbf3/tomli-2.4.0-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:36b9d05b51e65b254ea6c2585b59d2c4cb91c8a3d91d0ed0f17591a29aaea54a", size = 243481, upload-time = "2026-01-11T11:21:58.661Z" },
+-    { url = "https://files.pythonhosted.org/packages/d2/6d/02ff5ab6c8868b41e7d4b987ce2b5f6a51d3335a70aa144edd999e055a01/tomli-2.4.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1c8a885b370751837c029ef9bc014f27d80840e48bac415f3412e6593bbc18c1", size = 251720, upload-time = "2026-01-11T11:22:00.178Z" },
+-    { url = "https://files.pythonhosted.org/packages/7b/57/0405c59a909c45d5b6f146107c6d997825aa87568b042042f7a9c0afed34/tomli-2.4.0-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:8768715ffc41f0008abe25d808c20c3d990f42b6e2e58305d5da280ae7d1fa3b", size = 247014, upload-time = "2026-01-11T11:22:01.238Z" },
+-    { url = "https://files.pythonhosted.org/packages/2c/0e/2e37568edd944b4165735687cbaf2fe3648129e440c26d02223672ee0630/tomli-2.4.0-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:7b438885858efd5be02a9a133caf5812b8776ee0c969fea02c45e8e3f296ba51", size = 251820, upload-time = "2026-01-11T11:22:02.727Z" },
+-    { url = "https://files.pythonhosted.org/packages/5a/1c/ee3b707fdac82aeeb92d1a113f803cf6d0f37bdca0849cb489553e1f417a/tomli-2.4.0-cp312-cp312-win32.whl", hash = "sha256:0408e3de5ec77cc7f81960c362543cbbd91ef883e3138e81b729fc3eea5b9729", size = 97712, upload-time = "2026-01-11T11:22:03.777Z" },
+-    { url = "https://files.pythonhosted.org/packages/69/13/c07a9177d0b3bab7913299b9278845fc6eaaca14a02667c6be0b0a2270c8/tomli-2.4.0-cp312-cp312-win_amd64.whl", hash = "sha256:685306e2cc7da35be4ee914fd34ab801a6acacb061b6a7abca922aaf9ad368da", size = 108296, upload-time = "2026-01-11T11:22:04.86Z" },
+-    { url = "https://files.pythonhosted.org/packages/18/27/e267a60bbeeee343bcc279bb9e8fbed0cbe224bc7b2a3dc2975f22809a09/tomli-2.4.0-cp312-cp312-win_arm64.whl", hash = "sha256:5aa48d7c2356055feef06a43611fc401a07337d5b006be13a30f6c58f869e3c3", size = 94553, upload-time = "2026-01-11T11:22:05.854Z" },
+-    { url = "https://files.pythonhosted.org/packages/34/91/7f65f9809f2936e1f4ce6268ae1903074563603b2a2bd969ebbda802744f/tomli-2.4.0-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:84d081fbc252d1b6a982e1870660e7330fb8f90f676f6e78b052ad4e64714bf0", size = 154915, upload-time = "2026-01-11T11:22:06.703Z" },
+-    { url = "https://files.pythonhosted.org/packages/20/aa/64dd73a5a849c2e8f216b755599c511badde80e91e9bc2271baa7b2cdbb1/tomli-2.4.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:9a08144fa4cba33db5255f9b74f0b89888622109bd2776148f2597447f92a94e", size = 149038, upload-time = "2026-01-11T11:22:07.56Z" },
+-    { url = "https://files.pythonhosted.org/packages/9e/8a/6d38870bd3d52c8d1505ce054469a73f73a0fe62c0eaf5dddf61447e32fa/tomli-2.4.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:c73add4bb52a206fd0c0723432db123c0c75c280cbd67174dd9d2db228ebb1b4", size = 242245, upload-time = "2026-01-11T11:22:08.344Z" },
+-    { url = "https://files.pythonhosted.org/packages/59/bb/8002fadefb64ab2669e5b977df3f5e444febea60e717e755b38bb7c41029/tomli-2.4.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:1fb2945cbe303b1419e2706e711b7113da57b7db31ee378d08712d678a34e51e", size = 250335, upload-time = "2026-01-11T11:22:09.951Z" },
+-    { url = "https://files.pythonhosted.org/packages/a5/3d/4cdb6f791682b2ea916af2de96121b3cb1284d7c203d97d92d6003e91c8d/tomli-2.4.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:bbb1b10aa643d973366dc2cb1ad94f99c1726a02343d43cbc011edbfac579e7c", size = 245962, upload-time = "2026-01-11T11:22:11.27Z" },
+-    { url = "https://files.pythonhosted.org/packages/f2/4a/5f25789f9a460bd858ba9756ff52d0830d825b458e13f754952dd15fb7bb/tomli-2.4.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:4cbcb367d44a1f0c2be408758b43e1ffb5308abe0ea222897d6bfc8e8281ef2f", size = 250396, upload-time = "2026-01-11T11:22:12.325Z" },
+-    { url = "https://files.pythonhosted.org/packages/aa/2f/b73a36fea58dfa08e8b3a268750e6853a6aac2a349241a905ebd86f3047a/tomli-2.4.0-cp313-cp313-win32.whl", hash = "sha256:7d49c66a7d5e56ac959cb6fc583aff0651094ec071ba9ad43df785abc2320d86", size = 97530, upload-time = "2026-01-11T11:22:13.865Z" },
+-    { url = "https://files.pythonhosted.org/packages/3b/af/ca18c134b5d75de7e8dc551c5234eaba2e8e951f6b30139599b53de9c187/tomli-2.4.0-cp313-cp313-win_amd64.whl", hash = "sha256:3cf226acb51d8f1c394c1b310e0e0e61fecdd7adcb78d01e294ac297dd2e7f87", size = 108227, upload-time = "2026-01-11T11:22:15.224Z" },
+-    { url = "https://files.pythonhosted.org/packages/22/c3/b386b832f209fee8073c8138ec50f27b4460db2fdae9ffe022df89a57f9b/tomli-2.4.0-cp313-cp313-win_arm64.whl", hash = "sha256:d20b797a5c1ad80c516e41bc1fb0443ddb5006e9aaa7bda2d71978346aeb9132", size = 94748, upload-time = "2026-01-11T11:22:16.009Z" },
+-    { url = "https://files.pythonhosted.org/packages/23/d1/136eb2cb77520a31e1f64cbae9d33ec6df0d78bdf4160398e86eec8a8754/tomli-2.4.0-py3-none-any.whl", hash = "sha256:1f776e7d669ebceb01dee46484485f43a4048746235e683bcdffacdf1fb4785a", size = 14477, upload-time = "2026-01-11T11:22:37.446Z" },
+-]
+-
+ [[package]]
+ name = "ty"
+ version = "0.0.61"
+@@ -1325,12 +1138,3 @@ sdist = { url = "https://files.pythonhosted.org/packages/e6/30/fba0d96b4b5fbf594
+ wheels = [
+     { url = "https://files.pythonhosted.org/packages/5a/84/44687a29792a70e111c5c477230a72c4b957d88d16141199bf9acb7537a3/websocket_client-1.8.0-py3-none-any.whl", hash = "sha256:17b44cc997f5c498e809b22cdf2d9c7a9e71c02c8cc2b6c56e7c2d1239bfa526", size = 58826, upload-time = "2024-04-23T22:16:14.422Z" },
+ ]
+-
+-[[package]]
+-name = "zipp"
+-version = "3.23.0"
+-source = { registry = "https://pypi.org/simple" }
+-sdist = { url = "https://files.pythonhosted.org/packages/e3/02/0f2892c661036d50ede074e376733dca2ae7c6eb617489437771209d4180/zipp-3.23.0.tar.gz", hash = "sha256:a07157588a12518c9d4034df3fbbee09c814741a33ff63c05fa29d26a2404166", size = 25547, upload-time = "2025-06-08T17:06:39.4Z" }
+-wheels = [
+-    { url = "https://files.pythonhosted.org/packages/2e/54/647ade08bf0db230bfea292f893923872fd20be6ac6f53b2b936ba839d75/zipp-3.23.0-py3-none-any.whl", hash = "sha256:071652d6115ed432f5ce1d34c336c0adfd6a884660d1e9712a256d3d3bd4b14e", size = 10276, upload-time = "2025-06-08T17:06:38.034Z" },
+-]
+diff --git a/uv/private/extension/defs.bzl b/uv/private/extension/defs.bzl
+index b340e6b5badf107e9b3c3c6ce969baa8caa37033..89b4c06a60fe4317c0d6d5a2160d9c7be139ff46 100644
+--- a/uv/private/extension/defs.bzl
++++ b/uv/private/extension/defs.bzl
+@@ -101,6 +101,60 @@ def shared_install_key(install_cfg):
+         install_cfg.testonly,
+     ])
+ 
++def _lock_qualifier(lock):
++    """Repository-name-safe rendering of a lockfile label."""
++    parts = [lock.repo_name, lock.package]
++    if lock.name != "uv.lock":
++        parts.append(lock.name)
++    raw = "".join([c if c.isalnum() else "_" for c in "_".join(parts).lower().elems()])
++    return "_".join([part for part in raw.split("_") if part])
++
++def assign_project_stamps(claims):
++    """Map each lockfile to the stamp that names its generated repositories.
++
++    The stamp is the normalized `[project].name`, which keeps repository names
++    readable and stable. Project names are not unique across modules or hubs,
++    while `project__*`, `whl_install__*` and `sdist_build__*` repositories are
++    global to the extension, so a name claimed by more than one lockfile is
++    qualified with the lockfile's label for every claimant (`runtime.foo`). A
++    name claimed by a single lockfile keeps the bare stamp. The qualifier is
++    joined with `.`, which a normalized name never contains, so a qualified
++    stamp cannot equal a bare one, and repository names keep the `__`
++    separators that `py_image_layer` splits to recover the package name.
++
++    Args:
++        claims: Structs with `lock` (the lockfile `Label`) and `name` (the
++            project's `[project].name`), in declaration order. A lockfile
++            declared more than once keeps the name of its first claim.
++
++    Returns:
++        `{lock: stamp}`.
++    """
++    base_by_lock = {}
++    locks_by_base = {}
++    for claim in claims:
++        if claim.lock in base_by_lock:
++            continue
++        base = normalize_name(claim.name)
++        base_by_lock[claim.lock] = base
++        locks_by_base.setdefault(base, []).append(claim.lock)
++
++    stamps = {}
++    lock_by_stamp = {}
++    for lock, base in base_by_lock.items():
++        stamp = base
++        if len(locks_by_base[base]) > 1:
++            stamp = "{}.{}".format(base, _lock_qualifier(lock))
++        if stamp in lock_by_stamp:
++            fail("uv.project() lockfiles {} and {} both map to the repository stamp `{}`; rename one of the projects, or move or rename one of the lockfiles.".format(
++                lock_by_stamp[stamp],
++                lock,
++                stamp,
++            ))
++        lock_by_stamp[stamp] = lock
++        stamps[lock] = stamp
++    return stamps
++
+ def dedupe_shared_installs(install_cfgs):
+     """Drop duplicate shareable installs, returning `{dropped_id: canonical_id}`.
+ 
+@@ -300,6 +354,18 @@ def _parse_projects(module_ctx, hub_specs):
+     install_cfgs = {}
+     install_table = {}
+ 
++    pyprojects = {}
++    stamp_claims = []
++    for mod in module_ctx.modules:
++        for project in mod.tags.project:
++            if project.pyproject not in pyprojects:
++                pyprojects[project.pyproject] = toml.decode_file(module_ctx, project.pyproject)
++            stamp_claims.append(struct(
++                lock = project.lock,
++                name = pyprojects[project.pyproject]["project"]["name"],
++            ))
++    project_stamps = assign_project_stamps(stamp_claims)
++
+     # FIXME: Collect build deps files/annotations
+     for mod in module_ctx.modules:
+         project_locks = set([project.lock for project in mod.tags.project])
+@@ -342,13 +408,9 @@ def _parse_projects(module_ctx, hub_specs):
+         unscoped_matches = {i: 0 for i, override in enumerate(mod.tags.override_package) if override.lock == None}
+ 
+         for project in mod.tags.project:
+-            project_data = toml.decode_file(module_ctx, project.pyproject)
++            project_data = pyprojects[project.pyproject]
+             lock_data = toml.decode_file(module_ctx, project.lock)
+-
+-            # The stamp derives from the project name: stable across reloads and
+-            # unique within a hub. Repository keys are rebuilt whenever the toml
+-            # changes, so a human-readable stamp is safe to reuse.
+-            project_stamp = normalize_name(project_data["project"]["name"])
++            project_stamp = project_stamps[project.lock]
+             project_id = "project__" + project_stamp
+ 
+             project_name = project.name or project_data["project"]["name"]
+diff --git a/uv/private/extension/tests/defs_test.bzl b/uv/private/extension/tests/defs_test.bzl
+index b235fba4873f9c196967a477c3f28e12de4b5af9..30814b6f897b08345641b289db09d05b32091a1f 100644
+--- a/uv/private/extension/tests/defs_test.bzl
++++ b/uv/private/extension/tests/defs_test.bzl
+@@ -2,7 +2,7 @@
+ 
+ load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+ load("//uv/private:normalize_name.bzl", "normalize_name")
+-load("//uv/private/extension:defs.bzl", "dedupe_shared_installs", "map_scc_installs", "parse_declared_console_script", "select_sdist", "shared_bdist_exclusions", "shared_install_key")
++load("//uv/private/extension:defs.bzl", "assign_project_stamps", "dedupe_shared_installs", "map_scc_installs", "parse_declared_console_script", "select_sdist", "shared_bdist_exclusions", "shared_install_key")
+ load("//uv/private/extension:graph_utils.bzl", "collect_build_deps")
+ load("//uv/private/extension:lockfile.bzl", "DYNAMIC_VERSION", "build_marker_graph", "normalize_deps", "url_basename")
+ 
+@@ -264,6 +264,44 @@ def _map_scc_installs_conditional_union_test_impl(ctx):
+ 
+ map_scc_installs_conditional_union_test = unittest.make(_map_scc_installs_conditional_union_test_impl)
+ 
++def _lock(repo_name, package, name = "uv.lock"):
++    return struct(repo_name = repo_name, package = package, name = name)
++
++def _claim(lock, name):
++    return struct(lock = lock, name = name)
++
++def _assign_project_stamps_test_impl(ctx):
++    env = unittest.begin(ctx)
++
++    foo = _lock("foo+", "")
++    bar = _lock("", "bar")
++    other = _lock("", "bar", "other.lock")
++    alpha = _lock("", "alpha")
++
++    asserts.equals(
++        env,
++        {foo: "runtime.foo", bar: "runtime.bar", alpha: "alpha"},
++        assign_project_stamps([
++            _claim(foo, "runtime"),
++            _claim(alpha, "Alpha"),
++            _claim(bar, "Runtime"),
++        ]),
++    )
++    asserts.equals(
++        env,
++        {foo: "my_app"},
++        assign_project_stamps([_claim(foo, "my-app"), _claim(foo, "my-app")]),
++    )
++    asserts.equals(
++        env,
++        {bar: "runtime.bar", other: "runtime.bar_other_lock"},
++        assign_project_stamps([_claim(bar, "runtime"), _claim(other, "runtime")]),
++    )
++
++    return unittest.end(env)
++
++assign_project_stamps_test = unittest.make(_assign_project_stamps_test_impl)
++
+ def _select_sdist_test_impl(ctx):
+     env = unittest.begin(ctx)
+     pkg = {"name": "My_Pkg", "version": "1.0", "wheels": [{"url": "https://x/my_pkg-1.0-py3-none-any.whl"}]}
+@@ -315,6 +353,10 @@ def defs_test_suite():
+         "shared_install_key_tests",
+         shared_install_key_test,
+     )
++    unittest.suite(
++        "assign_project_stamps_tests",
++        assign_project_stamps_test,
++    )
+     unittest.suite(
+         "dedupe_shared_installs_tests",
+         dedupe_shared_installs_test,
+diff --git a/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel b/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel
+index 69c3f8d2750fe6531911d3799a2056b190ec9e08..62526fe839403f0442b7eff4196dbab127c86636 100644
+--- a/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel
++++ b/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel
+@@ -110,14 +110,6 @@ py_test(
+     deps = ["@pypi//bazel_runfiles"],
+ )
+ 
+-# build_helper.py prefers stdlib tomllib and only falls back to tomli below
+-# Python 3.11; the tomli dep is dead on a >=3.11 toolchain and lives only for the
+-# cp39 rules_py default toolchain these helper subprocesses run under.
+-_HELPER_SUBPROCESS_DEPS = [
+-    "@pypi//bazel_runfiles",
+-    "@pypi//tomli",
+-]
+-
+ # Negative: build_helper.py must reject cc_deps against a non-setuptools backend
+ # rather than silently drop the inputs. Runs the helper as a subprocess; the
+ # sdist tar and cc-deps params file are synthesized in the test.
+@@ -127,7 +119,7 @@ py_test(
+     data = ["//uv/private/pep517_whl/tools:build_helper.py"],
+     main = "backend_gate_test.py",
+     tags = ["skip-on-windows"],
+-    deps = _HELPER_SUBPROCESS_DEPS,
++    deps = ["@pypi//bazel_runfiles"],
+ )
+ 
+ # The rest of the runtime gate matrix + the setup.cfg [build_ext] REPLACE-merge,
+@@ -139,5 +131,5 @@ py_test(
+     data = ["//uv/private/pep517_whl/tools:build_helper.py"],
+     main = "gates_test.py",
+     tags = ["skip-on-windows"],
+-    deps = _HELPER_SUBPROCESS_DEPS,
++    deps = ["@pypi//bazel_runfiles"],
+ )
+diff --git a/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py b/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py
+index 3e5a4f6031ee602c3bb28b72613f0b078a203ca1..92dd2ee318786bd1718843c8d0d61f4ae50ae956 100644
+--- a/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py
++++ b/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py
+@@ -15,9 +15,7 @@ Each case asserts the gate's OWN message, so an unrelated exit 1 fails the test.
+ 
+ The subprocess env is built from scratch (PATH + a PYTHONPATH that only prepends
+ a controlled fake setuptools dist-info), so an ambient DIST_EXTRA_CONFIG /
+-SETUPTOOLS_USE_DISTUTILS on the host cannot perturb the helper. tomli still
+-resolves from this test's own venv (the runfiles interpreter), exactly as it
+-does for backend_gate_test.
++SETUPTOOLS_USE_DISTUTILS on the host cannot perturb the helper.
+ """
+ 
+ from __future__ import annotations
+diff --git a/uv/private/pep517_whl/tools/build_helper.py b/uv/private/pep517_whl/tools/build_helper.py
+index 0076a24f334b7033cb98c6689f6f9521af8c08c8..d9458edb8fb59987da9c134c4aa1e955bedb4a94 100644
+--- a/uv/private/pep517_whl/tools/build_helper.py
++++ b/uv/private/pep517_whl/tools/build_helper.py
+@@ -24,17 +24,13 @@ import shutil
+ import stat
+ import sys
+ import textwrap
++import tomllib
+ import zipfile
+ from os import chmod, defpath, listdir, makedirs, path, pathsep
+ from subprocess import CalledProcessError, check_call, check_output, list2cmdline, STDOUT, run
+ from tempfile import TemporaryFile, gettempdir
+ from urllib.parse import quote
+ 
+-try:
+-    tomllib = importlib.import_module("tomllib")
+-except ModuleNotFoundError:
+-    tomllib = importlib.import_module("tomli")
+-
+ _SETUPTOOLS_BACKENDS = (
+     None,
+     "setuptools.build_meta",
+diff --git a/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel b/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel
+index 7f997a09ce544f168dbee280b92ddab2076982a6..065f9c921a5db8384f458016424b619c326e38b2 100644
+--- a/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel
+@@ -22,182 +22,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_9_universal2-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_9_universal2",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_9_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_9_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-macosx_11_0_arm64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_11_0_arm64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_ppc64le-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_ppc64le",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_s390x-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_s390x",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_5_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_5_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_ppc64le-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_ppc64le",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_s390x-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_s390x",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win32-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win32",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win_amd64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_amd64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-macosx_10_9_universal2-cp311",
+     match_all = [
+@@ -550,50 +374,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_5_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_5_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_2_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_2_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_2_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_2_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_2_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_2_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-manylinux_2_5_x86_64-cp311",
+     match_all = [
+@@ -1254,50 +1034,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_10_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_10_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_28_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_28_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win_arm64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_arm64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-macosx_10_10_x86_64-cp311",
+     match_all = [
+@@ -2662,50 +2398,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_12_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_12_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_armv7l-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_armv7l",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win32-none",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win32",
+-    "@rules_py//uv/private/constraints/abi:none",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win_amd64-none",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_amd64",
+-    "@rules_py//uv/private/constraints/abi:none",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-macosx_10_12_x86_64-cp311",
+     match_all = [
+@@ -2926,39 +2618,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp313-manylinux_2_28_aarch64-cp313",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp313",
+-    "@rules_py//uv/private/constraints/python:cp313",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp313-manylinux_2_28_x86_64-cp313",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp313",
+-    "@rules_py//uv/private/constraints/python:cp313",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp313-win_arm64-cp313",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_arm64",
+-    "@rules_py//uv/private/constraints/abi:cp313",
+-    "@rules_py//uv/private/constraints/python:cp313",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ exports_files(
+     ["BUILD.bazel"],
+     visibility = ["//visibility:public"],
+diff --git a/uv/private/uv_hub/snapshots/project.BUILD.bazel b/uv/private/uv_hub/snapshots/project.BUILD.bazel
+index d35d3790e2aa8558332fba6ed50bcf4719be3ceb..49dce362b04d2d84f4e53775c9f141a1a60a0fc5 100644
+--- a/uv/private/uv_hub/snapshots/project.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/project.BUILD.bazel
+@@ -344,47 +344,6 @@ alias(
+ )
+ 
+ 
+-# exceptiongroup
+-
+-
+-alias(
+-    name = "_package_exceptiongroup__0",
+-    actual = select({
+-        "//private/markers:marker_0": "//private/sccs:exceptiongroup__1_3_1",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_exceptiongroup_whl__0",
+-    actual = select({
+-        "//private/markers:marker_0": "@whl_install__rules_py__exceptiongroup__1_3_1//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "exceptiongroup",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_exceptiongroup__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "exceptiongroup_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_exceptiongroup_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ # fqdn
+ 
+ 
+@@ -511,47 +470,6 @@ alias(
+ )
+ 
+ 
+-# importlib_metadata
+-
+-
+-alias(
+-    name = "_package_importlib_metadata__0",
+-    actual = select({
+-        "//private/markers:marker_1": "//private/sccs:importlib_metadata__8_7_1",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_importlib_metadata_whl__0",
+-    actual = select({
+-        "//private/markers:marker_1": "@whl_install__rules_py__importlib_metadata__8_7_1//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "importlib_metadata",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_importlib_metadata__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "importlib_metadata_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_importlib_metadata_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ # iniconfig
+ 
+ 
+@@ -1392,47 +1310,6 @@ alias(
+ )
+ 
+ 
+-# tomli
+-
+-
+-alias(
+-    name = "_package_tomli__0",
+-    actual = select({
+-        "//private/markers:marker_0": "//private/sccs:tomli__2_4_0",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_tomli_whl__0",
+-    actual = select({
+-        "//private/markers:marker_0": "@whl_install__rules_py__tomli__2_4_0//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "tomli",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_tomli__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "tomli_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_tomli_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ # types_python_dateutil
+ 
+ 
+@@ -1601,47 +1478,6 @@ alias(
+ )
+ 
+ 
+-# zipp
+-
+-
+-alias(
+-    name = "_package_zipp__0",
+-    actual = select({
+-        "//private/markers:marker_2": "//private/sccs:zipp__3_23_0",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_zipp_whl__0",
+-    actual = select({
+-        "//private/markers:marker_2": "@whl_install__rules_py__zipp__3_23_0//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "zipp",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_zipp__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "zipp_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_zipp_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ filegroup(
+     name = "gazelle_index_whls",
+     srcs = [
+@@ -1661,14 +1497,12 @@ filegroup(
+         "@whl_install__rules_py__coverage__7_6_10//:whl",
+         "@whl_install__rules_py__cowsay__6_1//:whl",
+         "@whl_install__rules_py__django__4_2_15//:whl",
+-        "@whl_install__rules_py__exceptiongroup__1_3_1//:whl",
+         "@whl_install__rules_py__fqdn__1_5_1//:whl",
+         "@whl_install__rules_py__ftfy__6_2_0//:whl",
+         "@whl_install__rules_py__future__1_0_0//:whl",
+         "@whl_install__rules_py__gitdb__4_0_12//:whl",
+         "@whl_install__rules_py__gitpython__3_1_43//:whl",
+         "@whl_install__rules_py__idna__3_7//:whl",
+-        "@whl_install__rules_py__importlib_metadata__8_7_1//:whl",
+         "@whl_install__rules_py__iniconfig__2_0_0//:whl",
+         "@whl_install__rules_py__isoduration__20_11_0//:whl",
+         "@whl_install__rules_py__jmespath__1_0_1//:whl",
+@@ -1708,7 +1542,6 @@ filegroup(
+         "@whl_install__rules_py__snakesay__0_10_3//:whl",
+         "@whl_install__rules_py__sqlparse__0_5_1//:whl",
+         "@whl_install__rules_py__swagger_spec_validator__3_0_3//:whl",
+-        "@whl_install__rules_py__tomli__2_4_0//:whl",
+         "@whl_install__rules_py__types_python_dateutil__2_9_0_20240316//:whl",
+         "@whl_install__rules_py__typing_extensions__4_12_2//:whl",
+         "@whl_install__rules_py__tzdata__2024_1//:whl",
+@@ -1717,7 +1550,6 @@ filegroup(
+         "@whl_install__rules_py__wcwidth__0_2_13//:whl",
+         "@whl_install__rules_py__webcolors__1_13//:whl",
+         "@whl_install__rules_py__websocket_client__1_8_0//:whl",
+-        "@whl_install__rules_py__zipp__3_23_0//:whl",
+     ],
+     visibility = ["//visibility:public"],
+ )
+diff --git a/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel b/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel
+index 297b3c86a8da8af63ebbc2d174ca083ae09cfdb7..5534f223a1ab9ab26634a087a081fc1821b6f9b7 100644
+--- a/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel
+@@ -5,55 +5,20 @@ load("@rules_py//uv/private/markers:defs.bzl", "decide_marker")
+ 
+ decide_marker(
+     name = "marker_0",
+-    marker = "python_full_version < '3.11'",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_1",
+-    marker = "python_full_version < '3.10.2'",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_2",
+-    marker = "(python_full_version < '3.10.2') and (python_full_version < '3.12')",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_3",
+     marker = "os_name == 'nt'",
+     visibility = ["//:__subpackages__"],
+ )
+ 
+ 
+ decide_marker(
+-    name = "marker_4",
++    name = "marker_1",
+     marker = "sys_platform == 'win32'",
+     visibility = ["//:__subpackages__"],
+ )
+ 
+ 
+ decide_marker(
+-    name = "marker_5",
+-    marker = "(python_full_version < '3.11') and (python_full_version < '3.12')",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_6",
+-    marker = "python_full_version < '3.12'",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_7",
++    name = "marker_2",
+     marker = "python_full_version >= '3.12'",
+     visibility = ["//:__subpackages__"],
+ )
+diff --git a/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel b/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel
+index 7b3383fd895905ab5108c02df911c22b62829a85..785f9a13fd4f1987ba6aaa18b5029a8a7328dc5d 100644
+--- a/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel
+@@ -26,21 +26,10 @@ py_library(
+ # scc: asgiref__3_8_1
+ 
+ 
+-alias(
+-    name = "_maybe__asgiref__3_8_1__typing_extensions",
+-    actual = select({
+-        "//private/markers:marker_0": "//:typing_extensions",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ py_library(
+     name = "asgiref__3_8_1",
+     deps = [
+         "@whl_install__rules_py__asgiref__3_8_1//:install",
+-        ":_maybe__asgiref__3_8_1__typing_extensions",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -149,27 +138,7 @@ py_library(
+ alias(
+     name = "_maybe__build__1_3_0__colorama",
+     actual = select({
+-        "//private/markers:marker_3": "//:colorama",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__build__1_3_0__importlib_metadata",
+-    actual = select({
+-        "//private/markers:marker_1": "//:importlib_metadata",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__build__1_3_0__tomli",
+-    actual = select({
+-        "//private/markers:marker_0": "//:tomli",
++        "//private/markers:marker_0": "//:colorama",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -181,10 +150,8 @@ py_library(
+     deps = [
+         "@whl_install__rules_py__build__1_3_0//:install",
+         ":_maybe__build__1_3_0__colorama",
+-        ":_maybe__build__1_3_0__importlib_metadata",
+         "//:packaging",
+         "//:pyproject_hooks",
+-        ":_maybe__build__1_3_0__tomli",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -220,7 +187,7 @@ py_library(
+ alias(
+     name = "_maybe__click__8_1_7__colorama",
+     actual = select({
+-        "//private/markers:marker_4": "//:colorama",
++        "//private/markers:marker_1": "//:colorama",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -279,7 +246,7 @@ py_library(
+ alias(
+     name = "_maybe__django__4_2_15__tzdata",
+     actual = select({
+-        "//private/markers:marker_4": "//:tzdata",
++        "//private/markers:marker_1": "//:tzdata",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -298,30 +265,6 @@ py_library(
+ )
+ 
+ 
+-# scc: exceptiongroup__1_3_1
+-
+-
+-alias(
+-    name = "_maybe__exceptiongroup__1_3_1__typing_extensions",
+-    actual = select({
+-        "//private/markers:marker_5": "//:typing_extensions",
+-        "//private/markers:marker_6": "//:typing_extensions",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-py_library(
+-    name = "exceptiongroup__1_3_1",
+-    deps = [
+-        "@whl_install__rules_py__exceptiongroup__1_3_1//:install",
+-        ":_maybe__exceptiongroup__1_3_1__typing_extensions",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ # scc: fqdn__1_5_1
+ 
+ 
+@@ -397,30 +340,6 @@ py_library(
+ )
+ 
+ 
+-# scc: importlib_metadata__8_7_1
+-
+-
+-alias(
+-    name = "_maybe__importlib_metadata__8_7_1__zipp",
+-    actual = select({
+-        "//private/markers:marker_2": "//:zipp",
+-        "//private/markers:marker_6": "//:zipp",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-py_library(
+-    name = "importlib_metadata__8_7_1",
+-    deps = [
+-        "@whl_install__rules_py__importlib_metadata__8_7_1//:install",
+-        ":_maybe__importlib_metadata__8_7_1__zipp",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ # scc: iniconfig__2_0_0
+ 
+ 
+@@ -522,21 +441,10 @@ py_library(
+ # scc: maturin__1_11_5
+ 
+ 
+-alias(
+-    name = "_maybe__maturin__1_11_5__tomli",
+-    actual = select({
+-        "//private/markers:marker_0": "//:tomli",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ py_library(
+     name = "maturin__1_11_5",
+     deps = [
+         "@whl_install__rules_py__maturin__1_11_5//:install",
+-        ":_maybe__maturin__1_11_5__tomli",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -572,7 +480,7 @@ py_library(
+ alias(
+     name = "_maybe__neptune__1_10_2__setuptools",
+     actual = select({
+-        "//private/markers:marker_7": "//:setuptools",
++        "//private/markers:marker_2": "//:setuptools",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -737,27 +645,7 @@ py_library(
+ alias(
+     name = "_maybe__pytest__8_1_1__colorama",
+     actual = select({
+-        "//private/markers:marker_4": "//:colorama",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__pytest__8_1_1__exceptiongroup",
+-    actual = select({
+-        "//private/markers:marker_0": "//:exceptiongroup",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__pytest__8_1_1__tomli",
+-    actual = select({
+-        "//private/markers:marker_0": "//:tomli",
++        "//private/markers:marker_1": "//:colorama",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -769,11 +657,9 @@ py_library(
+     deps = [
+         "@whl_install__rules_py__pytest__8_1_1//:install",
+         ":_maybe__pytest__8_1_1__colorama",
+-        ":_maybe__pytest__8_1_1__exceptiongroup",
+         "//:iniconfig",
+         "//:packaging",
+         "//:pluggy",
+-        ":_maybe__pytest__8_1_1__tomli",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -1023,18 +909,6 @@ py_library(
+ )
+ 
+ 
+-# scc: tomli__2_4_0
+-
+-
+-py_library(
+-    name = "tomli__2_4_0",
+-    deps = [
+-        "@whl_install__rules_py__tomli__2_4_0//:install",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ # scc: types_python_dateutil__2_9_0_20240316
+ 
+ 
+@@ -1131,18 +1005,6 @@ py_library(
+ )
+ 
+ 
+-# scc: zipp__3_23_0
+-
+-
+-py_library(
+-    name = "zipp__3_23_0",
+-    deps = [
+-        "@whl_install__rules_py__zipp__3_23_0//:install",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ exports_files(
+     ["BUILD.bazel"],
+     visibility = ["//visibility:public"],
+diff --git a/uv/private/uv_hub/snapshots/pypi.defs.bzl b/uv/private/uv_hub/snapshots/pypi.defs.bzl
+index 057d428c37f260e204ef0c5c537d8f05eddddbc4..c1ecb4cf682097fb1c15771f86127241849e5a8d 100644
+--- a/uv/private/uv_hub/snapshots/pypi.defs.bzl
++++ b/uv/private/uv_hub/snapshots/pypi.defs.bzl
+@@ -44,14 +44,12 @@ _DEPS_BY_GROUP = {
+         "@@+uv+pypi//coverage:pkg",
+         "@@+uv+pypi//cowsay:pkg",
+         "@@+uv+pypi//django:pkg",
+-        "@@+uv+pypi//exceptiongroup:pkg",
+         "@@+uv+pypi//fqdn:pkg",
+         "@@+uv+pypi//ftfy:pkg",
+         "@@+uv+pypi//future:pkg",
+         "@@+uv+pypi//gitdb:pkg",
+         "@@+uv+pypi//gitpython:pkg",
+         "@@+uv+pypi//idna:pkg",
+-        "@@+uv+pypi//importlib_metadata:pkg",
+         "@@+uv+pypi//iniconfig:pkg",
+         "@@+uv+pypi//isoduration:pkg",
+         "@@+uv+pypi//jmespath:pkg",
+@@ -92,7 +90,6 @@ _DEPS_BY_GROUP = {
+         "@@+uv+pypi//snakesay:pkg",
+         "@@+uv+pypi//sqlparse:pkg",
+         "@@+uv+pypi//swagger_spec_validator:pkg",
+-        "@@+uv+pypi//tomli:pkg",
+         "@@+uv+pypi//types_python_dateutil:pkg",
+         "@@+uv+pypi//typing_extensions:pkg",
+         "@@+uv+pypi//tzdata:pkg",
+@@ -101,7 +98,6 @@ _DEPS_BY_GROUP = {
+         "@@+uv+pypi//wcwidth:pkg",
+         "@@+uv+pypi//webcolors:pkg",
+         "@@+uv+pypi//websocket_client:pkg",
+-        "@@+uv+pypi//zipp:pkg",
+     ],
+ }
+ 
+diff --git a/uv/private/uv_hub/snapshots/pypi.requirements.bzl b/uv/private/uv_hub/snapshots/pypi.requirements.bzl
+index 3eb65ff1ef81a08b1593b5b133a87e9ded6fd5b2..0f912ffa57db1c0b71c2cff788d294c6fd7f0fb8 100644
+--- a/uv/private/uv_hub/snapshots/pypi.requirements.bzl
++++ b/uv/private/uv_hub/snapshots/pypi.requirements.bzl
+@@ -1,9 +1,9 @@
+ 
+ load("@rules_py//uv/private:normalize_name.bzl", "normalize_name")
+ 
+-all_requirements = ["@@+uv+pypi//arrow:pkg", "@@+uv+pypi//asgiref:pkg", "@@+uv+pypi//attrs:pkg", "@@+uv+pypi//bazel_runfiles:pkg", "@@+uv+pypi//boto3:pkg", "@@+uv+pypi//botocore:pkg", "@@+uv+pypi//bravado:pkg", "@@+uv+pypi//bravado_core:pkg", "@@+uv+pypi//build:pkg", "@@+uv+pypi//certifi:pkg", "@@+uv+pypi//charset_normalizer:pkg", "@@+uv+pypi//click:pkg", "@@+uv+pypi//colorama:pkg", "@@+uv+pypi//coverage:pkg", "@@+uv+pypi//cowsay:pkg", "@@+uv+pypi//django:pkg", "@@+uv+pypi//exceptiongroup:pkg", "@@+uv+pypi//fqdn:pkg", "@@+uv+pypi//ftfy:pkg", "@@+uv+pypi//future:pkg", "@@+uv+pypi//gitdb:pkg", "@@+uv+pypi//gitpython:pkg", "@@+uv+pypi//idna:pkg", "@@+uv+pypi//importlib_metadata:pkg", "@@+uv+pypi//iniconfig:pkg", "@@+uv+pypi//isoduration:pkg", "@@+uv+pypi//jmespath:pkg", "@@+uv+pypi//jsonpointer:pkg", "@@+uv+pypi//jsonref:pkg", "@@+uv+pypi//jsonschema:pkg", "@@+uv+pypi//jsonschema_specifications:pkg", "@@+uv+pypi//maturin:pkg", "@@+uv+pypi//monotonic:pkg", "@@+uv+pypi//msgpack:pkg", "@@+uv+pypi//neptune:pkg", "@@+uv+pypi//numpy:pkg", "@@+uv+pypi//oauthlib:pkg", "@@+uv+pypi//packaging:pkg", "@@+uv+pypi//pandas:pkg", "@@+uv+pypi//pillow:pkg", "@@+uv+pypi//pkg:pkg", "@@+uv+pypi//pluggy:pkg", "@@+uv+pypi//psutil:pkg", "@@+uv+pypi//pyjwt:pkg", "@@+uv+pypi//pyproject_hooks:pkg", "@@+uv+pypi//pytest:pkg", "@@+uv+pypi//python_dateutil:pkg", "@@+uv+pypi//pytz:pkg", "@@+uv+pypi//pyyaml:pkg", "@@+uv+pypi//referencing:pkg", "@@+uv+pypi//requests:pkg", "@@+uv+pypi//requests_oauthlib:pkg", "@@+uv+pypi//rfc3339_validator:pkg", "@@+uv+pypi//rfc3986_validator:pkg", "@@+uv+pypi//rpds_py:pkg", "@@+uv+pypi//rules_py:pkg", "@@+uv+pypi//s3transfer:pkg", "@@+uv+pypi//setuptools:pkg", "@@+uv+pypi//simplejson:pkg", "@@+uv+pypi//six:pkg", "@@+uv+pypi//smmap:pkg", "@@+uv+pypi//snakesay:pkg", "@@+uv+pypi//sqlparse:pkg", "@@+uv+pypi//swagger_spec_validator:pkg", "@@+uv+pypi//tomli:pkg", "@@+uv+pypi//types_python_dateutil:pkg", "@@+uv+pypi//typing_extensions:pkg", "@@+uv+pypi//tzdata:pkg", "@@+uv+pypi//uri_template:pkg", "@@+uv+pypi//urllib3:pkg", "@@+uv+pypi//wcwidth:pkg", "@@+uv+pypi//webcolors:pkg", "@@+uv+pypi//websocket_client:pkg", "@@+uv+pypi//zipp:pkg"]
++all_requirements = ["@@+uv+pypi//arrow:pkg", "@@+uv+pypi//asgiref:pkg", "@@+uv+pypi//attrs:pkg", "@@+uv+pypi//bazel_runfiles:pkg", "@@+uv+pypi//boto3:pkg", "@@+uv+pypi//botocore:pkg", "@@+uv+pypi//bravado:pkg", "@@+uv+pypi//bravado_core:pkg", "@@+uv+pypi//build:pkg", "@@+uv+pypi//certifi:pkg", "@@+uv+pypi//charset_normalizer:pkg", "@@+uv+pypi//click:pkg", "@@+uv+pypi//colorama:pkg", "@@+uv+pypi//coverage:pkg", "@@+uv+pypi//cowsay:pkg", "@@+uv+pypi//django:pkg", "@@+uv+pypi//fqdn:pkg", "@@+uv+pypi//ftfy:pkg", "@@+uv+pypi//future:pkg", "@@+uv+pypi//gitdb:pkg", "@@+uv+pypi//gitpython:pkg", "@@+uv+pypi//idna:pkg", "@@+uv+pypi//iniconfig:pkg", "@@+uv+pypi//isoduration:pkg", "@@+uv+pypi//jmespath:pkg", "@@+uv+pypi//jsonpointer:pkg", "@@+uv+pypi//jsonref:pkg", "@@+uv+pypi//jsonschema:pkg", "@@+uv+pypi//jsonschema_specifications:pkg", "@@+uv+pypi//maturin:pkg", "@@+uv+pypi//monotonic:pkg", "@@+uv+pypi//msgpack:pkg", "@@+uv+pypi//neptune:pkg", "@@+uv+pypi//numpy:pkg", "@@+uv+pypi//oauthlib:pkg", "@@+uv+pypi//packaging:pkg", "@@+uv+pypi//pandas:pkg", "@@+uv+pypi//pillow:pkg", "@@+uv+pypi//pkg:pkg", "@@+uv+pypi//pluggy:pkg", "@@+uv+pypi//psutil:pkg", "@@+uv+pypi//pyjwt:pkg", "@@+uv+pypi//pyproject_hooks:pkg", "@@+uv+pypi//pytest:pkg", "@@+uv+pypi//python_dateutil:pkg", "@@+uv+pypi//pytz:pkg", "@@+uv+pypi//pyyaml:pkg", "@@+uv+pypi//referencing:pkg", "@@+uv+pypi//requests:pkg", "@@+uv+pypi//requests_oauthlib:pkg", "@@+uv+pypi//rfc3339_validator:pkg", "@@+uv+pypi//rfc3986_validator:pkg", "@@+uv+pypi//rpds_py:pkg", "@@+uv+pypi//rules_py:pkg", "@@+uv+pypi//s3transfer:pkg", "@@+uv+pypi//setuptools:pkg", "@@+uv+pypi//simplejson:pkg", "@@+uv+pypi//six:pkg", "@@+uv+pypi//smmap:pkg", "@@+uv+pypi//snakesay:pkg", "@@+uv+pypi//sqlparse:pkg", "@@+uv+pypi//swagger_spec_validator:pkg", "@@+uv+pypi//types_python_dateutil:pkg", "@@+uv+pypi//typing_extensions:pkg", "@@+uv+pypi//tzdata:pkg", "@@+uv+pypi//uri_template:pkg", "@@+uv+pypi//urllib3:pkg", "@@+uv+pypi//wcwidth:pkg", "@@+uv+pypi//webcolors:pkg", "@@+uv+pypi//websocket_client:pkg"]
+ 
+-all_whl_requirements_by_package = {"arrow": "@@+uv+pypi//arrow:whl", "asgiref": "@@+uv+pypi//asgiref:whl", "attrs": "@@+uv+pypi//attrs:whl", "bazel_runfiles": "@@+uv+pypi//bazel_runfiles:whl", "boto3": "@@+uv+pypi//boto3:whl", "botocore": "@@+uv+pypi//botocore:whl", "bravado": "@@+uv+pypi//bravado:whl", "bravado_core": "@@+uv+pypi//bravado_core:whl", "build": "@@+uv+pypi//build:whl", "certifi": "@@+uv+pypi//certifi:whl", "charset_normalizer": "@@+uv+pypi//charset_normalizer:whl", "click": "@@+uv+pypi//click:whl", "colorama": "@@+uv+pypi//colorama:whl", "coverage": "@@+uv+pypi//coverage:whl", "cowsay": "@@+uv+pypi//cowsay:whl", "django": "@@+uv+pypi//django:whl", "exceptiongroup": "@@+uv+pypi//exceptiongroup:whl", "fqdn": "@@+uv+pypi//fqdn:whl", "ftfy": "@@+uv+pypi//ftfy:whl", "future": "@@+uv+pypi//future:whl", "gitdb": "@@+uv+pypi//gitdb:whl", "gitpython": "@@+uv+pypi//gitpython:whl", "idna": "@@+uv+pypi//idna:whl", "importlib_metadata": "@@+uv+pypi//importlib_metadata:whl", "iniconfig": "@@+uv+pypi//iniconfig:whl", "isoduration": "@@+uv+pypi//isoduration:whl", "jmespath": "@@+uv+pypi//jmespath:whl", "jsonpointer": "@@+uv+pypi//jsonpointer:whl", "jsonref": "@@+uv+pypi//jsonref:whl", "jsonschema": "@@+uv+pypi//jsonschema:whl", "jsonschema_specifications": "@@+uv+pypi//jsonschema_specifications:whl", "maturin": "@@+uv+pypi//maturin:whl", "monotonic": "@@+uv+pypi//monotonic:whl", "msgpack": "@@+uv+pypi//msgpack:whl", "neptune": "@@+uv+pypi//neptune:whl", "numpy": "@@+uv+pypi//numpy:whl", "oauthlib": "@@+uv+pypi//oauthlib:whl", "packaging": "@@+uv+pypi//packaging:whl", "pandas": "@@+uv+pypi//pandas:whl", "pillow": "@@+uv+pypi//pillow:whl", "pkg": "@@+uv+pypi//pkg:whl", "pluggy": "@@+uv+pypi//pluggy:whl", "psutil": "@@+uv+pypi//psutil:whl", "pyjwt": "@@+uv+pypi//pyjwt:whl", "pyproject_hooks": "@@+uv+pypi//pyproject_hooks:whl", "pytest": "@@+uv+pypi//pytest:whl", "python_dateutil": "@@+uv+pypi//python_dateutil:whl", "pytz": "@@+uv+pypi//pytz:whl", "pyyaml": "@@+uv+pypi//pyyaml:whl", "referencing": "@@+uv+pypi//referencing:whl", "requests": "@@+uv+pypi//requests:whl", "requests_oauthlib": "@@+uv+pypi//requests_oauthlib:whl", "rfc3339_validator": "@@+uv+pypi//rfc3339_validator:whl", "rfc3986_validator": "@@+uv+pypi//rfc3986_validator:whl", "rpds_py": "@@+uv+pypi//rpds_py:whl", "rules_py": "@@+uv+pypi//rules_py:whl", "s3transfer": "@@+uv+pypi//s3transfer:whl", "setuptools": "@@+uv+pypi//setuptools:whl", "simplejson": "@@+uv+pypi//simplejson:whl", "six": "@@+uv+pypi//six:whl", "smmap": "@@+uv+pypi//smmap:whl", "snakesay": "@@+uv+pypi//snakesay:whl", "sqlparse": "@@+uv+pypi//sqlparse:whl", "swagger_spec_validator": "@@+uv+pypi//swagger_spec_validator:whl", "tomli": "@@+uv+pypi//tomli:whl", "types_python_dateutil": "@@+uv+pypi//types_python_dateutil:whl", "typing_extensions": "@@+uv+pypi//typing_extensions:whl", "tzdata": "@@+uv+pypi//tzdata:whl", "uri_template": "@@+uv+pypi//uri_template:whl", "urllib3": "@@+uv+pypi//urllib3:whl", "wcwidth": "@@+uv+pypi//wcwidth:whl", "webcolors": "@@+uv+pypi//webcolors:whl", "websocket_client": "@@+uv+pypi//websocket_client:whl", "zipp": "@@+uv+pypi//zipp:whl"}
++all_whl_requirements_by_package = {"arrow": "@@+uv+pypi//arrow:whl", "asgiref": "@@+uv+pypi//asgiref:whl", "attrs": "@@+uv+pypi//attrs:whl", "bazel_runfiles": "@@+uv+pypi//bazel_runfiles:whl", "boto3": "@@+uv+pypi//boto3:whl", "botocore": "@@+uv+pypi//botocore:whl", "bravado": "@@+uv+pypi//bravado:whl", "bravado_core": "@@+uv+pypi//bravado_core:whl", "build": "@@+uv+pypi//build:whl", "certifi": "@@+uv+pypi//certifi:whl", "charset_normalizer": "@@+uv+pypi//charset_normalizer:whl", "click": "@@+uv+pypi//click:whl", "colorama": "@@+uv+pypi//colorama:whl", "coverage": "@@+uv+pypi//coverage:whl", "cowsay": "@@+uv+pypi//cowsay:whl", "django": "@@+uv+pypi//django:whl", "fqdn": "@@+uv+pypi//fqdn:whl", "ftfy": "@@+uv+pypi//ftfy:whl", "future": "@@+uv+pypi//future:whl", "gitdb": "@@+uv+pypi//gitdb:whl", "gitpython": "@@+uv+pypi//gitpython:whl", "idna": "@@+uv+pypi//idna:whl", "iniconfig": "@@+uv+pypi//iniconfig:whl", "isoduration": "@@+uv+pypi//isoduration:whl", "jmespath": "@@+uv+pypi//jmespath:whl", "jsonpointer": "@@+uv+pypi//jsonpointer:whl", "jsonref": "@@+uv+pypi//jsonref:whl", "jsonschema": "@@+uv+pypi//jsonschema:whl", "jsonschema_specifications": "@@+uv+pypi//jsonschema_specifications:whl", "maturin": "@@+uv+pypi//maturin:whl", "monotonic": "@@+uv+pypi//monotonic:whl", "msgpack": "@@+uv+pypi//msgpack:whl", "neptune": "@@+uv+pypi//neptune:whl", "numpy": "@@+uv+pypi//numpy:whl", "oauthlib": "@@+uv+pypi//oauthlib:whl", "packaging": "@@+uv+pypi//packaging:whl", "pandas": "@@+uv+pypi//pandas:whl", "pillow": "@@+uv+pypi//pillow:whl", "pkg": "@@+uv+pypi//pkg:whl", "pluggy": "@@+uv+pypi//pluggy:whl", "psutil": "@@+uv+pypi//psutil:whl", "pyjwt": "@@+uv+pypi//pyjwt:whl", "pyproject_hooks": "@@+uv+pypi//pyproject_hooks:whl", "pytest": "@@+uv+pypi//pytest:whl", "python_dateutil": "@@+uv+pypi//python_dateutil:whl", "pytz": "@@+uv+pypi//pytz:whl", "pyyaml": "@@+uv+pypi//pyyaml:whl", "referencing": "@@+uv+pypi//referencing:whl", "requests": "@@+uv+pypi//requests:whl", "requests_oauthlib": "@@+uv+pypi//requests_oauthlib:whl", "rfc3339_validator": "@@+uv+pypi//rfc3339_validator:whl", "rfc3986_validator": "@@+uv+pypi//rfc3986_validator:whl", "rpds_py": "@@+uv+pypi//rpds_py:whl", "rules_py": "@@+uv+pypi//rules_py:whl", "s3transfer": "@@+uv+pypi//s3transfer:whl", "setuptools": "@@+uv+pypi//setuptools:whl", "simplejson": "@@+uv+pypi//simplejson:whl", "six": "@@+uv+pypi//six:whl", "smmap": "@@+uv+pypi//smmap:whl", "snakesay": "@@+uv+pypi//snakesay:whl", "sqlparse": "@@+uv+pypi//sqlparse:whl", "swagger_spec_validator": "@@+uv+pypi//swagger_spec_validator:whl", "types_python_dateutil": "@@+uv+pypi//types_python_dateutil:whl", "typing_extensions": "@@+uv+pypi//typing_extensions:whl", "tzdata": "@@+uv+pypi//tzdata:whl", "uri_template": "@@+uv+pypi//uri_template:whl", "urllib3": "@@+uv+pypi//urllib3:whl", "wcwidth": "@@+uv+pypi//wcwidth:whl", "webcolors": "@@+uv+pypi//webcolors:whl", "websocket_client": "@@+uv+pypi//websocket_client:whl"}
+ 
+ all_whl_requirements = all_whl_requirements_by_package.values()
+ 
+diff --git a/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel b/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel
+index 94a511ce57aa364b68d8fbc579fc0652d3319774..c793a878b8f067f801b60c196ea90f213a592986 100644
+--- a/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel
+@@ -39,14 +39,6 @@ select_chain(
+        "@rules_py_pip_configurations//:cp311-musllinux_1_1_x86_64-cp311": "@whl__numpy__60dedbb91afcbfdc//:whl",
+        "@rules_py_pip_configurations//:cp311-win32-cp311": "@whl__numpy__1af303d6b2210eb8//:whl",
+        "@rules_py_pip_configurations//:cp311-win_amd64-cp311": "@whl__numpy__cd25bcecc4974d09//:whl",
+-       "@rules_py_pip_configurations//:cp310-macosx_11_0_arm64-cp310": "@whl__numpy__2e4ee3380d6de9c9//:whl",
+-       "@rules_py_pip_configurations//:cp310-macosx_10_9_x86_64-cp310": "@whl__numpy__9ff0f4f29c51e280//:whl",
+-       "@rules_py_pip_configurations//:cp310-manylinux_2_17_aarch64-cp310": "@whl__numpy__d209d8969599b27a//:whl",
+-       "@rules_py_pip_configurations//:cp310-manylinux_2_17_x86_64-cp310": "@whl__numpy__ffa75af20b44f8db//:whl",
+-       "@rules_py_pip_configurations//:cp310-musllinux_1_1_aarch64-cp310": "@whl__numpy__62b8e4b1e28009ef//:whl",
+-       "@rules_py_pip_configurations//:cp310-musllinux_1_1_x86_64-cp310": "@whl__numpy__a4abb4f9001ad285//:whl",
+-       "@rules_py_pip_configurations//:cp310-win32-cp310": "@whl__numpy__bfe25acf8b437eb2//:whl",
+-       "@rules_py_pip_configurations//:cp310-win_amd64-cp310": "@whl__numpy__b97fe8060236edf3//:whl",
+    },
+    default_target = ":whl_default",
+    visibility = ["//visibility:public"],
