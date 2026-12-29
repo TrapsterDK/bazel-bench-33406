@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+#
+# Test runner functions for rules_scala integration tests.
+#
+# Supports the following env vars:
+#
+# - `RULES_SCALA_TEST_ONLY`: Run a specific test by name. Emits full Bazel
+#   output, without having to search for it and recreate its command line.
+#
+# - `RULES_SCALA_TEST_REGEX`: Run only tests matching the regular expression.
+#   Does not show full Bazel output by default.
+#
+# - `RULES_SCALA_TEST_VERBOSE`: Set to a nonempty string to see verbose output
+#   for all tests.
+#
+# Skips test cases whose name begins with `_` unless those tests match
+# `RULES_SCALA_TEST_ONLY` or `RULES_SCALA_TEST_REGEX`.
+
+set -euo pipefail
+
+NC='\033[0m'
+GREEN='\033[0;32m'
+RED='\033[0;31m'
+YELLOW='\033[0;33m'
+
+RULES_SCALA_TEST_ONLY="${RULES_SCALA_TEST_ONLY:-}"
+RULES_SCALA_TEST_VERBOSE="${RULES_SCALA_TEST_VERBOSE:-}"
+RULES_SCALA_TEST_REGEX="${RULES_SCALA_TEST_REGEX:-}"
+
+_skip_test() {
+  local test_name="$1"
+
+  # This allows us to run a single test case with full Bazel output without
+  # having to search for it and recreate its command line.
+  if [[ -n "$RULES_SCALA_TEST_ONLY" &&
+        "$test_name" != "$RULES_SCALA_TEST_ONLY" ]]; then
+    return
+
+  # Same as above, but for multiple tests, and without full output by default.
+  elif [[ -n "$RULES_SCALA_TEST_REGEX" &&
+        ! "$test_name" =~ $RULES_SCALA_TEST_REGEX ]]; then
+    return
+
+  # Only skips a test if it wasn't specifically identified by name or regex.
+  elif [[ -z "${RULES_SCALA_TEST_ONLY}${RULES_SCALA_TEST_REGEX}" &&
+      "${test_name:0:1}" == '_' ]]; then
+    echo -e "${YELLOW}skipping test ${test_name}${NC}"
+    return
+  fi
+
+  return 1
+}
+
+run_test_ci() {
+  # spawns the test to new process
+  local TEST_ARG=$@
+
+  if _skip_test "$TEST_ARG"; then
+    return
+  fi
+
+  local log_file=output_$$.log
+  echo "running test $TEST_ARG"
+  eval $TEST_ARG &>$log_file &
+  local test_pid=$!
+
+  SECONDS=0
+  test_pulse_printer "$test_pid" "${TEST_TIMEOUT:-60}" $TEST_ARG &
+
+  local pulse_printer_pid=$!
+  local result
+
+  {
+    wait $test_pid 2>/dev/null
+    result=$?
+    kill $pulse_printer_pid && wait $pulse_printer_pid 2>/dev/null || true
+  } || return 1
+
+  local DURATION=$SECONDS
+  if [[ $result -eq 0 ]]; then
+    echo -e "\n${GREEN}Test \"$TEST_ARG\" successful ($DURATION sec) $NC"
+  else
+    echo -e "\nLog:\n"
+    cat $log_file
+    echo -e "\n${RED}Test \"$TEST_ARG\" failed $NC ($DURATION sec) $NC"
+  fi
+  return $result
+}
+
+test_pulse_printer() {
+  # makes sure something is printed to stdout while test is running
+  local test_pid="$1"
+  shift
+  local timeout="$1" # in minutes
+  shift
+  local count=0
+
+  # clear the line
+  echo -e "\n"
+
+  while [[ $count -lt $timeout ]]; do
+    count=$(($count + 1))
+    echo -ne "Still running: \"$@\"\r"
+    sleep 60
+  done
+
+  echo -e "\n${RED}Timeout (${timeout} minutes) reached. Terminating \"$@\"${NC}\n"
+  kill -9 $test_pid
+}
+
+verbose_test_output() {
+  [[ -n "${RULES_SCALA_TEST_VERBOSE}${RULES_SCALA_TEST_ONLY}" ]]
+}
+
+run_test_local() {
+  # runs the tests locally
+  set +e
+  local TEST_ARG=$@
+  local RES=''
+
+  if _skip_test "$TEST_ARG"; then
+    return
+  fi
+
+  echo "running test $TEST_ARG"
+  SECONDS=0
+
+  if verbose_test_output; then
+    "$@"
+  else
+    RES="$("$@" 2>&1)"
+  fi
+
+  local RESPONSE_CODE="$?"
+  local DURATION="$SECONDS"
+
+  if [[ $RESPONSE_CODE -eq 0 ]]; then
+    echo -e "${GREEN} Test \"$TEST_ARG\" successful ($DURATION sec) $NC"
+    if [[ -n "$RULES_SCALA_TEST_ONLY" ]]; then
+      exit
+    fi
+
+  else
+    if [[ -n "$RES" ]]; then
+      echo -e "\nLog:\n"
+      echo "$RES"
+    fi
+    echo -e "${RED} Test \"$TEST_ARG\" failed $NC ($DURATION sec) $NC"
+    exit $RESPONSE_CODE
+  fi
+}
+
+get_test_runner() {
+  local test_env="$1"
+  if [[ "${test_env}" != "ci" && "${test_env}" != "local" ]]; then
+    echo -e "${RED}test_env must be either 'local' or 'ci'"
+    exit 1
+  fi
+  echo "run_test_${test_env}"
+}
+
+# Creates a temporary directory for the test file and changes into it.
+#
+# `$PWD` will be this new test directory upon returning.
+#
+# Args:
+#   root_dir: the root directory of the repository
+#   test_file_name: the name of the test file
+setup_test_tmpdir_for_file() {
+  local root_dir="$1"
+  local test_file_name="${2##*/}"
+  local test_tmpdir="${root_dir}/tmp/${test_file_name%.*}"
+
+  mkdir -p "$test_tmpdir"
+  cd "$test_tmpdir"
+}
+
+# Cleans the Bazel workspace, removes the test dir, and restores `$PWD`.
+#
+# Args:
+#   original_dir: `$PWD` at the start of `setup_test_tmpdir_for_file()`
+#   test_tmpdir: `$PWD` at the end of `setup_test_tmpdir_for_file()`
+teardown_test_tmpdir() {
+    local original_dir="$1"
+    local test_tmpdir="$2"
+
+    bazel clean --expunge_async 2>/dev/null
+    cd "$original_dir"
+    rm -rf "$test_tmpdir"
+}
+
+# Converts a path to a Windows path if running under MSYS2.
+#
+# Prints the path unaltered otherwise. Necessary to avoid breakages like:
+#
+# - https://github.com/bazelbuild/continuous-integration/issues/2445
+# - https://github.com/bazelbuild/bazel/issues/28406
+#
+# See: https://www.msys2.org/docs/filesystem-paths/
+#
+# Args:
+#   path to convert
+convert_msys2_path() {
+  local path="$1"
+
+  # Bazel stores paths using Unix style forward slashes, so it interprets
+  # Windows path strings that use backslashes as relative:
+  #
+  # - https://bazel.build/rules/windows#paths
+  #
+  # This is why we invoke `cygpath -m`, which emits forward slashes, instead of
+  # `cygpath -w`.
+  if command -v cygpath >/dev/null; then
+    path="$(cygpath -m "$path")"
+  fi
+  printf "$path"
+}
+
+# Runs test cases extracted from a file whose name matches `test_*() {`.
+#
+# To skip a test, add a `_` prefix to its function name.
+#
+# Args:
+#   test_source: path to the source file containing test functions
+#   runner: the result from `get_test_runner()`
+run_tests() {
+  local test_source="$1"
+  local runner="$2"
+
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^(_?test_[A-Za-z0-9_]+)\(\)\ ?\{$ ]]; then
+      "$runner" "${BASH_REMATCH[1]}"
+    fi
+  done <"$test_source"
+}

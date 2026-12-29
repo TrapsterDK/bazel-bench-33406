@@ -1,0 +1,1 @@
+buildozer 'add deps //test/missing_direct_deps/internal_deps:transitive_dependency' //test/missing_direct_deps/internal_deps:transitive_dependency_user
