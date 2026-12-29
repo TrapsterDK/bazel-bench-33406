@@ -1,0 +1,1 @@
+buildozer 'add deps @rules_scala_test_maven//:com_google_guava_guava' //test/strict_dependency/filtering:b

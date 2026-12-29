@@ -1,0 +1,12 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_scala//scala_proto:scala_proto.bzl", "scala_proto_library")
+
+proto_library(
+    name = "proto",
+    srcs = ["test.proto"],
+)
+
+scala_proto_library(
+    name = "scala",
+    deps = [":proto"],
+)
