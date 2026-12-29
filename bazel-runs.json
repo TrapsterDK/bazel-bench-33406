@@ -1,16 +1,9 @@
 [
  {
-  "name": "cheaper windows-2022",
+  "name": "cheaper macos-26",
   "repo": "bazelbuild/bazel",
   "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
   "script": "cheaper",
-  "os": "windows-2022"
- },
- {
-  "name": "cheaper macos-15",
-  "repo": "bazelbuild/bazel",
-  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "cheaper",
-  "os": "macos-15"
+  "os": "macos-26"
  }
 ]
