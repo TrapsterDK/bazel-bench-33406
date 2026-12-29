@@ -1,0 +1,109 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+
+# The `host` alias of the band a host tool is taken from, which `host_tool_pack`
+# sets from the target framework. Not scoped to the target, as it has to
+# survive the exec transition to the pack.
+label_setting(
+    name = "host_tool_band",
+    build_setting_default = ":no_host_tool",
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+# The label setting needs a default, and `host_tool_pack` always transitions
+# away from it.
+filegroup(
+    name = "no_host_tool",
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "rids",
+    srcs = ["rids.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "pack_bands",
+    srcs = ["pack_bands.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [":frameworks"],
+)
+
+bzl_library(
+    name = "implicit_usings",
+    srcs = ["implicit_usings.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        ":packs",
+        "//dotnet/private:xml",
+    ],
+)
+
+bzl_library(
+    name = "packs",
+    srcs = ["packs.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [":pack_bands"],
+)
+
+bzl_library(
+    name = "pack_repos",
+    srcs = ["pack_repos.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        ":pack_bands",
+        ":packs",
+        ":releases",
+        "//dotnet/private/paket:feed",
+        "//dotnet/private/rules/nuget:nuget_repo",
+        "@bazel_skylib//lib:collections",
+    ],
+)
+
+bzl_library(
+    name = "sdk_too_old",
+    srcs = ["sdk_too_old.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [":releases"],
+)
+
+bzl_library(
+    name = "tool_pack",
+    srcs = ["tool_pack.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        ":frameworks",
+        ":packs",
+        "//dotnet/private:common",
+        "//dotnet/private:providers",
+    ],
+)
+
+bzl_library(
+    name = "framework_list",
+    srcs = ["framework_list.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "frameworks",
+    srcs = ["frameworks.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "global_json",
+    srcs = ["global_json.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "releases",
+    srcs = ["releases.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        ":frameworks",
+        "//dotnet/private:semver",
+        "//dotnet/private:toolchains_repo",
+    ],
+)

@@ -1,0 +1,29 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load(":targeting_pack.bzl", "targeting_pack")
+
+label_setting(
+    name = "targeting_pack",
+    build_setting_default = ":empty_pack",
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# This target is only for the default value of the label setting
+# and the transition should always transition from it to something else
+targeting_pack(
+    name = "empty_pack",
+    packs = [],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "targeting_pack_transition",
+    srcs = ["targeting_pack_transition.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        "//dotnet/private/sdk:frameworks",
+        "//dotnet/private/sdk:packs",
+        "//dotnet/private/transitions:common",
+        "@bazel_skylib//lib:dicts",
+    ],
+)

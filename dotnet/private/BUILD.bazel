@@ -1,0 +1,248 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load(
+    "//dotnet/private/sdk:packs.bzl",
+    "CROSSGEN2_PACK_LOOKUP_TABLE",
+    "ILCOMPILER_PACK_LOOKUP_TABLE",
+    "NEWEST_BAND",
+    "WASM_PACK_REPO",
+    "WASM_RID",
+    "wasm_pack_tfms",
+    "wasm_tool_pack_names",
+)
+load("//dotnet/private/sdk:tool_pack.bzl", "host_tool_pack")
+
+exports_files(
+    [
+        "launcher.sh.tpl",
+        "launcher.bat.tpl",
+        "launcher_netfx.sh.tpl",
+        "launcher_netfx.bat.tpl",
+        "tool_launcher.sh.tpl",
+        "tool_launcher.bat.tpl",
+        "devserver.sh.tpl",
+        "devserver.bat.tpl",
+        "nuget_push.sh.tpl",
+        "nuget_push.bat.tpl",
+        "compiler_wrapper.sh",
+        "compiler_wrapper.bat",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "common",
+    srcs = ["common.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = [
+        ":nuget_version",
+        ":providers",
+        ":semver",
+        "//dotnet/private/sdk:frameworks",
+        "//dotnet/private/sdk:packs",
+        "//dotnet/private/sdk:rids",
+        "@bazel_skylib//lib:sets",
+        "@bazel_skylib//lib:shell",
+        "@bazel_skylib//rules:common_settings",
+    ],
+)
+
+config_setting(
+    name = "linux",
+    constraint_values = [
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "osx",
+    constraint_values = [
+        "@platforms//os:macos",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "windows",
+    constraint_values = [
+        "@platforms//os:windows",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "linux-x64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "linux-arm64",
+    constraint_values = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:linux",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "osx-x64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:macos",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "osx-arm64",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:macos",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "windows-x64",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "windows-arm64",
+    constraint_values = [
+        "@platforms//cpu:arm64",
+        "@platforms//os:windows",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "nuget_version",
+    srcs = ["nuget_version.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "providers",
+    srcs = ["providers.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "resolved_toolchain",
+    srcs = ["resolved_toolchain.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "portable_rids",
+    srcs = ["portable_rids.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+    deps = ["//dotnet/private/sdk:rids"],
+)
+
+bzl_library(
+    name = "semver",
+    srcs = ["semver.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "toolchains_repo",
+    srcs = ["toolchains_repo.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "msbuild_condition",
+    srcs = ["msbuild_condition.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+bzl_library(
+    name = "xml",
+    srcs = ["xml.bzl"],
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+# Stands in for a tool attribute on the rules that build rules_dotnet's own
+# tools, which cannot point at those tools without depending on themselves.
+filegroup(
+    name = "no_tool",
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+# What a framework's band leaves out of the packs below.
+filegroup(
+    name = "no_pack",
+    visibility = ["//dotnet:__subpackages__"],
+)
+
+# The runtime pack a Blazor WebAssembly application runs on, and the packs that
+# publish it, for the framework being published. Behind aliases because a rule
+# attribute default cannot itself be a select, and generated from the band table
+# so that a new framework needs no edit here.
+#
+# Manual, like everything below that picks a band by framework: they only
+# resolve in a configuration the framework was set for, rather than in the
+# default one, whose framework is the newest declared.
+[
+    alias(
+        name = name,
+        actual = select(
+            {
+                "//dotnet:tfm_" + tfm: (
+                    "@{}//{}:{}".format(WASM_PACK_REPO, tfm, target) if target == WASM_RID or target in wasm_tool_pack_names(tfm) else ":no_pack"
+                )
+                for tfm in wasm_pack_tfms()
+            },
+            no_match_error = "Blazor WebAssembly needs {} or newer".format(wasm_pack_tfms()[0]),
+        ),
+        tags = ["manual"],
+        visibility = ["//dotnet:__subpackages__"],
+    )
+    for (name, target) in {
+        "wasm_pack": WASM_RID,
+        "wasm_sdk": "wasm_sdk",
+        "internal_assets": "internal_assets",
+    }.items()
+]
+
+# The tools that run on the SDK's runtime, whatever the framework, so from its
+# own band, as the SDK bundles them.
+[
+    alias(
+        name = name,
+        actual = "@{}//{}:{}".format(WASM_PACK_REPO, NEWEST_BAND, name),
+        visibility = ["//dotnet:__subpackages__"],
+    )
+    for name in [
+        "illink",
+        "devserver",
+    ]
+]
+
+# The crossgen2 pack of the target framework's band, for the machine the build
+# runs on.
+host_tool_pack(
+    name = "crossgen2_pack",
+    bands = CROSSGEN2_PACK_LOOKUP_TABLE,
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+# The ILCompiler pack, chosen the same way as crossgen2 above.
+host_tool_pack(
+    name = "ilcompiler_pack",
+    bands = ILCOMPILER_PACK_LOOKUP_TABLE,
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,146 @@
+# A WPF application and control library. `App.xaml` at the package root is the
+# application definition.
+
+load("//dotnet:defs.bzl", "csharp_binary", "csharp_library", "csharp_nunit_test")
+
+csharp_library(
+    name = "controls",
+    srcs = [
+        "controls/Badge.xaml",
+        "controls/Badge.xaml.cs",
+    ],
+    out = "XamlControls",
+    framework_references = ["Microsoft.WindowsDesktop.App.WPF"],
+    target_frameworks = ["net10.0-windows"],
+)
+
+# .NET Framework targeting packs include WPF, and C++/CLI thunk assemblies
+# (`System.EnterpriseServices.Wrapper.dll`, `System.EnterpriseServices.Thunk.dll`)
+# that PresentationBuildTasks must skip just as csc does. Named as `controls`
+# is, which `xaml_app_net48` references by assembly name.
+csharp_library(
+    name = "controls_net48",
+    srcs = [
+        "controls/Badge.xaml",
+        "controls/Badge.xaml.cs",
+    ],
+    out = "XamlControls",
+    langversion = "10.0",
+    target_frameworks = ["net48"],
+)
+
+# Generated files are named by their path in the package.
+genrule(
+    name = "generated_theme",
+    outs = ["Themes/Generated.xaml"],
+    cmd = """cat > $@ <<'EOF'
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <SolidColorBrush x:Key="Generated" Color="Green" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" />
+</ResourceDictionary>
+EOF""",
+)
+
+genrule(
+    name = "generated_asset",
+    outs = ["Assets/generated.txt"],
+    cmd = "echo generated > $@",
+)
+
+# WPF resources without XAML.
+csharp_library(
+    name = "icons",
+    srcs = ["icons/Icons.cs"],
+    out = "XamlIcons",
+    framework_references = ["Microsoft.WindowsDesktop.App.WPF"],
+    target_frameworks = ["net10.0-windows"],
+    wpf_resources = ["icons/Icons/app.txt"],
+)
+
+# The earliest .NET Framework that compiles XAML. Its targeting pack also ships
+# the Client profile, whose assemblies must not be referenced alongside the
+# full framework's.
+csharp_library(
+    name = "controls_net40",
+    srcs = [
+        "controls/Badge.xaml",
+        "controls/Badge.xaml.cs",
+    ],
+    out = "XamlControls",
+    langversion = "10.0",
+    target_frameworks = ["net40"],
+)
+
+csharp_library(
+    name = "icons_net48",
+    srcs = ["icons/Icons.cs"],
+    out = "XamlIcons",
+    langversion = "10.0",
+    target_frameworks = ["net48"],
+    wpf_resources = ["icons/Icons/app.txt"],
+)
+
+csharp_binary(
+    name = "xaml_app",
+    srcs = [
+        "App.xaml",
+        "App.xaml.cs",
+        "Converters.cs",
+        "Views/MainWindow.xaml",
+        "Views/MainWindow.xaml.cs",
+        ":generated_theme",
+    ],
+    framework_references = ["Microsoft.WindowsDesktop.App.WPF"],
+    target_frameworks = ["net10.0-windows"],
+    winexe = True,
+    wpf_resources = [
+        "Assets/greeting.txt",
+        ":generated_asset",
+    ],
+    deps = [":controls"],
+)
+
+csharp_binary(
+    name = "xaml_app_net48",
+    srcs = [
+        "App.xaml",
+        "App.xaml.cs",
+        "Converters.cs",
+        "Views/MainWindow.xaml",
+        "Views/MainWindow.xaml.cs",
+        ":generated_theme",
+    ],
+    langversion = "10.0",
+    target_frameworks = ["net48"],
+    winexe = True,
+    wpf_resources = [
+        "Assets/greeting.txt",
+        ":generated_asset",
+    ],
+    deps = [":controls_net48"],
+)
+
+csharp_nunit_test(
+    name = "xaml_resources_test",
+    srcs = ["XamlTests.cs"],
+    data = [
+        ":controls",
+        ":controls_net40",
+        ":controls_net48",
+        ":icons",
+        ":icons_net48",
+        ":xaml_app",
+        ":xaml_app_net48",
+    ],
+    target_frameworks = ["net10.0"],
+    deps = ["//tools/runfiles"],
+)
+
+csharp_nunit_test(
+    name = "run_xaml_test",
+    srcs = ["RunXamlTests.cs"],
+    framework_references = ["Microsoft.WindowsDesktop.App.WPF"],
+    nullable = "enable",
+    target_compatible_with = ["@platforms//os:windows"],
+    target_frameworks = ["net10.0-windows"],
+    deps = [":controls"],
+)

@@ -1,0 +1,110 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+load("//dotnet/private:resolved_toolchain.bzl", "resolved_toolchain")
+load(
+    "//dotnet/private/macros:register_rids.bzl",
+    "register_rids",
+)
+load(
+    "//dotnet/private/macros:register_tfms.bzl",
+    "register_tfms",
+)
+load("//dotnet/private/sdk:rids.bzl", "RUNTIME_GRAPH")
+load("//dotnet/private/transitions:common.bzl", "constraints_to_rid")
+
+resolved_toolchain(
+    name = "resolved_toolchain",
+    # Marked manual so that `bazel test //...` passes
+    # even if no toolchain is registered.
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+register_tfms()
+
+register_rids()
+
+# The RID that rules_dotnet's own tools, such as the compiler worker and the
+# .resx tool, are built for, and the //dotnet:rid of a target that nothing above
+# picks one for and whose target platform has none. Defaults to the RID of the host Bazel runs on; set it when the
+# tools run elsewhere, e.g. with remote execution on another OS, or when the
+# host's RID cannot be worked out. It is read here, in a BUILD file, rather
+# than in a .bzl file, so that the rules do not depend on the host.
+string_flag(
+    name = "host_rid",
+    # "" when the host's RID cannot be worked out. The transitions fail if
+    # they need it then.
+    build_setting_default = constraints_to_rid(HOST_CONSTRAINTS),
+    values = sorted(RUNTIME_GRAPH.keys()) + [""],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//dotnet/private/rules/blazor:app",
+        "//dotnet/private/rules/blazor:devserver",
+        "//dotnet/private/rules/common:embed_sources",
+        "//dotnet/private/rules/common:resx",
+        "//dotnet/private/rules/content_files",
+        "//dotnet/private/rules/csharp:binary",
+        "//dotnet/private/rules/csharp:library",
+        "//dotnet/private/rules/csharp:nunit_test",
+        "//dotnet/private/rules/csharp:test",
+        "//dotnet/private/rules/fsharp:binary",
+        "//dotnet/private/rules/fsharp:library",
+        "//dotnet/private/rules/fsharp:nunit_test",
+        "//dotnet/private/rules/fsharp:test",
+        "//dotnet/private/rules/nuget:dotnet_tool",
+        "//dotnet/private/rules/nuget:imports",
+        "//dotnet/private/rules/nuget:nuget_archive",
+        "//dotnet/private/rules/nuget:nuget_repo",
+        "//dotnet/private/rules/nuget_pack",
+        "//dotnet/private/rules/nuget_pack:nuget_push",
+        "//dotnet/private/rules/publish_binary",
+        "//dotnet/private/sdk:packs",
+    ],
+)
+
+bzl_library(
+    name = "repositories",
+    srcs = ["repositories.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//dotnet/private:toolchains_repo",
+        "//dotnet/private/sdk:implicit_usings",
+    ],
+)
+
+bzl_library(
+    name = "extensions",
+    srcs = ["extensions.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":repositories",
+        "//dotnet/private:toolchains_repo",
+        "//dotnet/private/sdk:global_json",
+        "//dotnet/private/sdk:pack_repos",
+        "//dotnet/private/sdk:releases",
+        "@bazel_skylib//lib:collections",
+    ],
+)
+
+bzl_library(
+    name = "paket",
+    srcs = ["paket.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["//dotnet/private/paket:extension"],
+)
+
+exports_files(["defs.bzl"])
+
+bzl_library(
+    name = "toolchain",
+    srcs = ["//dotnet/toolchain:toolchain.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["//dotnet/private/transitions:icu_transition"],
+)

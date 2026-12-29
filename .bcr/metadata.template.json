@@ -1,0 +1,16 @@
+{
+    "homepage": "https://github.com/bazel-contrib/rules_dotnet",
+    "maintainers": [
+        {
+            "name": "Daníel Poul Purkhús",
+            "email": "purkhusid@gmail.com",
+            "github": "purkhusid",
+            "github_user_id": 5622403
+        }
+    ],
+    "repository": [
+        "github:bazel-contrib/rules_dotnet"
+    ],
+    "versions": [],
+    "yanked_versions": {}
+}

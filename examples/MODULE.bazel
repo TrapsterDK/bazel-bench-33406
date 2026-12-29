@@ -1,0 +1,64 @@
+"rules_dotnet examples"
+
+module(
+    name = "rules_dotnet_examples",
+    version = "0.0.0",
+    compatibility_level = 1,
+)
+
+# Only needed to make the Bazel CI RBE config work. Not needed for using rules_dotnet.
+bazel_dep(name = "bazel_ci_rules", version = "1.0.0", dev_dependency = True)
+bazel_dep(name = "platforms", version = "0.0.10", dev_dependency = True)
+bazel_dep(name = "rules_cc", version = "0.2.19", dev_dependency = True)
+
+internal_dev_deps = use_extension("//:internal_dev_deps.bzl", "internal_dev_deps", dev_dependency = True)
+use_repo(internal_dev_deps, "buildkite_config")
+
+bazel_dep(name = "rules_dotnet", version = "0.0.0")
+local_path_override(
+    module_name = "rules_dotnet",
+    path = "..",
+)
+
+dotnet = use_extension("@rules_dotnet//dotnet:extensions.bzl", "dotnet")
+dotnet.toolchain(dotnet_version = "11.0.100")
+use_repo(dotnet, "dotnet_toolchains")
+
+register_toolchains("@dotnet_toolchains//:all")
+
+paket = use_extension("@rules_dotnet//dotnet:paket.bzl", "paket")
+paket.parse(
+    dependencies = "//:paket.dependencies",
+    groups = [
+        "blazor_deps",
+        "bolero_deps",
+        "example_deps",
+    ],
+    lock = "//:paket.lock",
+)
+use_repo(paket, "paket.blazor_deps", "paket.bolero_deps", "paket.example_deps")
+
+# A second lock file, showing that a package group is addressed by its name.
+paket_example = use_extension("@rules_dotnet//dotnet:paket.bzl", "paket")
+paket_example.parse(
+    dependencies = "//paket:paket.dependencies",
+    lock = "//paket:paket.lock",
+)
+use_repo(paket_example, "paket.main", "paket.othergroup")
+
+# Builds the container images in //container_image.
+bazel_dep(name = "rules_img", version = "0.3.22")
+
+pull = use_repo_rule("@rules_img//img:pull.bzl", "pull")
+
+# What a self-contained publish needs from the OS: the native libraries the
+# runtime links against. A framework-dependent one needs the runtime too, from
+# `dotnet/runtime` or `dotnet/aspnet`.
+pull(
+    name = "dotnet_runtime_deps",
+    digest = "sha256:b392cb6e185b0c02cd8066b8b3b2e78d58f7cc15ba5d52ea3e2bfe8f3c0060f9",
+    platforms = ["linux/amd64"],
+    registry = "mcr.microsoft.com",
+    repository = "dotnet/runtime-deps",
+    tag = "11.0",
+)
