@@ -1,0 +1,22 @@
+{
+    "homepage": "https://github.com/bazelbuild/rules_android",
+    "maintainers": [
+        {
+            "email": "tedx@google.com",
+            "github": "ted-xie",
+            "name": "Ted Xie",
+            "github_user_id": 4371677
+        },
+        {
+            "email": "ahumesky@google.com",
+            "github": "ahumesky",
+            "name": "Alex Humesky",
+            "github_user_id": 8110723
+        }
+    ],
+    "repository": [
+        "github:bazelbuild/rules_android"
+    ],
+    "versions": [],
+    "yanked_versions": {}
+}

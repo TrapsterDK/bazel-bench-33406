@@ -1,0 +1,189 @@
+---
+
+matrix:
+  bazel: [
+    8.x,
+    9.x,
+    last_green,
+  ]
+  platform: [
+    ubuntu2404,
+    macos_arm64,
+    # windows # TODO: Windows unit tests don't work yet.
+  ]
+
+workspace_flags: &workspace_flags
+  ? "--enable_bzlmod=false"
+  ? "--enable_workspace=true"
+bzlmod_flags: &bzlmod_flags
+  ? "--enable_bzlmod=true"
+  ? "--enable_workspace=false"
+
+# These flags are used to build the app using the mobile-install aspect
+# Note that this does not actually run an install, just validates
+# that at least the build part of MI works.
+# Note to users: Do NOT run bazel build with these aspect and output_group
+# flags. These are for testing purposes only!
+mi_aspect_flags: &mi_aspect_flags
+  <<: *bzlmod_flags
+  # Do NOT put these in your bazelrc. Do NOT use these for mobile-install or build/run/test commands.
+  ? "--aspects=@rules_android//mobile_install:mi.bzl%MIASPECT"
+  ? "--output_groups=mobile_install_INTERNAL_,mobile_install_launcher_INTERNAL_,-_,-defaults"
+  # Latest bazel's JavaBuilder is build at java 21. For some reason the MI aspect + bazel build throws
+  # a classcode version conflict, and not the other tests in this presubmit, so the below flag
+  # is a crude workaround for that problem.
+  ? "--tool_java_runtime_version=21"
+
+targets: &targets
+  name: "bzlmod mode"
+  build_targets:
+    - "//android/..."
+    - "//src/..."
+    - "-//src/java/com/example/sampleapp/..."
+    - "//rules/..."
+    - "//test/..."
+    # Resource processor tests need an extra flag for now,
+    # due to legacy compatibility reasons.
+    - "-//test/rules/resources/..."
+    - "//toolchains/..."
+    - "//tools/..."
+    - "-//tools/android/..." # TODO(#122): Un-exclude this once #122 is fixed.
+  test_targets:
+    - "//src/..."
+    - "-//src/java/com/example/sampleapp/..."
+    - "//test/..."
+    # Resource processor tests need an extra flag for now,
+    # due to legacy compatibility reasons.
+    - "-//test/rules/resources/..."
+  build_flags:
+    <<: *bzlmod_flags
+  test_flags:
+    <<: *bzlmod_flags
+targets_workspace: &targets_workspace
+  name: "WORKSPACE mode"
+  build_flags:
+    <<: *workspace_flags
+  test_flags:
+    <<: *workspace_flags
+  <<: *targets
+resource_rules: &resource_rules
+  name: "Resource Rules Bzlmod"
+  build_targets:
+    - "//test/rules/resources/..."
+  test_targets:
+    - "//test/rules/resources/..."
+  build_flags:
+    <<: *bzlmod_flags
+    ? "--//rules/flags:manifest_merge_order=legacy"
+  test_flags:
+    <<: *bzlmod_flags
+    ? "--//rules/flags:manifest_merge_order=legacy"
+resource_rules_workspace: &resource_rules_workspace
+  name: "Resource Rules WORKSPACE"
+  build_flags:
+    <<: *workspace_flags
+    ? "--//rules/flags:manifest_merge_order=legacy"
+  test_flags:
+    <<: *workspace_flags
+    ? "--//rules/flags:manifest_merge_order=legacy"
+  <<: *resource_rules
+rules_coverage: &rules_coverage
+  coverage_targets:
+    - "//test/rules/android_local_test/java/com/..."
+  coverage_flags:
+    <<: *bzlmod_flags
+
+basicapp: &basicapp
+  platform: ${{ platform }}
+  bazel: ${{ bazel }}
+  working_directory: examples/basicapp
+  build_flags:
+    <<: *workspace_flags
+  build_targets:
+    - "//java/com/basicapp:basic_app"
+    - "//java/com/basicapp:basic_app_bundle"
+basicapp_bzlmod: &basicapp_bzlmod
+  <<: *basicapp
+  build_flags:
+    <<: *bzlmod_flags
+
+r8_app_bzlmod: &r8_app_bzlmod
+  <<: *basicapp_bzlmod
+  working_directory: examples/r8-optimized
+  build_targets:
+    - "//:r8_app"
+    - "//:r8_app_bundle"
+
+tasks:
+  targets:
+    platform: ${{ platform }}
+    bazel: ${{ bazel }}
+    <<: *targets
+  targets_workspace:
+    platform: ${{ platform }}
+    bazel: ${{ bazel }}
+    <<: *targets_workspace
+  resource_rules:
+    # Resource tests have macOS compatibility issues, run only on Linux
+    platform: ubuntu2404
+    bazel: ${{ bazel }}
+    <<: *resource_rules
+  resource_rules_workspace:
+    # Resource tests have macOS compatibility issues, run only on Linux
+    platform: ubuntu2404
+    bazel: ${{ bazel }}
+    <<: *resource_rules_workspace
+  ubuntu_a_l_t_coverage:
+    name: "Ubuntu android_local_test coverage"
+    platform: ubuntu2404
+    bazel: ${{ bazel }}
+    <<: *rules_coverage
+  macos_a_l_t_coverage:
+    name: "Macos android_local_test coverage"
+    platform: macos_arm64
+    bazel: ${{ bazel }}
+    <<: *rules_coverage
+#  TODO: Make windows ALT coverage work
+#  windows_a_l_t_coverage:
+#    name: "Windows android_local_test coverage"
+#    platform: windows
+#    bazel: ${{ bazel }}
+#    <<: *rules_coverage
+  basicapp:
+    name: "Basic app"
+    <<: *basicapp
+  basicapp_bzlmod:
+    name: "Basic app bzlmod"
+    <<: *basicapp_bzlmod
+  windows_basicapp:
+    name: "Basic app windows"
+    platform: "windows"
+    <<: *basicapp
+  windows_basicapp_bzlmod:
+    name: "Basic app windows bzlmod"
+    platform: "windows"
+    <<: *basicapp_bzlmod
+  basicapp_mi_aspect:
+    # Build the app using the mobile-install aspect
+    name: "Basic app mobile-install aspect"
+    <<: *basicapp_bzlmod
+    build_flags:
+      <<: *mi_aspect_flags
+    build_targets:
+      - "//java/com/basicapp:basic_app"
+  r8_app_bzlmod:
+    name: "R8 app bzlmod"
+    <<: *r8_app_bzlmod
+  windows_r8_app_bzlmod:
+    name: "R8 app windows bzlmod"
+    platform: "windows"
+    <<: *r8_app_bzlmod
+  r8_app_mi_aspect:
+    # Build the app using the mobile-install aspect
+    name: "R8 app mobile-install aspect"
+    <<: *r8_app_bzlmod
+    build_flags:
+      <<: *mi_aspect_flags
+    build_targets:
+      - "//:r8_app"
+
