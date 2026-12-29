@@ -1,0 +1,30 @@
+load("//scala:scala.bzl", "scala_library")
+load("//test/expect_build_failure:expect_build_failure.bzl", "expect_build_failure_test")
+load("//test/expect_build_failure:toolchain_transition.bzl", "toolchain_build_test")
+
+# `a` uses a symbol reachable only transitively through
+# @rules_scala_test_maven//:org_springframework_spring_tx; only plus-one mode
+# allows that. Tagged "manual" so a default-toolchain wildcard build skips it;
+# the test below reaches it through a label, which bypasses "manual", and
+# supplies the plus-one toolchain.
+scala_library(
+    name = "a",
+    testonly = True,
+    srcs = ["A.scala"],
+    tags = ["manual"],
+    deps = ["@rules_scala_test_maven//:org_springframework_spring_tx"],
+)
+
+toolchain_build_test(
+    name = "plus_one_deps_external_deps_test",
+    extra_toolchains = ["//test_expect_failure/plus_one_deps:plus_one_deps"],
+    target = ":a",
+)
+
+# Negative control: without the plus-one toolchain, `a`'s use of a transitive
+# symbol of @rules_scala_test_maven//:org_springframework_spring_tx is a
+# strict-deps error.
+expect_build_failure_test(
+    name = "plus_one_deps_external_deps_undefined_fails_test",
+    target = ":a",
+)
