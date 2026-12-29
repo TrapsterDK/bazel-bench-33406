@@ -1,41 +1,41 @@
 [
  {
-  "name": "oci-930",
+  "name": "oci-930-stack",
   "os": "windows-2025",
   "repo": "TrapsterDK/rules_oci",
   "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "",
-  "commands": "bazel test //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "oci-930-runfiles",
-  "os": "windows-2025",
-  "repo": "TrapsterDK/rules_oci",
-  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "",
+  "patch": "oci930-stack.patch",
   "commands": "bazel --windows_enable_symlinks test --enable_runfiles //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
   "dir": "",
   "bazel": ""
  },
  {
-  "name": "oci-932",
+  "name": "oci-930-stack-nosymlinks",
   "os": "windows-2025",
   "repo": "TrapsterDK/rules_oci",
-  "ref": "0a8d9a035130e5bef76283876b76240aa8d4f578",
-  "patch": "",
-  "commands": "bazel test //examples/push:test",
+  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
+  "patch": "oci930-stack.patch",
+  "commands": "bazel test //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
   "dir": "",
   "bazel": ""
  },
  {
-  "name": "oci-932-runfiles",
+  "name": "oci-932-stack",
   "os": "windows-2025",
   "repo": "TrapsterDK/rules_oci",
   "ref": "0a8d9a035130e5bef76283876b76240aa8d4f578",
-  "patch": "",
+  "patch": "oci932-stack.patch",
   "commands": "bazel --windows_enable_symlinks test --enable_runfiles //examples/push:test",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "oci-932-stack-nosymlinks",
+  "os": "windows-2025",
+  "repo": "TrapsterDK/rules_oci",
+  "ref": "0a8d9a035130e5bef76283876b76240aa8d4f578",
+  "patch": "oci932-stack.patch",
+  "commands": "bazel test //examples/push:test",
   "dir": "",
   "bazel": ""
  }
