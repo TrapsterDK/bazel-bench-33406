@@ -2,29 +2,31 @@
  {
   "name": "launcher A",
   "repo": "bazelbuild/bazel",
-  "base": "e80d688298de191d0aafbc06a2e89377ec5347a1",
-  "script": "launcher",
-  "attempt": 2
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "launcher"
  },
  {
   "name": "launcher B",
   "repo": "bazelbuild/bazel",
-  "base": "e80d688298de191d0aafbc06a2e89377ec5347a1",
-  "script": "launcher",
-  "attempt": 2
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "launcher"
  },
  {
   "name": "symlinks",
   "repo": "bazelbuild/bazel",
-  "base": "e80d688298de191d0aafbc06a2e89377ec5347a1",
-  "script": "symlinks",
-  "attempt": 2
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "symlinks"
  },
  {
   "name": "worker",
-  "repo": "TrapsterDK/bazel",
-  "base": "f067872ce2c6e9a010cff9f070a7cfcd141b501f",
-  "script": "worker",
-  "attempt": 2
+  "repo": "bazelbuild/bazel",
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "worker"
+ },
+ {
+  "name": "share",
+  "repo": "bazelbuild/bazel",
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "share"
  }
 ]
