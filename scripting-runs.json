@@ -1,34 +1,267 @@
 [
  {
-  "name": "ansible-lint lint config",
-  "ref": "upstream-test/scripting-al-config",
-  "os": "ubuntu-latest",
+  "name": "portable-perl aarch64-macos",
+  "ref": "upstream-test/scripting-ppod",
+  "os": "macos-15",
   "dir": ".",
   "bazel": "",
-  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e lint\ngit diff --stat"
+  "commands": "./build/build-unix.sh --platform aarch64-macos --run-tests\ntar tf dist/perl-*-aarch64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep -i \"/pod/[^/]*\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-aarch64-macos.tar.xz"
  },
  {
-  "name": "ansible-lint lint become",
-  "ref": "upstream-test/scripting-al-become",
-  "os": "ubuntu-latest",
+  "name": "portable-perl without aarch64-macos",
+  "ref": "upstream-test/scripting-ppod-without",
+  "os": "macos-15",
   "dir": ".",
   "bazel": "",
-  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e lint\ngit diff --stat"
+  "commands": "./build/build-unix.sh --platform aarch64-macos --run-tests\ntar tf dist/perl-*-aarch64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep -i \"/pod/[^/]*\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-aarch64-macos.tar.xz"
  },
  {
-  "name": "ansible-lint lint syntax",
-  "ref": "upstream-test/scripting-al-syntax",
-  "os": "ubuntu-latest",
+  "name": "portable-perl x86_64-macos",
+  "ref": "upstream-test/scripting-ppod",
+  "os": "macos-15-intel",
   "dir": ".",
   "bazel": "",
-  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e lint\ngit diff --stat"
+  "commands": "./build/build-unix.sh --platform x86_64-macos --run-tests\ntar tf dist/perl-*-x86_64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep -i \"/pod/[^/]*\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-x86_64-macos.tar.xz"
  },
  {
-  "name": "rules_jest select() that lists jest-cli",
-  "ref": "upstream-test/scripting-jest",
+  "name": "portable-perl without x86_64-macos",
+  "ref": "upstream-test/scripting-ppod-without",
+  "os": "macos-15-intel",
+  "dir": ".",
+  "bazel": "",
+  "commands": "./build/build-unix.sh --platform x86_64-macos --run-tests\ntar tf dist/perl-*-x86_64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep -i \"/pod/[^/]*\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-x86_64-macos.tar.xz"
+ },
+ {
+  "name": "portable-perl linux",
+  "ref": "upstream-test/scripting-ppod",
   "os": "ubuntu-latest",
   "dir": ".",
   "bazel": "",
-  "commands": "sed -i 's#\\[\"case17.test.js\"\\]#[\"case17.test.js\", \"//:node_modules/jest-cli\"]#' jest/tests/case17/BUILD.bazel && git diff\nbazel build //jest/tests/case17:case17a"
+  "commands": "./build/build-linux.sh --platform x86_64-linux-gnu --run-tests --verify\ntar tf dist/perl-*-x86_64-linux-gnu.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep -i \"/pod/[^/]*\\.pod$\" /tmp/l"
+ },
+ {
+  "name": "rules_perl runfiles tree",
+  "ref": "upstream-test/scripting-ptree",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --@rules_perl//perl/settings:xs=true //...\nbazel test //..."
+ },
+ {
+  "name": "rules_perl Makefile.PL",
+  "ref": "upstream-test/scripting-pmake",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --@rules_perl//perl/settings:xs=true //...\nbazel test //..."
+ },
+ {
+  "name": "rules_perl runfiles tree",
+  "ref": "upstream-test/scripting-ptree",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --@rules_perl//perl/settings:xs=true //...\nbazel test //...\nbazel --windows_enable_symlinks build --enable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH',r,'entries',sum(1 for _ in open(m)))\" \nbazel --nowindows_enable_symlinks build --noenable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH',r,'entries',sum(1 for _ in open(m)))\" "
+ },
+ {
+  "name": "rules_perl Makefile.PL",
+  "ref": "upstream-test/scripting-pmake",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --@rules_perl//perl/settings:xs=true //...\nbazel test //..."
+ },
+ {
+  "name": "rules_perl runfiles tree",
+  "ref": "upstream-test/scripting-ptree",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --@rules_perl//perl/settings:xs=true //..."
+ },
+ {
+  "name": "rules_perl Makefile.PL",
+  "ref": "upstream-test/scripting-pmake",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --@rules_perl//perl/settings:xs=true //..."
+ },
+ {
+  "name": "rules_perl runfiles tree without",
+  "ref": "upstream-test/scripting-ptree-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //test/entrypoint/..."
+ },
+ {
+  "name": "rules_perl runfiles tree without",
+  "ref": "upstream-test/scripting-ptree-without",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //test/entrypoint/...\nbazel --windows_enable_symlinks build --enable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH',r,'entries',sum(1 for _ in open(m)))\" \nbazel --nowindows_enable_symlinks build --noenable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH',r,'entries',sum(1 for _ in open(m)))\" "
+ },
+ {
+  "name": "rules_perl Makefile.PL without",
+  "ref": "upstream-test/scripting-pmake-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //test/makefile_pl/..."
+ },
+ {
+  "name": "PHP-Fuzzer PHP 7.4",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "7.4"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.0",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.0"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.1",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.1"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.2",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.2"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.3",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit\nvendor/bin/phpstan analyse --no-progress",
+  "php": "8.3"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.4",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.4"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.5",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.5"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.6",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.6"
+ },
+ {
+  "name": "PHP-Fuzzer without PHP 8.3",
+  "ref": "upstream-test/scripting-php-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit\nvendor/bin/phpstan analyse --no-progress",
+  "php": "8.3"
+ },
+ {
+  "name": "rules_nodejs npm_files",
+  "ref": "upstream-test/scripting-node",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "9.x",
+  "commands": "cd e2e/nodejs_host && bazel test ...\ncd e2e/headers && bazel test ...\ncd e2e/smoke && bazel test ...\ncd e2e/conflicting_toolchains && bazel test ...\ncd e2e/nodejs_host && bazel cquery @nodejs//:npm_files --output=files 2>/dev/null > /tmp/f; echo \"NPM_FILES $(wc -l < /tmp/f) openssl $(grep -c openssl/archs /tmp/f)\"\ncd e2e/nodejs_host && mkdir t && echo 'genrule(name = \"t\", srcs = [\"@nodejs//:npm_files\"], outs = [\"o\"], cmd = \"echo $$N > $@\")' > t/BUILD.bazel && bazel build //t && for i in 1 2 3 4 5 6 7 8; do bazel build --spawn_strategy=sandboxed --action_env=N=$i //t 2>&1 | grep Elapsed; done"
+ },
+ {
+  "name": "rules_nodejs npm_files",
+  "ref": "upstream-test/scripting-node",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "9.x",
+  "commands": "cd e2e/nodejs_host && bazel test ...\ncd e2e/headers && bazel test ...\ncd e2e/smoke && bazel test ...\ncd e2e/conflicting_toolchains && bazel test ...\ncd e2e/nodejs_host && bazel cquery @nodejs//:npm_files --output=files 2>/dev/null > /tmp/f; echo \"NPM_FILES $(wc -l < /tmp/f) openssl $(grep -c openssl/archs /tmp/f)\""
+ },
+ {
+  "name": "rules_nodejs npm_files",
+  "ref": "upstream-test/scripting-node",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "9.x",
+  "commands": "cd e2e/nodejs_host && bazel test ...\ncd e2e/headers && bazel test ...\ncd e2e/smoke && bazel test ...\ncd e2e/conflicting_toolchains && bazel test ...\ncd e2e/nodejs_host && bazel cquery @nodejs//:npm_files --output=files 2>/dev/null > /tmp/f; echo \"NPM_FILES $(wc -l < /tmp/f) openssl $(grep -c openssl/archs /tmp/f)\"\ncd e2e/nodejs_host && mkdir t && echo 'genrule(name = \"t\", srcs = [\"@nodejs//:npm_files\"], outs = [\"o\"], cmd = \"echo $$N > $@\")' > t/BUILD.bazel && bazel build //t && for i in 1 2 3 4 5 6 7 8; do bazel build --spawn_strategy=sandboxed --action_env=N=$i //t 2>&1 | grep Elapsed; done"
+ },
+ {
+  "name": "rules_nodejs npm_files without",
+  "ref": "upstream-test/scripting-node-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "9.x",
+  "commands": "cd e2e/nodejs_host && bazel test ...\ncd e2e/nodejs_host && bazel cquery @nodejs//:npm_files --output=files 2>/dev/null > /tmp/f; echo \"NPM_FILES $(wc -l < /tmp/f) openssl $(grep -c openssl/archs /tmp/f)\"\ncd e2e/nodejs_host && mkdir t && echo 'genrule(name = \"t\", srcs = [\"@nodejs//:npm_files\"], outs = [\"o\"], cmd = \"echo $$N > $@\")' > t/BUILD.bazel && bazel build //t && for i in 1 2 3 4 5 6 7 8; do bazel build --spawn_strategy=sandboxed --action_env=N=$i //t 2>&1 | grep Elapsed; done"
+ },
+ {
+  "name": "rules_nodejs npm_files without",
+  "ref": "upstream-test/scripting-node-without",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "9.x",
+  "commands": "cd e2e/nodejs_host && bazel test ...\ncd e2e/nodejs_host && bazel cquery @nodejs//:npm_files --output=files 2>/dev/null > /tmp/f; echo \"NPM_FILES $(wc -l < /tmp/f) openssl $(grep -c openssl/archs /tmp/f)\"\ncd e2e/nodejs_host && mkdir t && echo 'genrule(name = \"t\", srcs = [\"@nodejs//:npm_files\"], outs = [\"o\"], cmd = \"echo $$N > $@\")' > t/BUILD.bazel && bazel build //t && for i in 1 2 3 4 5 6 7 8; do bazel build --spawn_strategy=sandboxed --action_env=N=$i //t 2>&1 | grep Elapsed; done"
+ },
+ {
+  "name": "buildtools checked-in parser",
+  "ref": "upstream-test/scripting-bt",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel build //buildifier 2>&1 | tail -3 && for i in 1 2 3; do bazel clean && bazel build //buildifier 2>&1 | grep -E 'Elapsed|processes'; done\nfor t in //build //buildifier; do echo \"== $t\"; bazel aquery --output=summary \"deps($t)\" 2>/dev/null | grep -E 'Go|Genrule|Yacc|action'; done\nbazel run //:gazelle && git diff --exit-code\nbazel test //..."
+ },
+ {
+  "name": "buildtools without",
+  "ref": "upstream-test/scripting-bt-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel build //buildifier 2>&1 | tail -3 && for i in 1 2 3; do bazel clean && bazel build //buildifier 2>&1 | grep -E 'Elapsed|processes'; done\nfor t in //build //buildifier; do echo \"== $t\"; bazel aquery --output=summary \"deps($t)\" 2>/dev/null | grep -E 'Go|Genrule|Yacc|action'; done\nbazel run //:gazelle && git diff --exit-code"
+ },
+ {
+  "name": "buildtools checked-in parser",
+  "ref": "upstream-test/scripting-bt",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //..."
+ },
+ {
+  "name": "buildtools checked-in parser",
+  "ref": "upstream-test/scripting-bt",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test --enable_runfiles -- //:tests -//warn/docs:docs_test -//build:build_test -//buildifier:buildifier_integration_test"
  }
 ]

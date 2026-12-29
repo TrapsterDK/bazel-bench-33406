@@ -82,6 +82,11 @@ jobs:
             if [ -n "$XCODE" ]; then sudo xcode-select -s "/Applications/Xcode_$XCODE.app"; fi
             sw_vers; xcodebuild -version
           fi
+      - name: Set up PHP
+        if: ${{ matrix.php }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
       # One command per line. Each gets its own shell, and all run even if one fails.
       - name: Run
         working-directory: ${{ matrix.dir || '.' }}
