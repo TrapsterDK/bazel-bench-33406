@@ -1,11 +1,21 @@
 [
  {
-  "name": "py-root-macos-merged-main",
-  "os": "macos-15",
-  "repo": "aspect-build/rules_py",
-  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
-  "patch": "rules_py_merged.patch",
-  "commands": "bazel test --test_tag_filters=-skip-on-bazel8 --lockfile_mode=error -- //...",
+  "name": "fmt-bazel-lib",
+  "os": "ubuntu-latest",
+  "repo": "bazel-contrib/bazel-lib",
+  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
+  "patch": "bazel-lib.patch",
+  "commands": "curl -fsSL -o /tmp/buildifier https://github.com/bazelbuild/buildtools/releases/download/v8.2.1/buildifier-linux-amd64 && chmod +x /tmp/buildifier\n/tmp/buildifier -mode=check lib/windows_utils.bzl lib/tests/windows_utils/runfiles_dir_test.bzl lib/tests/windows_utils/BUILD.bazel",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "fmt-rules-dart",
+  "os": "ubuntu-latest",
+  "repo": "aran/rules_dart",
+  "ref": "9823cb9f7b18a682319d2502d97340b956e84ad4",
+  "patch": "rules_dart.patch",
+  "commands": "curl -fsSL -o /tmp/buildifier https://github.com/bazelbuild/buildtools/releases/download/v8.2.1/buildifier-linux-amd64 && chmod +x /tmp/buildifier\n/tmp/buildifier -mode=check dart/tests/repositories_reproducible_test.bzl",
   "dir": "",
   "bazel": ""
  }
