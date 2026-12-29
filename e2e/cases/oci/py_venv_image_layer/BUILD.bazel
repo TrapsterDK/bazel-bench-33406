@@ -1,0 +1,185 @@
+load("@bazel_lib//lib:transitions.bzl", "platform_transition_filegroup")
+load("@container_structure_test//:defs.bzl", "container_structure_test")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_py//py:defs.bzl", "py_binary", "py_image_layer", "py_test")
+load("//tools:asserts.bzl", "assert_tar_listing")
+
+platform(
+    name = "arm64_linux",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    flags = [
+        "--@rules_py//uv/private/constraints/platform:platform_libc=glibc",
+        "--@rules_py//uv/private/constraints/platform:platform_version=2.39",
+        "--stripopt=--strip-all",
+    ],
+)
+
+platform(
+    name = "amd64_linux",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    flags = [
+        "--@rules_py//uv/private/constraints/platform:platform_libc=glibc",
+        "--@rules_py//uv/private/constraints/platform:platform_version=2.39",
+        "--stripopt=--strip-all",
+    ],
+)
+
+py_binary(
+    name = "my_app_bin",
+    srcs = ["__main__.py"],
+    dep_group = "venv_images",
+    expose_venv = True,
+    isolated = False,
+    main = "__main__.py",
+    # Keeps end-to-end coverage of the deprecated alias through the
+    # full py_image_layer pipeline.
+    tags = ["manual"],
+    deps = [
+        "//oci/py_image_layer/branding",
+        "//tools/verify_venv",
+        "@pypi_oci_py_venv_image_layer//colorama",
+        "@rules_py//py/tests/internal-deps/adder",
+    ],
+)
+
+py_image_layer(
+    name = "my_app_layers",
+    binary = ":my_app_bin",
+)
+
+# Docker-free counterpart to the container_structure_test: run the same
+# entrypoint (verify_all(imports=["colorama"])) on the host so the venv's
+# site-packages symlinks must resolve and colorama must import — without a
+# daemon. Runs in the default test set (not tagged manual), so a dangling /
+# missing dependency surfaces locally instead of only in CI's Docker job.
+py_test(
+    name = "my_app_host_test",
+    srcs = ["__main__.py"],
+    dep_group = "venv_images",
+    main = "__main__.py",
+    deps = [
+        "//oci/py_image_layer/branding",
+        "//tools/verify_venv",
+        "@pypi_oci_py_venv_image_layer//colorama",
+        "@rules_py//py/tests/internal-deps/adder",
+    ],
+)
+
+platform_transition_filegroup(
+    name = "amd64_layers",
+    srcs = [":my_app_layers"],
+    target_platform = ":amd64_linux",
+)
+
+assert_tar_listing(
+    name = "my_app_amd64_layers",
+    actual = [":amd64_layers"],
+    expected = "my_app_amd64_layers_listing.yaml",
+)
+
+platform_transition_filegroup(
+    name = "arm64_layers",
+    srcs = [":my_app_layers"],
+    target_platform = ":arm64_linux",
+)
+
+assert_tar_listing(
+    name = "my_app_arm64_layers",
+    actual = [":arm64_layers"],
+    expected = "my_app_arm64_layers_listing.yaml",
+)
+
+oci_image(
+    name = "image",
+    # This is defined by an oci.pull() call in /MODULE.bazel
+    base = "@ubuntu",
+    entrypoint = ["/app"],
+    tars = [":my_app_layers"],
+)
+
+platform_transition_filegroup(
+    name = "platform_image",
+    srcs = [":image"],
+    target_platform = select({
+        "@platforms//cpu:arm64": ":arm64_linux",
+        "@platforms//cpu:x86_64": ":amd64_linux",
+    }),
+)
+
+# To build the image and load it into it into a local runtime:
+# $ bazel run //oci/py_venv_image_layer:image_load
+# $ docker run --rm gcr.io/oci_python_venv_hello_world:latest
+oci_load(
+    name = "image_load",
+    image = ":platform_image",
+    repo_tags = ["gcr.io/oci_python_venv_hello_world:latest"],
+)
+
+platform_transition_filegroup(
+    name = "amd64_image",
+    srcs = [":image"],
+    target_platform = ":amd64_linux",
+)
+
+container_structure_test(
+    name = "py_amd64_image_content_test",
+    args = ["--verbosity=debug"],
+    configs = ["py_amd64_image_content_test.yaml"],
+    image = ":amd64_image",
+    platform = "linux/amd64",
+    tags = ["requires-docker"],
+)
+
+container_structure_test(
+    name = "py_amd64_image_command_test",
+    args = ["--verbosity=debug"],
+    configs = ["py_image_command_test.yaml"],
+    image = ":amd64_image",
+    platform = "linux/amd64",
+    # `skip-on-bazel9`: the launcher runs `sys.executable` resolution
+    # through the venv's bin/python3 symlink → real interpreter path,
+    # which embeds the canonical repo name. Bazel 8 uses `+` as the
+    # module-extension separator (`rules_py++python_interpreters+...`);
+    # Bazel 9 switched to `~` (`rules_py~python_interpreters~...`).
+    # The yaml's expectedOutput strings only match the bazel-8 form.
+    tags = [
+        "requires-docker",
+        "skip-on-bazel9",
+    ],
+    target_compatible_with = [
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+platform_transition_filegroup(
+    name = "arm64_image",
+    srcs = [":image"],
+    target_platform = ":arm64_linux",
+)
+
+container_structure_test(
+    name = "py_arm64_image_content_test",
+    args = ["--verbosity=debug"],
+    configs = ["py_arm64_image_content_test.yaml"],
+    image = ":arm64_image",
+    platform = "linux/aarch64",
+    tags = ["requires-docker"],
+)
+
+container_structure_test(
+    name = "py_arm64_image_command_test",
+    args = ["--verbosity=debug"],
+    configs = ["py_image_command_test.yaml"],
+    image = ":arm64_image",
+    platform = "linux/aarch64",
+    tags = ["requires-docker"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+    ],
+)

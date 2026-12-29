@@ -1,0 +1,11 @@
+load("@rules_py//py:defs.bzl", "py_library")
+
+py_library(
+    name = "pi",
+    srcs = glob(["src/**/*.py"]),
+    imports = ["src"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@pypi_uv_workspace_789//requests",
+    ],
+)

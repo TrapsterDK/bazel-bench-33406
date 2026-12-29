@@ -1,0 +1,472 @@
+"""
+Repository rule backing sdist_build repos.
+
+Consumes a given src (.tar.gz or other artifact) and deps. Runs a configure
+tool to inspect the archive, then generates a BUILD.bazel that uses the
+appropriate backend-specific build rule (e.g. pep517_whl, maturin_whl).
+"""
+
+load("//uv/private:normalize_name.bzl", "normalize_name")
+load("//uv/private/extension:graph_utils.bzl", "exclude_build_dep", "reachable_build_deps")
+load("//uv/private/uv_project:build_deps.bzl", "write_build_deps")
+load(":attrs.bzl", "validate_build_attrs")
+
+# --- Configure tool invocation ---
+
+def _write_context_file(repository_ctx, available_deps):
+    """Write the context JSON file that the configure tool reads.
+
+    See //uv/private/sdist_configure:defs.bzl for the schema.
+    """
+    context = {
+        "src": str(repository_ctx.attr.src),
+        "version": repository_ctx.attr.version,
+        "deps": [str(d) for d in repository_ctx.attr.deps],
+        "available_deps": available_deps,
+    }
+
+    context_path = repository_ctx.path("_configure_context.json")
+    repository_ctx.file("_configure_context.json", content = json.encode(context))
+    return context_path
+
+def _run_configure_tool(repository_ctx, archive_path, available_deps):
+    """Run the sdist configure tool and return its parsed JSON output.
+
+    See //uv/private/sdist_configure:defs.bzl for the tool contract.
+
+    Returns a dict on success, or None on failure.
+    """
+    configure_command = repository_ctx.attr.configure_command
+
+    if not configure_command:
+        return None
+
+    context_path = _write_context_file(repository_ctx, available_deps)
+
+    cmd = []
+    for arg in configure_command:
+        loc_start = "$(location "
+        if arg.startswith(loc_start):
+            close = arg.rfind(")")
+            label = Label(arg[len(loc_start):close])
+            repository_ctx.watch(label)
+            cmd.append(str(repository_ctx.path(label)) + arg[close + 1:])
+        else:
+            cmd.append(arg)
+    cmd.extend([str(archive_path), str(context_path)])
+
+    repository_ctx.watch(archive_path)
+    result = repository_ctx.execute(cmd, timeout = 30)
+    repository_ctx.delete(context_path)
+    if result.return_code != 0:
+        if repository_ctx.getenv("RULES_PY_UV_VERBOSE", ""):
+            # buildifier: disable=print
+            print("WARNING: sdist configure tool failed for {} (exit {}): {}".format(
+                repository_ctx.name,
+                result.return_code,
+                result.stderr,
+            ))
+        return None
+
+    return json.decode(result.stdout)
+
+# --- Dep resolution ---
+
+def _resolve_extra_deps(repository_ctx, inspection, available_deps):
+    """Resolve extra_deps from the configure tool output into label strings.
+
+    Returns a list of label strings. Calls fail() if a dep cannot be resolved.
+    """
+    if not inspection:
+        return []
+    extra_dep_names = inspection.get("extra_deps", [])
+    if not extra_dep_names:
+        return []
+
+    resolved = []
+    unresolvable = []
+    for name in extra_dep_names:
+        normalized = normalize_name(name)
+        label = available_deps.get(normalized)
+        if label:
+            resolved.append(label)
+        else:
+            unresolvable.append(normalized)
+
+    if unresolvable:
+        fail(
+            ("sdist configure tool for {} reported build deps that are not in " +
+             "the lockfile: {}. Add these packages to your lockfile or provide " +
+             "them via uv.annotate_packages().").format(
+                repository_ctx.name,
+                ", ".join(unresolvable),
+            ),
+        )
+
+    return resolved
+
+# --- Archive path resolution ---
+
+def _resolve_archive_path(repository_ctx):
+    """Resolve the src label to an actual archive file path.
+
+    The src label typically points at an http_file filegroup (e.g.
+    @sdist__foo//file) whose default target is `:file`, a filegroup wrapping
+    the downloaded archive. repository_ctx.path() on that label yields
+    `<repo>/file/file` which doesn't exist on disk — the real archive is a
+    sibling like `<repo>/file/foo-1.0.tar.gz`. We scan the parent directory
+    for archive files.
+    """
+    src_path = repository_ctx.path(repository_ctx.attr.src)
+    if src_path.exists:
+        return src_path
+
+    # src_path doesn't exist — it's likely `<pkg>/file` from a filegroup.
+    # Scan the parent directory for an archive file.
+    parent = src_path.dirname
+    if parent.exists:
+        for child in parent.readdir():
+            name = child.basename
+            if name in ("BUILD", "BUILD.bazel"):
+                continue
+            if name.endswith(".tar.gz") or name.endswith(".tar.bz2") or name.endswith(".tar.xz") or name.endswith(".zip") or name.endswith(".tar"):
+                return child
+
+    if repository_ctx.getenv("RULES_PY_UV_VERBOSE", ""):
+        # buildifier: disable=print
+        print("WARNING: Could not resolve archive path from src label for {}".format(
+            repository_ctx.name,
+        ))
+    return None
+
+# --- Repository rule implementation ---
+
+def _env_attr(env):
+    """Renders the generated rule call's `env` attribute, or "" when unset."""
+    if not env:
+        return ""
+
+    # repr() on both sides: user-supplied keys and values (a CFLAGS with quotes,
+    # a Windows path) must survive into the BUILD as valid Starlark literals.
+    lines = ["        {}: {},".format(repr(key), repr(env[key])) for key in sorted(env)]
+    return "\n    env = {{\n{}\n    }},".format("\n".join(lines))
+
+def _config_settings_attr(config_settings):
+    """Renders the generated rule call's `config_settings` attribute, or "" when unset."""
+    if not config_settings:
+        return ""
+
+    # repr() on both sides: keys are backend-defined free-form strings, so a
+    # quote or backslash in one must survive as a valid Starlark literal.
+    lines = ["        {}: {},".format(repr(key), repr(config_settings[key])) for key in sorted(config_settings)]
+    return "\n    config_settings = {{\n{}\n    }},".format("\n".join(lines))
+
+def _is_reproducible(configure_command, inspection):
+    """Whether this sdist_build repo is safe for Bazel's repo contents cache.
+
+    Without a configure tool the generated BUILD depends only on declared
+    inputs. With a tool, reproducibility is opt-in via `"reproducible": true`
+    in its JSON output; any tool failure, omission, or non-true value stays
+    non-reproducible.
+    """
+    if not configure_command:
+        return True
+    if inspection == None:
+        return False
+    value = inspection.get("reproducible")
+    return type(value) == "bool" and value
+
+def _sdist_build_impl(repository_ctx):
+    """Prepares a repository for building a wheel from a source distribution (sdist).
+
+    A configure tool inspects the sdist archive and returns `is_native` +
+    `extra_deps`, used to generate the build file with the appropriate rule
+    and resolved dependencies. An explicit `is_native` annotation overrides
+    the tool's detection.
+
+    See //uv/private/sdist_configure:defs.bzl for the tool contract.
+
+    Args:
+        repository_ctx: The repository context.
+    """
+
+    available_deps = json.decode(repository_ctx.read(repository_ctx.attr.available_deps_file))
+    build_deps = None
+    packages = {}
+    graph = {}
+    if repository_ctx.attr.build_deps_file:
+        if not repository_ctx.attr.package_install:
+            fail("build_deps_file requires the package_install label of the package being built")
+        build_deps = json.decode(repository_ctx.read(repository_ctx.attr.build_deps_file))
+        packages, graph = exclude_build_dep(
+            build_deps["packages"],
+            build_deps["scc_graph"],
+            repository_ctx.attr.package_install,
+        )
+    without_self = {
+        name: "@{}//private/build_deps:{}".format(repository_ctx.original_name, name)
+        for name in packages
+    }
+    available_deps.update(without_self)
+    is_native_override = repository_ctx.attr.is_native
+    archive_path = _resolve_archive_path(repository_ctx)
+    inspection = _run_configure_tool(repository_ctx, archive_path, available_deps) if archive_path else None
+
+    if is_native_override == "auto":
+        if inspection != None:
+            is_native = inspection["is_native"]
+            if is_native and repository_ctx.getenv("RULES_PY_UV_VERBOSE", ""):
+                # buildifier: disable=print
+                print("Detected native sources in {}: {} file(s)".format(
+                    repository_ctx.name,
+                    len(inspection.get("native_files", [])),
+                ))
+        else:
+            # No tool or tool failed — assume pure-Python. sdist_build
+            # validates -none-any so a wrong guess fails loudly at build time.
+            if repository_ctx.getenv("RULES_PY_UV_VERBOSE", ""):
+                # buildifier: disable=print
+                print("WARNING: Could not inspect sdist for {}; assuming pure-Python".format(
+                    repository_ctx.name,
+                ))
+            is_native = False
+    else:
+        is_native = is_native_override == "true"
+
+    if not is_native:
+        validate_build_attrs(
+            console_scripts = None,
+            resource_set = repository_ctx.attr.resource_set,
+            env = repository_ctx.attr.extra_env,
+            config_settings = repository_ctx.attr.config_settings,
+            error = "sdist_build for '{}': the generated pure-Python `pep517_whl(...)` call cannot apply these native-build attributes: {{}}. Remove them, or configure this source distribution as native.".format(repository_ctx.name),
+            monitor_memory = repository_ctx.attr.monitor_memory,
+            pre_build_patches = repository_ctx.attr.pre_build_patches,
+            pre_build_patch_strip = repository_ctx.attr.pre_build_patch_strip,
+            supported = [
+                "config_settings",
+                "monitor_memory",
+                "pre_build_patches",
+                "pre_build_patch_strip",
+                "resource_set",
+            ],
+            toolchains = repository_ctx.attr.extra_toolchains,
+            cc_deps = repository_ctx.attr.extra_cc_deps,
+        )
+
+    # Resolve additional deps discovered by the configure tool
+    extra_dep_labels = _resolve_extra_deps(repository_ctx, inspection, available_deps)
+    omitted_from = sorted({
+        normalize_name(name): True
+        for name in inspection.get("extra_deps", [])
+        if normalize_name(name) in without_self
+    }) if inspection else []
+    if omitted_from:
+        # Only a materialized sdist knows which requirements it needs. Keep
+        # their copied closure local, including otherwise-private SCC targets.
+        selected_packages = {name: packages[name] for name in omitted_from}
+        local_graph = dict(build_deps["scc_graph"])
+        local_graph.update(graph)
+        write_build_deps(
+            repository_ctx,
+            selected_packages,
+            reachable_build_deps(selected_packages, local_graph),
+        )
+
+        if repository_ctx.getenv("RULES_PY_UV_VERBOSE", ""):
+            # buildifier: disable=print
+            print("WARNING: {} omits the package being built from the transitive runtime dependencies of discovered build requirements: {}. This avoids a potential bootstrap cycle, but the backend may still need the omitted package. Direct and explicit build requirements are unchanged.".format(
+                repository_ctx.name,
+                ", ".join(omitted_from),
+            ))
+
+    # TODO: When the configure tool didn't run or failed, we may want to
+    # conservatively add setuptools + wheel as fallback build deps. For now
+    # we rely on the configure tool succeeding.
+
+    # Merge explicit deps with auto-discovered deps
+    all_deps = [str(d) for d in repository_ctx.attr.deps] + extra_dep_labels
+
+    monitor_memory_attr = ""
+    if repository_ctx.attr.monitor_memory:
+        all_deps = [
+            "@rules_py//uv/private/pep517_whl/tools:tools",
+        ] + all_deps
+        monitor_memory_attr = "\n    monitor_memory = True,"
+
+    pre_build_patches = repository_ctx.attr.pre_build_patches
+    patch_attrs = ""
+    if pre_build_patches:
+        patch_attrs = """
+    pre_build_patches = {patches},
+    pre_build_patch_strip = {strip},""".format(
+            patches = repr([str(it) for it in pre_build_patches]),
+            strip = repository_ctx.attr.pre_build_patch_strip,
+        )
+
+    # pep517_native_whl selects the C++ action tools directly; legacy CC,
+    # AR, LD, and STRIP make variables can be synthetic. Only forward explicit
+    # toolchains/env for JDK, Rust, and other package-specific overrides.
+    toolchain_attrs = ""
+    cc_deps_attr = ""
+    if is_native:
+        toolchains = repository_ctx.attr.extra_toolchains
+        extra_env = repository_ctx.attr.extra_env
+        cc_deps = repository_ctx.attr.extra_cc_deps
+        if toolchains:
+            toolchain_attrs = """
+    build_toolchains = [
+{toolchains}
+    ],""".format(
+                toolchains = "\n".join(["        {},".format(repr(t)) for t in toolchains]),
+            )
+        toolchain_attrs += _env_attr(extra_env)
+        if cc_deps:
+            cc_deps_attr = """
+    cc_deps = [
+{cc_deps}
+    ],""".format(
+                cc_deps = "\n".join(["        {},".format(repr(d)) for d in cc_deps]),
+            )
+
+    resource_set_attr = ""
+    if repository_ctx.attr.resource_set != "default":
+        resource_set_attr = "\n    resource_set = \"{}\",".format(repository_ctx.attr.resource_set)
+
+    console_scripts_attr = ""
+    if inspection and inspection.get("console_scripts"):
+        console_scripts_attr = "\n    console_scripts = {},".format(repr(inspection["console_scripts"]))
+    config_settings_attr = _config_settings_attr(repository_ctx.attr.config_settings)
+
+    # Leave args unset: the pure rule validates anyarch wheels by default,
+    # while the native rule defaults to no validation.
+    # Native-rule repos route the frontend through pep517_frontend, which
+    # resets the platform_libc/platform_version flags to the host's inside
+    # the exec configuration. One edge for every mode: the reset keeps the
+    # frontend's own dependency resolution consistent under any target
+    # configuration (a plain exec edge carries the target's flags, which can
+    # make its venv's wheel selection unsatisfiable — or cyclic — under a
+    # cross transition).
+    frontend_load = ""
+    frontend_target = ""
+    tool = ":build_tool"
+    if is_native:
+        frontend_load = "\nload(\"@rules_py//uv/private/pep517_whl:frontend.bzl\", \"pep517_frontend\")"
+        frontend_target = """
+pep517_frontend(
+    name = "frontend",
+    actual = ":build_tool",
+)
+"""
+        tool = ":frontend"
+
+    repository_ctx.file("BUILD.bazel", content = """
+load("@rules_py//uv/private/pep517_whl:{rule}.bzl", "{rule}"){frontend_load}
+load("@rules_py//py:defs.bzl", "py_binary")
+
+py_binary(
+    name = "build_tool",
+    main = "@rules_py//uv/private/pep517_whl/tools:build_helper.py",
+    srcs = ["@rules_py//uv/private/pep517_whl/tools:build_helper.py"],
+    deps = {deps},
+    include_console_scripts = True,
+)
+{frontend_target}
+{rule}(
+    name = "whl",
+    src = "{src}",
+    tool = "{tool}",
+    version = "{version}",{console_scripts_attr}{config_settings_attr}{monitor_memory_attr}{resource_set_attr}{patch_attrs}{toolchain_attrs}{cc_deps_attr}
+    visibility = ["//visibility:public"],
+)
+
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//visibility:public"],
+)
+""".format(
+        src = repository_ctx.attr.src,
+        deps = repr(all_deps),
+        console_scripts_attr = console_scripts_attr,
+        config_settings_attr = config_settings_attr,
+        monitor_memory_attr = monitor_memory_attr,
+        rule = "pep517_native_whl" if is_native else "pep517_whl",
+        frontend_load = frontend_load,
+        frontend_target = frontend_target,
+        tool = tool,
+        version = repository_ctx.attr.version,
+        resource_set_attr = resource_set_attr,
+        patch_attrs = patch_attrs,
+        toolchain_attrs = toolchain_attrs,
+        cc_deps_attr = cc_deps_attr,
+    ))
+
+    # Reproducible only when no configure tool ran or the tool explicitly
+    # declared `"reproducible": true` in its JSON output.
+    return repository_ctx.repo_metadata(
+        reproducible = _is_reproducible(repository_ctx.attr.configure_command, inspection),
+    )
+
+sdist_build = repository_rule(
+    implementation = _sdist_build_impl,
+    attrs = {
+        "src": attr.label(),
+        "deps": attr.label_list(),
+        "available_deps_file": attr.label(
+            mandatory = True,
+            allow_single_file = [".json"],
+            doc = "JSON file mapping normalized package names to build-dependency targets.",
+        ),
+        "build_deps_file": attr.label(
+            allow_single_file = [".json"],
+            doc = "Optional shared build graph used to exclude transitive self dependencies after this sdist is requested.",
+        ),
+        "package_install": attr.string(
+            doc = "Exact install label of the package being built; required with build_deps_file.",
+        ),
+        "is_native": attr.string(default = "auto", values = ["auto", "true", "false"]),
+        "configure_command": attr.string_list(
+            default = [],
+            doc = "Command to run as the sdist configure tool. Each element is " +
+                  "either a literal string or a $(location <label>) reference. " +
+                  "The archive path and context file are appended as the final " +
+                  "two arguments. See //uv/private/sdist_configure:defs.bzl.",
+        ),
+        "version": attr.string(),
+        "monitor_memory": attr.bool(
+            default = False,
+            doc = "Whether to report approximate Linux process-tree RSS for the wheel build.",
+        ),
+        "resource_set": attr.string(
+            default = "default",
+            doc = "bazel-lib resource_set name forwarded to the generated pep517_*whl(...) " +
+                  "`resource_set` attribute, reserving local RAM/CPU for the wheel build " +
+                  "action. Set via `uv.override_package(resource_set = ...)`.",
+        ),
+        "pre_build_patches": attr.label_list(default = []),
+        "pre_build_patch_strip": attr.int(default = 1),
+        "extra_toolchains": attr.string_list(
+            default = [],
+            doc = "Toolchain labels forwarded to the generated pep517_native_whl(...) `build_toolchains` list. Set via `uv.override_package(toolchains = [...])`.",
+        ),
+        "extra_env": attr.string_dict(
+            default = {},
+            doc = "Environment variables forwarded to the generated pep517_native_whl(...) `env` dict. Values may reference $(VAR) make-variables from extra toolchains. Prefix an execroot-relative path with `$(EXECROOT)/` so it remains valid after the backend changes into the unpacked source tree. Set via `uv.override_package(env = {...})`.",
+        ),
+        "extra_cc_deps": attr.string_list(
+            default = [],
+            doc = "CcInfo target labels forwarded to the generated pep517_native_whl(...) `cc_deps` list, wiring their transitive headers and static archives into the native sdist build. Set via `uv.override_package(cc_deps = [...])`.",
+        ),
+        "config_settings": attr.string_list_dict(
+            default = {},
+            doc = "PEP 517 config settings forwarded to the generated pep517_*whl(...) `config_settings` attribute. Set via `uv.override_package(config_settings = {...})`.",
+        ),
+    },
+)
+
+sdist_build_test_util = struct(
+    config_settings_attr = _config_settings_attr,
+    env_attr = _env_attr,
+    is_reproducible = _is_reproducible,
+    sdist_build_impl = _sdist_build_impl,
+)

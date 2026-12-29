@@ -1,0 +1,7 @@
+# Bazel settings applied on CI only, via an explicit --bazelrc option.
+
+# Debug where options came from
+build --announce_rc
+
+# Share one repository cache across the many --output_base invocations.
+common --repository_cache=~/.cache/bazel-repo

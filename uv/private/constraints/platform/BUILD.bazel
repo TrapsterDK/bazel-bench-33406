@@ -1,0 +1,122 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//lib:selects.bzl", "selects")
+load(":macro.bzl", "generate")
+
+package(default_visibility = ["//visibility:public"])
+
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+    deps = ["@bazel_skylib//rules:common_settings"],
+)
+
+bzl_library(
+    name = "macro",
+    srcs = ["macro.bzl"],
+    deps = [
+        "//uv/private/constraints:defs",
+        "@bazel_skylib//lib:selects",
+        "@rules_py_uv_host//:defs",
+    ],
+)
+
+# FIXME: Is there a better/worse way to do this?
+selects.config_setting_group(
+    name = "any",
+    match_all = [
+        "//conditions:default",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "glibc_or_musl",
+    actual = select({
+        ":is_glibc": ":is_glibc",
+        "//conditions:default": ":is_musl",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# The flags moved to a small package of their own; existing references to them
+# here keep working.
+alias(
+    name = "platform_libc",
+    actual = "//uv/private/constraints/platform/flags:platform_libc",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "platform_version",
+    actual = "//uv/private/constraints/platform/flags:platform_version",
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_glibc",
+    flag_values = {
+        ":platform_libc": "glibc",
+    },
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_musl",
+    flag_values = {
+        ":platform_libc": "musl",
+    },
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_libsystem",
+    flag_values = {
+        ":platform_libc": "libsystem",
+    },
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_msvc",
+    flag_values = {
+        ":platform_libc": "msvc",
+    },
+    visibility = ["//visibility:public"],
+)
+
+generate(
+    visibility = ["//visibility:public"],
+)
+
+# https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/#manylinux
+alias(
+    name = "manylinux1",
+    actual = select({
+        ":manylinux_2_5_x86_64": ":manylinux_2_5_x86_64",
+        "//conditions:default": ":manylinux_2_5_i686",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "manylinux2010",
+    actual = select({
+        ":manylinux_2_12_x86_64": ":manylinux_2_12_x86_64",
+        "//conditions:default": ":manylinux_2_12_i686",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "manylinux2014",
+    actual = select({
+        ":manylinux_2_17_x86_64": ":manylinux_2_17_x86_64",
+        ":manylinux_2_17_i686": ":manylinux_2_17_i686",
+        ":manylinux_2_17_aarch64": ":manylinux_2_17_aarch64",
+        ":manylinux_2_17_armv7l": ":manylinux_2_17_armv7l",
+        ":manylinux_2_17_ppc64": ":manylinux_2_17_ppc64",
+        ":manylinux_2_17_ppc64le": ":manylinux_2_17_ppc64le",
+        "//conditions:default": ":manylinux_2_17_s390x",
+    }),
+    visibility = ["//visibility:public"],
+)

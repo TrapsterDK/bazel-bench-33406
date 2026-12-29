@@ -1,0 +1,46 @@
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
+
+bool_flag(
+    name = "precompile",
+    build_setting_default = True,
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_precompile",
+    flag_values = {":precompile": "True"},
+    visibility = ["//visibility:public"],
+)
+
+# Controls the PEP 552 invalidation mode for `whl_install`-compiled `.pyc`
+# files.
+#
+# Supported values:
+#   "unchecked-hash" (default) — Python trusts the .pyc unconditionally. Wheel
+#                     sources are immutable build outputs, so there is nothing
+#                     to re-validate; skips a source hash per import.
+#   "checked-hash"   — Python validates the .pyc hash against the source at
+#                     import time.
+#   "timestamp"      — Classic mtime-based invalidation.
+string_flag(
+    name = "whl_install_pyc_invalidation_mode",
+    build_setting_default = "unchecked-hash",
+    values = [
+        "checked-hash",
+        "unchecked-hash",
+        "timestamp",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_whl_install_checked_hash",
+    flag_values = {":whl_install_pyc_invalidation_mode": "checked-hash"},
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "is_whl_install_timestamp",
+    flag_values = {":whl_install_pyc_invalidation_mode": "timestamp"},
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,10 @@
+"""Regression: broad constraint matching multiple lockfile versions must pick the greatest."""
+
+uv = use_extension("@rules_py//uv:extensions.bzl", "uv")
+uv.declare_hub(hub_name = "pypi_uv_conflict_max_863")
+uv.project(
+    hub_name = "pypi_uv_conflict_max_863",
+    lock = "//uv-conflict-max-863:uv.lock",
+    pyproject = "//uv-conflict-max-863:pyproject.toml",
+)
+use_repo(uv, "pypi_uv_conflict_max_863")

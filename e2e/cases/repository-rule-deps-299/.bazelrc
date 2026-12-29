@@ -1,0 +1,6 @@
+import %workspace%/../../../bazel/workspace.bazelrc
+
+common --test_output=all
+
+# The imports=[".."] only works properly when this matches the python toolchain major version.
+common --@rules_py//py:python_version=3.11.6

@@ -1,0 +1,30 @@
+# Gazelle manages the bzl_library graph for the public //py/... and //uv/...
+# packages so release_prep.sh's starlark_doc_extract query has fresh deps.
+# gazelle:exclude py/tests
+
+# Test-only Starlark (unittest suites, analysis tests) has no doc consumers,
+# so keep it out of the bzl_library graph.
+# gazelle:exclude **/*_test.bzl
+
+# Snapshot directories hold copies of generated repo-rule output checked
+# in for diff_test regression coverage; they aren't real Starlark sources.
+# gazelle:exclude uv/private/uv_hub/snapshots
+
+# Use aspect_bazel_lib's bzl_library, which auto-generates the
+# starlark_doc_extract targets queried at release time.
+# gazelle:map_kind bzl_library bzl_library @bazel_lib//:bzl_library.bzl
+
+alias(
+    name = "gazelle",
+    actual = "//tools/gazelle",
+)
+
+alias(
+    name = "buildifier",
+    actual = "@buildifier_prebuilt//buildifier",
+)
+
+exports_files(
+    ["MODULE.bazel"],
+    visibility = ["//py/tests:__subpackages__"],
+)

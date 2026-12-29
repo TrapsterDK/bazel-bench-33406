@@ -1,0 +1,187 @@
+load("@rules_py//py:defs.bzl", "py_library", "py_pytest_main", "py_pytest_test", "py_test", "py_unittest_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# Stdlib unittest driver.
+py_unittest_test(
+    name = "unittest_example_test",
+    srcs = ["unittest_example_test.py"],
+    imports = ["."],
+)
+
+# Regression: a workspace-root py_pytest_test must scope pytest collection to
+# its declared srcs, not recurse the runfiles tree. zzz_unrelated_fail_test.py
+# is a failing test provided only as data; if collection recursed, pytest would
+# run it and fail this target.
+py_pytest_test(
+    name = "root_scoped_test",
+    srcs = ["root_scoped_test.py"],
+    data = ["zzz_unrelated_fail_test.py"],
+    deps = ["@pypi//pytest"],
+)
+
+py_library(
+    name = "lib",
+    srcs = ["foo.py"],
+    imports = ["."],
+)
+
+py_pytest_test(
+    name = "pytest_test",
+    srcs = ["foo_test.py"],
+    data = glob([
+        "fixtures/*.json",
+    ]),
+    env_inherit = ["FOO"],
+    exec_properties = {
+        "test.foo": "bar",
+    },
+    imports = ["."],
+    package_collisions = "warning",
+    deps = [
+        ":lib",
+        "@pypi//coverage",
+        "@pypi//ftfy",
+        "@pypi//neptune",
+        "@pypi//pytest",
+    ],
+)
+
+py_pytest_test(
+    # NB: name contains a slash as regression test for #483
+    name = "sharded/test",
+    srcs = ["sharding_test.py"],
+    imports = ["."],
+    package_collisions = "warning",
+    shard_count = 2,
+    deps = ["@pypi//pytest"],
+)
+
+py_test(
+    name = "absolute_main_test",
+    srcs = [
+        "__init__.py",
+        "main_test.py",
+    ],
+    main = "//:main_test.py",
+)
+
+py_test(
+    name = "main_with_colon_test",
+    srcs = [
+        "__init__.py",
+        "main_test.py",
+    ],
+    main = ":main_test.py",
+)
+
+# Regression test for py_pytest_main(chdir = "..."): the chdir
+# template substitution in py_pytest_main.bzl must land an os.chdir()
+# call into the generated pytest main, so the test starts with its CWD
+# pointing at the requested directory. chdir_test.py then verifies
+# that a relative open("hello.json") resolves without needing an
+# absolute runfiles path.
+# After chdir into fixtures/, pytest can't auto-discover
+# the test file (chdir_test.py lives one level up). Pass a path that
+# resolves from the post-chdir cwd so pytest collects the intended test.
+py_pytest_main(
+    name = "chdir_main",
+    args = ["../chdir_test.py"],
+    chdir = "fixtures",
+)
+
+py_test(
+    name = "chdir_test",
+    srcs = [
+        "chdir_test.py",
+        ":chdir_main",
+    ],
+    data = glob(["fixtures/*.json"]),
+    main = ":__test__chdir_main__.py",
+    deps = [
+        ":chdir_main",
+        "@pypi//pytest",
+    ],
+)
+
+# Regression test for #723: test targets named test_* must work with
+# py_pytest_main without pytest discovering the generated main script.
+py_pytest_main(
+    name = "test_naming_723_main",
+)
+
+py_test(
+    name = "test_naming_723",
+    srcs = [
+        "foo_test.py",
+        ":test_naming_723_main",
+    ],
+    data = glob(["fixtures/*.json"]),
+    imports = ["."],
+    main = ":__test__test_naming_723_main__.py",
+    package_collisions = "warning",
+    deps = [
+        ":lib",
+        ":test_naming_723_main",
+        "@pypi//pytest",
+    ],
+)
+
+# ─── Coverage-branch regression ──────────────────────────────────────
+#
+# Verifies the COVERAGE_MANIFEST / COVERAGE_OUTPUT_FILE machinery in
+# pytest_main.py works end-to-end: setup (read manifest, start
+# coverage.Coverage) AND teardown (lcov_report, apply SF/FN fixups,
+# write LCOV). `bazel coverage` would normally set these env vars; we
+# synthesize them here so the branch gets exercised under plain `bazel
+# test` with no special runner.
+#
+# The coverage_setup_test below runs pytest with COVERAGE_MANIFEST
+# pointing at a manifest pre-baked by the coverage_manifest genrule.
+# If pytest passes, pytest_main.py's coverage teardown writes an LCOV
+# file to COVERAGE_OUTPUT_FILE. The coverage_lcov_shape_test sh_test
+# then consumes that LCOV and asserts on its contents.
+
+genrule(
+    name = "coverage_manifest",
+    outs = ["coverage_manifest.txt"],
+    # The path format here is what bazel itself would write into
+    # COVERAGE_MANIFEST for an instrumented py_test — runfiles-relative
+    # paths, one per line.
+    cmd = "echo 'foo.py' > $@",
+)
+
+py_pytest_test(
+    name = "coverage_setup_test",
+    srcs = ["foo_test.py"],
+    data = glob([
+        "fixtures/*.json",
+    ]) + [":coverage_manifest"],
+    env = {
+        "COVERAGE_MANIFEST": "$(rootpath :coverage_manifest)",
+        # Write the LCOV where a sibling sh_test can find it. This
+        # path is per-test-invocation (TEST_UNDECLARED_OUTPUTS_DIR is
+        # set by Bazel's test runner and collected as outputs).
+        "COVERAGE_OUTPUT_FILE": "coverage_setup_test.lcov",
+    },
+    imports = ["."],
+    package_collisions = "warning",
+    # Mark manual so `bazel test //...` doesn't double-run this; the
+    # sh_test below drives it and reads its LCOV output.
+    tags = ["manual"],
+    deps = [
+        ":lib",
+        "@pypi//coverage",
+        "@pypi//ftfy",
+        "@pypi//neptune",
+        "@pypi//pytest",
+    ],
+)
+
+sh_test(
+    name = "coverage_lcov_shape_test",
+    srcs = ["run_coverage_and_check_lcov.sh"],
+    data = [
+        ":coverage_manifest",
+        ":coverage_setup_test",
+    ],
+)

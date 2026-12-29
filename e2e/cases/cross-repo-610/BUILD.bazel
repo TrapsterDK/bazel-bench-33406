@@ -1,0 +1,35 @@
+load("@rules_py//py:defs.bzl", "py_test")
+
+py_test(
+    name = "test",
+    srcs = [
+        "test.py",
+    ],
+    dep_group = "cross_repo_610",
+    imports = [
+        ".",
+    ],
+    main = "test.py",
+    deps = [
+        "@pypi_cross_repo_610//cowsay",
+        "@subrepo_a//:foo",
+    ],
+)
+
+py_test(
+    name = "venv_test",
+    srcs = [
+        "test.py",
+    ],
+    dep_group = "cross_repo_610",
+    expose_venv = True,
+    imports = [
+        ".",
+    ],
+    isolated = False,
+    main = "test.py",
+    deps = [
+        "@pypi_cross_repo_610//cowsay",
+        "@subrepo_a//:foo",
+    ],
+)

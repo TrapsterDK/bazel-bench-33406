@@ -1,0 +1,46 @@
+load("@bazel_lib//lib:expand_template.bzl", "expand_template")
+load("@rules_py//py:defs.bzl", "py_test")
+
+[
+    [
+        expand_template(
+            name = "expanded_test_{}.py".format(ver.replace(".", "_")),
+            out = "test_{}.py".format(ver.replace(".", "_")),
+            substitutions = {
+                "<VERSION>": ver,
+            },
+            template = "test.py",
+        ),
+        py_test(
+            name = "test_{}_venv".format(ver.replace(".", "_")),
+            srcs = [
+                "expanded_test_{}.py".format(ver.replace(".", "_")),
+            ],
+            expose_venv = True,
+            imports = [
+                ".",
+            ],
+            isolated = False,
+            main = "expanded_test_{}.py".format(ver.replace(".", "_")),
+            python_version = ver,
+            deps = ["//tools/verify_venv"],
+        ),
+        py_test(
+            name = "test_{}_classic".format(ver.replace(".", "_")),
+            srcs = [
+                "expanded_test_{}.py".format(ver.replace(".", "_")),
+            ],
+            imports = [
+                ".",
+            ],
+            main = "expanded_test_{}.py".format(ver.replace(".", "_")),
+            python_version = ver,
+            deps = ["//tools/verify_venv"],
+        ),
+    ]
+    for ver in [
+        "3.10",
+        "3.11",
+        "3.14",
+    ]
+]

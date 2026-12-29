@@ -1,0 +1,10 @@
+"""Regression: anyio pytest plugin must be disabled via args = ["-p", "no:anyio"]."""
+
+uv = use_extension("@rules_py//uv:extensions.bzl", "uv")
+uv.declare_hub(hub_name = "pypi_pytest_anyio_plugin")
+uv.project(
+    hub_name = "pypi_pytest_anyio_plugin",
+    lock = "//pytest-anyio-plugin:uv.lock",
+    pyproject = "//pytest-anyio-plugin:pyproject.toml",
+)
+use_repo(uv, "pypi_pytest_anyio_plugin")
