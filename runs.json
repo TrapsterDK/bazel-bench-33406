@@ -1,3 +1,3 @@
 [
-{"name": "swift-exit-file-2", "repo": "rules_swift", "ref": "833c67492d3c5a93e0bb093b396c98d74299bba2", "os": "macos-26", "commands": "bazel test //tools/test_observer:premature_exit_file_test\nbazel test -- //test/... -//test/hermetic_pcm:lldb_explicit_modules_test", "dir": "", "bazel": "9.x", "xcode": "26.2"}
+{"name": "py-stdlib-2-win", "repo": "rules_py", "ref": "48f3ab68abadea1d97571e6096a9a8ce73e397e2", "os": "windows-2025", "commands": "bazel --output_user_root=C:/b --windows_enable_symlinks test --lockfile_mode=error --enable_runfiles --experimental_output_paths=off --@rules_py//py:type_check=false //:test", "dir": "e2e/interpreter-stdlib-bytecode", "bazel": "", "xcode": ""}
 ]
