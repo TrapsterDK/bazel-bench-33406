@@ -1,21 +1,11 @@
 [
  {
-  "name": "oci-930-final",
-  "os": "windows-2025",
-  "repo": "TrapsterDK/rules_oci",
-  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "oci930-final-win.patch",
-  "commands": "bazel --windows_enable_symlinks build //examples/copied_blobs:derived //examples/copied_blobs:renamed\nfor i in derived renamed; do for f in bazel-bin/examples/copied_blobs/$i/blobs/sha256/*; do test \"$(sha256sum \"$f\" | cut -d\" \" -f1)\" = \"${f##*/}\"; echo \"$i ${f##*/} ok\"; done; done\nbazel --windows_enable_symlinks test --enable_runfiles //examples/copied_blobs/... //oci/tests:windows_copy_test",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "oci-930-final-linux",
-  "os": "ubuntu-latest",
-  "repo": "TrapsterDK/rules_oci",
-  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "oci930-testfix.patch",
-  "commands": "bazel test //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
+  "name": "py-root-macos-merged-main",
+  "os": "macos-15",
+  "repo": "aspect-build/rules_py",
+  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
+  "patch": "rules_py_merged.patch",
+  "commands": "bazel test --test_tag_filters=-skip-on-bazel8 --lockfile_mode=error -- //...",
   "dir": "",
   "bazel": ""
  }
