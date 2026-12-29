@@ -1,0 +1,10 @@
+[
+ {
+  "name": "macos",
+  "os": "macos-15",
+  "mingw": false,
+  "bazel": "9.1.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=short -- //dotnet/private/tests/host_rid/... //dotnet/private/tests/portable_rids/..."
+ }
+]
