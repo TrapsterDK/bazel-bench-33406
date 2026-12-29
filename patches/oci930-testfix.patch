@@ -1,8 +1,17 @@
 diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
-index e13c2e4..74064c4 100755
+index e13c2e4..1fee4d1 100755
 --- a/examples/copied_blobs/copied_blobs_test.bash
 +++ b/examples/copied_blobs/copied_blobs_test.bash
-@@ -14,8 +14,10 @@ readonly LAYER="$6"
+@@ -3,6 +3,8 @@
+ # blob read-only, as cp does on Windows. Copying a layer a second time then fails,
+ # and so does regctl when it replaces a blob of the base.
+ set -o pipefail -o errexit -o nounset
++# Git Bash would turn the /sha256/... paths of image.sh into Windows paths.
++export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
+ 
+ readonly TEMPLATE="$1"
+ readonly JQ="$PWD/${2/external\//../}"
+@@ -14,8 +16,10 @@ readonly LAYER="$6"
  # This relies on Bazel outputs being read-only and the test not running as root:
  # with writable outputs the copy stays writable, and root can write to a
  # read-only file anyway, so the test would pass even without the fix.
