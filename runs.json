@@ -1,3 +1,3 @@
 [
-{"name": "ruby-cxx-mac", "repo": "rules_ruby", "ref": "1c39f779f9e6030efaa613e18812e6a3a5325666", "os": "macos-26", "commands": "cat .ruby-version\nbazel build //:ext_c", "dir": "examples/native_ext", "bazel": "", "xcode": ""}
+{"name": "as-modulemap-base", "repo": "apple_support", "ref": "a719f4edba1f8faf22ca092e1d75432c0bcc718d", "os": "macos-26", "commands": "bazel test //test/layering_check:good_layering_check\ntest/shell/layering_check_test.sh", "dir": "", "bazel": "9.x", "xcode": ""}
 ]
