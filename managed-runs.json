@@ -1,60 +1,10 @@
 [
  {
-  "name": "jvm-aar",
-  "ref": "upstream-test/managed-jvm-aar",
+  "name": "java-lombok-no-api",
+  "ref": "upstream-test/managed-java-lombok",
   "os": "ubuntu-24.04",
   "dir": ".",
-  "bazel": "",
-  "commands": "bazel test //tests/com/github/bazelbuild/rules_jvm_external/resolver/maven:DownloaderTest\nbazel test //tests/com/github/bazelbuild/rules_jvm_external/resolver/... //tests/com/github/bazelbuild/rules_jvm_external/jar/...\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_jvm_external 15e5f2df63c223f46a15e418643638c99912ac71 && git checkout -q FETCH_HEAD -- private/tools/java && git diff --cached --stat\nbazel test //tests/com/github/bazelbuild/rules_jvm_external/resolver/maven:DownloaderTest"
- },
- {
-  "name": "jvm-aar",
-  "ref": "upstream-test/managed-jvm-aar",
-  "os": "windows-2025",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test //tests/com/github/bazelbuild/rules_jvm_external/resolver/maven:DownloaderTest\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_jvm_external 15e5f2df63c223f46a15e418643638c99912ac71 && git checkout -q FETCH_HEAD -- private/tools/java && git diff --cached --stat\nbazel test //tests/com/github/bazelbuild/rules_jvm_external/resolver/maven:DownloaderTest"
- },
- {
-  "name": "dotnet-interceptors",
-  "ref": "upstream-test/managed-dotnet-interceptors",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "mkdir -p ../app && echo H4sIAOnfM2sC/+2WXW/aMBSGueZXWLkKUuWEQqkE6lT6oa1Su06aql1UKDLJAdyG2LIN/dL++46TENLSaRdTaaX6uQk55z0nDvFr++Ly5Or8lI7ZI6SNNyJEet1ufkVeXsNep8qV8f39vW6DhI0tsNCGKXxk43MyF8kiBT9jcyAHxGNSeq1mPhuiBGQVVyjSUSJMBgYFqYhZGklmZpFYglI8Ab/oFL1asUOs1oYpDfIMNilyGFxoiODeQKa5yHzvsF4aBMW1Xwk0HT+m2NGrRlP8oEaINJ4xnvlFIMKR2QL72HZIQ9oOQ1TbpymQolRVjaKq3g5OwZRrA6oWxZFtKIOgz9IU9ZLFt2wKevN1ULJKrka+uq+PZhXDdLaY5u+1je9fH9p7+X+v237u/3a423H+3wqpYMnfLJfApJqy+ZzMZ6o1HExIxOcy9aPY3Lf6TYKsFdWqUUxka/7KHNe51vLk8cTrE55g99KpeFv+wpgWCxWjR/rk2psZI3U/CJjkNG9KhZoGy07AswTu6Y3G2tHvqvVEKOLbxmW3FuEZufa9Cx4rocXE0KGW38EcCwX0UkI2lNy+ZLFKeK0dUtfWBLuYxzVklD9p9Mz15fK3Nn7+B23HxP/B0dXZ+cnbbv//9H837L3c/3u7Hef/j+T/WM+YktGYZ0w94BLw7N4vFoDaGWInj2gV5573figxVWxOY+2NipRU4gZiE+nk1tbcwbiswa9h15EJyuFOqNuiAQ7HmnNVjUeTIn6YrwZBMK/cyrREcWydLdC4rDDupm6VxI4f3qRvyPrLNN7N/51eZ+P8H+45/2/n9Xk2Ja9ujEcLniagBs2XmtP1UfwE0EYJZPHDWWb9jMFBs7lkioyLanTpLxgPpUx5zGyaHitgBsrmPrpdtwbNUk1/glpy3PXpMEnKfdfHtG2Iywo2WwnzepvCML1gsiYuI1/B4OEbze+3yMEX4n2DNMXDy+ATm93hcDgcDofD4XA4HA6Hw+FwOBwOx6fgD4crOZ4AKAAA | base64 -d | tar -xz -C ../app\nbazel test //dotnet/private/tests/interceptors_namespaces/... //dotnet/private/tests/nuget_resolution/... //dotnet/private/tests/paket/...\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build //:app\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_dotnet b4a4508b449978d59758350e0eb0ad6a96db67f6 && git checkout -q FETCH_HEAD -- dotnet/private/common.bzl dotnet/private/providers.bzl dotnet/private/rules && git diff --cached --stat\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build //:app\nbazel test //dotnet/private/tests/interceptors_namespaces/... //dotnet/private/tests/nuget_resolution/... //dotnet/private/tests/paket/..."
- },
- {
-  "name": "dotnet-interceptors",
-  "ref": "upstream-test/managed-dotnet-interceptors",
-  "os": "windows-2025",
-  "dir": ".",
-  "bazel": "",
-  "commands": "mkdir -p ../app && echo H4sIAOnfM2sC/+2WXW/aMBSGueZXWLkKUuWEQqkE6lT6oa1Su06aql1UKDLJAdyG2LIN/dL++46TENLSaRdTaaX6uQk55z0nDvFr++Ly5Or8lI7ZI6SNNyJEet1ufkVeXsNep8qV8f39vW6DhI0tsNCGKXxk43MyF8kiBT9jcyAHxGNSeq1mPhuiBGQVVyjSUSJMBgYFqYhZGklmZpFYglI8Ab/oFL1asUOs1oYpDfIMNilyGFxoiODeQKa5yHzvsF4aBMW1Xwk0HT+m2NGrRlP8oEaINJ4xnvlFIMKR2QL72HZIQ9oOQ1TbpymQolRVjaKq3g5OwZRrA6oWxZFtKIOgz9IU9ZLFt2wKevN1ULJKrka+uq+PZhXDdLaY5u+1je9fH9p7+X+v237u/3a423H+3wqpYMnfLJfApJqy+ZzMZ6o1HExIxOcy9aPY3Lf6TYKsFdWqUUxka/7KHNe51vLk8cTrE55g99KpeFv+wpgWCxWjR/rk2psZI3U/CJjkNG9KhZoGy07AswTu6Y3G2tHvqvVEKOLbxmW3FuEZufa9Cx4rocXE0KGW38EcCwX0UkI2lNy+ZLFKeK0dUtfWBLuYxzVklD9p9Mz15fK3Nn7+B23HxP/B0dXZ+cnbbv//9H837L3c/3u7Hef/j+T/WM+YktGYZ0w94BLw7N4vFoDaGWInj2gV5573figxVWxOY+2NipRU4gZiE+nk1tbcwbiswa9h15EJyuFOqNuiAQ7HmnNVjUeTIn6YrwZBMK/cyrREcWydLdC4rDDupm6VxI4f3qRvyPrLNN7N/51eZ+P8H+45/2/n9Xk2Ja9ujEcLniagBs2XmtP1UfwE0EYJZPHDWWb9jMFBs7lkioyLanTpLxgPpUx5zGyaHitgBsrmPrpdtwbNUk1/glpy3PXpMEnKfdfHtG2Iywo2WwnzepvCML1gsiYuI1/B4OEbze+3yMEX4n2DNMXDy+ATm93hcDgcDofD4XA4HA6Hw+FwOBwOx6fgD4crOZ4AKAAA | base64 -d | tar -xz -C ../app\nbazel test //dotnet/private/tests/interceptors_namespaces/... //dotnet/private/tests/nuget_resolution/... //dotnet/private/tests/paket/...\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build //:app\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_dotnet b4a4508b449978d59758350e0eb0ad6a96db67f6 && git checkout -q FETCH_HEAD -- dotnet/private/common.bzl dotnet/private/providers.bzl dotnet/private/rules && git diff --cached --stat\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build //:app\nbazel test //dotnet/private/tests/interceptors_namespaces/... //dotnet/private/tests/nuget_resolution/... //dotnet/private/tests/paket/..."
- },
- {
-  "name": "dotnet-interceptors",
-  "ref": "upstream-test/managed-dotnet-interceptors",
-  "os": "macos-15",
-  "dir": ".",
-  "bazel": "",
-  "commands": "mkdir -p ../app && echo H4sIAOnfM2sC/+2WXW/aMBSGueZXWLkKUuWEQqkE6lT6oa1Su06aql1UKDLJAdyG2LIN/dL++46TENLSaRdTaaX6uQk55z0nDvFr++Ly5Or8lI7ZI6SNNyJEet1ufkVeXsNep8qV8f39vW6DhI0tsNCGKXxk43MyF8kiBT9jcyAHxGNSeq1mPhuiBGQVVyjSUSJMBgYFqYhZGklmZpFYglI8Ab/oFL1asUOs1oYpDfIMNilyGFxoiODeQKa5yHzvsF4aBMW1Xwk0HT+m2NGrRlP8oEaINJ4xnvlFIMKR2QL72HZIQ9oOQ1TbpymQolRVjaKq3g5OwZRrA6oWxZFtKIOgz9IU9ZLFt2wKevN1ULJKrka+uq+PZhXDdLaY5u+1je9fH9p7+X+v237u/3a423H+3wqpYMnfLJfApJqy+ZzMZ6o1HExIxOcy9aPY3Lf6TYKsFdWqUUxka/7KHNe51vLk8cTrE55g99KpeFv+wpgWCxWjR/rk2psZI3U/CJjkNG9KhZoGy07AswTu6Y3G2tHvqvVEKOLbxmW3FuEZufa9Cx4rocXE0KGW38EcCwX0UkI2lNy+ZLFKeK0dUtfWBLuYxzVklD9p9Mz15fK3Nn7+B23HxP/B0dXZ+cnbbv//9H837L3c/3u7Hef/j+T/WM+YktGYZ0w94BLw7N4vFoDaGWInj2gV5573figxVWxOY+2NipRU4gZiE+nk1tbcwbiswa9h15EJyuFOqNuiAQ7HmnNVjUeTIn6YrwZBMK/cyrREcWydLdC4rDDupm6VxI4f3qRvyPrLNN7N/51eZ+P8H+45/2/n9Xk2Ja9ujEcLniagBs2XmtP1UfwE0EYJZPHDWWb9jMFBs7lkioyLanTpLxgPpUx5zGyaHitgBsrmPrpdtwbNUk1/glpy3PXpMEnKfdfHtG2Iywo2WwnzepvCML1gsiYuI1/B4OEbze+3yMEX4n2DNMXDy+ATm93hcDgcDofD4XA4HA6Hw+FwOBwOx6fgD4crOZ4AKAAA | base64 -d | tar -xz -C ../app\nbazel test //dotnet/private/tests/interceptors_namespaces/... //dotnet/private/tests/nuget_resolution/... //dotnet/private/tests/paket/...\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build //:app\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_dotnet b4a4508b449978d59758350e0eb0ad6a96db67f6 && git checkout -q FETCH_HEAD -- dotnet/private/common.bzl dotnet/private/providers.bzl dotnet/private/rules && git diff --cached --stat\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build //:app\nbazel test //dotnet/private/tests/interceptors_namespaces/... //dotnet/private/tests/nuget_resolution/... //dotnet/private/tests/paket/..."
- },
- {
-  "name": "dune",
-  "ref": "upstream-test/managed-dune",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "ocaml": "5.5.x",
-  "commands": "opam exec -- make release\nopam pin -y -n . --with-version=3.26.0 && opam install -y . --deps-only --with-test > /dev/null && opam install -y ocamlfind 'ppx_expect>=v0.17' ppx_inline_test ppx_optcomp 'ppxlib>=0.37.0' > /dev/null && opam exec -- make install-ocamlformat | tail -1\nopam exec -- ./dune.exe build @vendored-sha-strict-c\nopam exec -- ./dune.exe build @check @fmt\nopam exec -- make test-core\ngit fetch -q --depth 1 https://github.com/ocaml/dune 18b7b41cd91bea3da0df590e105dd3e42d0966f7 && git checkout -q FETCH_HEAD -- vendor/sha/bitfn.h && git diff --cached --stat\nopam exec -- ./dune.exe build @vendored-sha-strict-c"
- },
- {
-  "name": "dune-test",
-  "ref": "upstream-test/managed-dune-test",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "ocaml": "5.5.x",
-  "commands": "opam exec -- make release\nopam pin -y -n . --with-version=3.26.0 && opam install -y . --deps-only --with-test > /dev/null && opam install -y ocamlfind 'ppx_expect>=v0.17' ppx_inline_test ppx_optcomp 'ppxlib>=0.37.0' > /dev/null && opam exec -- make install-ocamlformat | tail -1\nopam exec -- ./dune.exe build @vendored-sha-strict-c\nopam exec -- ./dune.exe build @check @fmt\nopam exec -- make test-core"
+  "bazel": "9.x",
+  "commands": "mkdir -p ../app && echo H4sIAPjiM2sC/+2W32/TMBDH+5y/wop4SEVxfqg/UCekgYYY0oBJaLygKnJS02a4cWQnkxja/875R7NubOJprYD7PNT2+Xx3av0998Onk4uzt7Rg11wMnogEmI7HdgTuj8kkyfq5s89m4+mAJIM90OmWKUg5+D/ZyGUneFSzDSevSMiaJhwG9jbkS970dgVOOr9kVwy2hSyZyBvWrnN5xZWqljxycfIH/EfEeBojpbG1Q4h12zawrcDcaZ4r3sjc7EXhsUveSil0HLuh6CqxhHq+6dh4zs1pWlwLiB1uI+0E7asWclPI7+DVKWHWxkHPYxskpRt2xWsq1Sq2syw200bJS1627mTsh5SmL+k488sXfkld1r/7939z8f7s5Gnl/0f9T9Pf9D/NMtT/PhCSLUF0t3qNY/M5N2LbSswYclEViqkf/boR3aqq4f7vrKKAAFv1eY9RYK0grJJrLVVeCqb1rTypYF1drunrupYtaytZn29dT6GzqGcPbEBQExM6lAn0NTz2Qo2NJBejwFfla+77QcOVllAR0ap0B8+thdpGtYBOZUt2W3NfP5gfyfNIlpXivOVqN807Z+rz9AHnvqTFofrIzhdwMP0n08ld/afwn2CG+t8H/kbTL0x0PGi6QlQlcQp1V4P8BKl9blVVr6yyj4KbYID8K+x2pkPpP52M7+s/Syao/31wR/H+MljJa/Pkllvl2zct8h3BvVlD60aI4m2nahKeciEkCclzv09XvP0IDSMaHoHfDbYNBEEQBEEQBEEQBEEQBEEQBEGQvfALtjzScwAoAAA= | base64 -d | tar -xz -C ../app\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build --java_language_version=21 --java_runtime_version=remotejdk_21 --tool_java_language_version=21 --tool_java_runtime_version=remotejdk_21 //:greeter\ngit fetch -q --depth 1 https://github.com/bazelbuild/rules_java 597870194c9530c4acea9de925abbf31b2df2e9a && git checkout -q FETCH_HEAD -- java && git diff --cached --stat\nrm -rf ../rules ; cp -r . ../rules && cd ../app && bazel build --java_language_version=21 --java_runtime_version=remotejdk_21 --tool_java_language_version=21 --tool_java_runtime_version=remotejdk_21 //:greeter"
  }
 ]
