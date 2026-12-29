@@ -286,6 +286,10 @@ private:
   // `Box::new(...)`.
   void render_type_sync_read(const string& type_var, t_type* ttype, bool is_boxed = false);
 
+  // Return `true` if the rust representation of `ttype` is a `Box`, which is the case for a type
+  // that is used before it is declared.
+  bool is_boxed_type(t_type* ttype);
+
   // Read the wire representation of a list and convert it to its corresponding rust implementation.
   // The deserialized list is stored in `list_variable`.
   void render_list_sync_read(t_list* tlist, const string& list_variable);
@@ -1741,16 +1745,8 @@ void t_rs_generator::render_struct_sync_read(const string& struct_name,
       if (is_union_field) {
         // Use the resolved (non-Box) type since Box<T>::method() isn't valid syntax.
         string resolved_type = to_rust_type(resolved);
-        bool is_boxed = false;
-        {
-          t_type* t = tfield->get_type();
-          while (t->is_typedef()) {
-            if (((t_typedef*)t)->is_forward_typedef()) { is_boxed = true; break; }
-            t = ((t_typedef*)t)->get_type();
-          }
-        }
         string read_call(resolved_type + "::read_from_in_protocol(i_prot)");
-        string val_expr = is_boxed ? "Box::new(val)" : "val";
+        string val_expr = is_boxed_type(tfield->get_type()) ? "Box::new(val)" : "val";
         bool suppress_unknown = (struct_type == T_REGULAR || struct_type == T_EXCEPTION) && is_optional(actual_field_req(tfield, struct_type));
         if (suppress_unknown) {
           f_gen_ << indent() << "match " << read_call << " {" << '\n';
@@ -1880,15 +1876,7 @@ void t_rs_generator::render_union_sync_read(const string& union_name, t_struct* 
       // value read via the resolved type is re-boxed here. Mirrors the struct
       // reader (see render_struct_sync_read).
       string member_type = to_rust_type(member_resolved);
-      bool is_boxed = false;
-      {
-        t_type* t = member->get_type();
-        while (t->is_typedef()) {
-          if (((t_typedef*)t)->is_forward_typedef()) { is_boxed = true; break; }
-          t = ((t_typedef*)t)->get_type();
-        }
-      }
-      string val_expr = is_boxed ? "Box::new(val)" : "val";
+      string val_expr = is_boxed_type(member->get_type()) ? "Box::new(val)" : "val";
       string member_read(member_type + "::read_from_in_protocol(i_prot)");
       f_gen_ << indent() << "match " << member_read << " {" << '\n';
       indent_up();
@@ -2042,6 +2030,17 @@ void t_rs_generator::render_type_sync_read(const string& type_var, t_type* ttype
   throw "cannot read unsupported type " + ttype->get_name();
 }
 
+bool t_rs_generator::is_boxed_type(t_type* ttype) {
+  while (ttype->is_typedef()) {
+    t_typedef* ttypedef = (t_typedef*)ttype;
+    if (ttypedef->is_forward_typedef()) {
+      return true;
+    }
+    ttype = ttypedef->get_type();
+  }
+  return false;
+}
+
 // Construct the rust representation of a list from the wire.
 void t_rs_generator::render_list_sync_read(t_list* tlist, const string& list_var) {
   t_type* elem_type = tlist->get_elem_type();
@@ -2057,11 +2056,12 @@ void t_rs_generator::render_list_sync_read(t_list* tlist, const string& list_var
   t_type* resolved_elem = get_true_type(elem_type);
   bool elem_is_union = resolved_elem->is_struct() && ((t_struct*)resolved_elem)->is_union();
   if (elem_is_union) {
+    string elem_expr = is_boxed_type(elem_type) ? "Box::new(elem)" : "elem";
     string resolved_type = to_rust_type(resolved_elem);
     string read_call(resolved_type + "::read_from_in_protocol(i_prot)");
     f_gen_ << indent() << "match " << read_call << " {" << '\n';
     indent_up();
-    f_gen_ << indent() << "Ok(elem) => { " << list_var << ".push(Box::new(elem)); }," << '\n';
+    f_gen_ << indent() << "Ok(elem) => { " << list_var << ".push(" << elem_expr << "); }," << '\n';
     f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
     f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
     indent_down();
@@ -2092,11 +2092,12 @@ void t_rs_generator::render_set_sync_read(t_set* tset, const string& set_var) {
   t_type* resolved_elem = get_true_type(elem_type);
   bool elem_is_union = resolved_elem->is_struct() && ((t_struct*)resolved_elem)->is_union();
   if (elem_is_union) {
+    string elem_expr = is_boxed_type(elem_type) ? "Box::new(elem)" : "elem";
     string resolved_type = to_rust_type(resolved_elem);
     string read_call(resolved_type + "::read_from_in_protocol(i_prot)");
     f_gen_ << indent() << "match " << read_call << " {" << '\n';
     indent_up();
-    f_gen_ << indent() << "Ok(elem) => { " << set_var << ".insert(Box::new(elem)); }," << '\n';
+    f_gen_ << indent() << "Ok(elem) => { " << set_var << ".insert(" << elem_expr << "); }," << '\n';
     f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
     f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
     indent_down();
@@ -2132,14 +2133,15 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
     // Read key
     string key_elem_var = tmp("map_key_");
     if (key_is_union) {
+      string elem_expr = is_boxed_type(key_type) ? "Box::new(elem)" : "elem";
       string key_read(to_rust_type(resolved_key) + "::read_from_in_protocol(i_prot)");
       f_gen_ << indent() << "let " << key_elem_var << " = match " << key_read << " {" << '\n';
       indent_up();
-      f_gen_ << indent() << "Ok(val) => val," << '\n';
+      f_gen_ << indent() << "Ok(elem) => " << elem_expr << "," << '\n';
       f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => {" << '\n';
       indent_up();
       // Skip the value and continue to next entry
-      render_type_sync_read(tmp("discard_"), val_type);
+      f_gen_ << indent() << "i_prot.skip(" << to_rust_field_type_enum(val_type) << ")?;" << '\n';
       f_gen_ << indent() << "continue;" << '\n';
       indent_down();
       f_gen_ << indent() << "}," << '\n';
@@ -2152,10 +2154,11 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
     // Read value
     string val_elem_var = tmp("map_val_");
     if (val_is_union) {
+      string elem_expr = is_boxed_type(val_type) ? "Box::new(elem)" : "elem";
       string val_read(to_rust_type(resolved_val) + "::read_from_in_protocol(i_prot)");
       f_gen_ << indent() << "match " << val_read << " {" << '\n';
       indent_up();
-      f_gen_ << indent() << "Ok(val) => { " << map_var << ".insert(" << key_elem_var << ", val); }," << '\n';
+      f_gen_ << indent() << "Ok(elem) => { " << map_var << ".insert(" << key_elem_var << ", " << elem_expr << "); }," << '\n';
       f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
       f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
       indent_down();

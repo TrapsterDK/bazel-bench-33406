@@ -64,6 +64,21 @@ union MeasuringAids {
   2: MeasuringCup cup
 }
 
+// LateUnion is declared after its use, so the generated code has to put it into a Box.
+struct AidContainers {
+  1: optional list<MeasuringAids> aidList
+  2: optional set<MeasuringAids> aidSet
+  3: optional map<MeasuringAids, MeasuringAids> aidMap
+  4: optional list<LateUnion> lateList
+  5: optional set<LateUnion> lateSet
+  6: optional map<LateUnion, LateUnion> lateMap
+}
+
+union LateUnion {
+  1: i32 number
+  2: string text
+}
+
 struct AidKit {
   1: optional MeasuringAids aid
 }
