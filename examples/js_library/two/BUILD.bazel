@@ -1,0 +1,32 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@rules_js//js:defs.bzl", "js_test")
+load(":tsc.bzl", "tsc")
+
+tsc(
+    name = "two",
+    srcs = [
+        "tsconfig.json",
+        "two.ts",
+        "//:node_modules/@types/node",
+        "//js_library/one",
+    ],
+    outs = [
+        "two.js",
+    ],
+    include_types = True,
+)
+
+js_test(
+    name = "two_test",
+    data = ["//js_library/one"],
+    entry_point = "two.js",
+)
+
+bzl_library(
+    name = "tsc",
+    srcs = ["tsc.bzl"],
+    deps = [
+        # this is a bzl_library target, exposing the package_json.bzl file we depend on
+        "@npm//:typescript_bzl_library",
+    ],
+)

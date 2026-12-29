@@ -1,0 +1,33 @@
+bazel_dep(name = "rules_js", version = "0.0.0", dev_dependency = True)
+local_path_override(
+    module_name = "rules_js",
+    path = "../..",
+)
+
+bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)
+
+npm = use_extension(
+    "@rules_js//npm:extensions.bzl",
+    "npm",
+    dev_dependency = True,
+)
+npm.npm_translate_lock(
+    name = "npm",
+    data = ["//:package.json"],
+    npmrc = "//:.npmrc",
+    pnpm_lock = "//:pnpm-lock.yaml",
+    verify_node_modules_ignored = "//:.bazelignore",
+)
+npm.npm_exclude_package_contents(
+    package = "*",
+    presets = ["yarn_autoclean"],
+)
+npm.npm_exclude_package_contents(
+    package = "is-odd@3.0.1",
+    patterns = [
+        "**/README*",
+        "**/LICENSE*",
+    ],
+    presets = ["yarn_autoclean"],
+)
+use_repo(npm, "npm")

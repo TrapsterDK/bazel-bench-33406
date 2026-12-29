@@ -1,0 +1,16 @@
+{
+    "private": true,
+    "packageManager": "pnpm@12.2.1+sha512.f55ca68aacb9eb5ab69c66f828a98af89a32286703aef1f8da131ca7eab4d677f34bfa85e186467a919c0799df8b6f4aa240f7dc2919b33b3273190104162616",
+    "pnpm": {
+        "onlyBuiltDependencies": []
+    },
+    "dependencies": {
+        "debug": "4.3.4",
+        "is-odd": "3.0.1",
+        "semver": "7.5.1"
+    },
+    "devDependencies": {
+        "@types/node": "22.18.13",
+        "@types/semver": "7.3.13"
+    }
+}

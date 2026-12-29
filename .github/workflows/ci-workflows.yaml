@@ -1,0 +1,410 @@
+name: CI
+
+# Controls when the action will run
+on:
+    # Triggers the workflow on push or pull request events but only for the main and 2.x branches
+    push:
+        branches: [main, 2.x]
+    pull_request:
+        branches: [main, 2.x]
+
+    # Allows you to run this workflow manually from the Actions tab
+    workflow_dispatch:
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+    cancel-in-progress: true
+
+env:
+    # Indicates where the aspect CLI should look for .aspect/config.json
+    ASPECT_WORKSPACE: ${{ github.workspace }}
+    # Skip the --remote flag on fork PRs, which do not have access to secrets
+    REMOTE_FLAG: ${{ secrets.ASPECT_CLOUD_API_TOKEN != '' && '--remote' || '' }}
+
+jobs:
+    semantic-pull-request:
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+
+    format:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v6
+            - uses: aspect-build/setup-aspect@2306377a61c45954ab2df7c7311698b109364352 # v2026.26.9
+              with:
+                  aspect-api-token: ${{ secrets.ASPECT_CLOUD_API_TOKEN }}
+            - name: Format
+              run: aspect format $REMOTE_FLAG --task:name=format
+
+    buildifier:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            - uses: actions/checkout@v6
+            - uses: aspect-build/setup-aspect@2306377a61c45954ab2df7c7311698b109364352 # v2026.26.9
+              with:
+                  aspect-api-token: ${{ secrets.ASPECT_CLOUD_API_TOKEN }}
+            - name: Buildifier
+              run: aspect buildifier $REMOTE_FLAG --task:name=buildifier
+
+    # Builds the workspace matrix axis. e2e tests gated on secrets that forks don't have
+    # (ASPECT_GHTESTER_SSH_KEY, ASPECT_NPM_AUTH_TOKEN) are only appended when the secret is
+    # available, so PRs from forks skip them instead of failing.
+    e2e-tests-list:
+        runs-on: ubuntu-latest
+        steps:
+            - id: workspace
+              name: Prepare 'workspace' matrix axis
+              run: |
+                  paths=(
+                    .
+                    e2e/bzlmod
+                    e2e/coverage
+                    e2e/gyp_no_install_script
+                    e2e/js_binary_workspace
+                    e2e/js_image_oci
+                    e2e/js_run_devserver
+                    e2e/nextjs
+                    e2e/no_shell_toolchain
+                    e2e/npm_link_package
+                    e2e/npm_link_package-rerooted
+                    e2e/npm_translate_lock
+                    e2e/npm_translate_lock_replace_packages
+                    e2e/npm_translate_lock_empty
+                    e2e/npm_translate_lock_exclude_package_contents
+                    e2e/npm_translate_lock_multi
+                    e2e/npm_translate_lock_package_visibility
+                    e2e/npm_translate_lock_partial_clone
+                    e2e/npm_translate_lock_subdir_patch
+                    e2e/npm_translate_lock_disable_hooks
+                    e2e/npm_translate_package_lock
+                    e2e/npm_translate_yarn_lock
+                    e2e/patch_from_repo
+                    e2e/pnpm_repo_install
+                    e2e/pnpm_workspace
+                    e2e/pnpm_workspace_deps
+                    e2e/pnpm_workspace_rerooted
+                    e2e/protobuf-es
+                    e2e/protobuf-google
+                    e2e/repo_mapping
+                    e2e/output_paths
+                    e2e/path_mapping
+                    e2e/ts_version_from_rules_ts_3.8.10
+                    e2e/update_pnpm_lock
+                    e2e/update_pnpm_lock_with_import
+                    e2e/vendored_node
+                    e2e/vendored_tarfile
+                    e2e/verify_patches
+                    e2e/webpack_devserver
+                    e2e/webpack_devserver_esm
+                    examples
+                  )
+                  # e2e/git_dep_metadata and e2e/npm_translate_lock_git+ssh clone over ssh and
+                  # require an SSH key not available on forks. e2e/pnpm_lockfiles is in this
+                  # bucket too: one of its v110 lockfile entries (jquery-git-https-763ade6)
+                  # resolves to a `type: git` repo at git@github.com:jquery/jquery.git, so
+                  # rules_js does a real SSH clone.
+                  if [[ "${{ env.ASPECT_GHTESTER_SSH_KEY }}" ]]; then
+                    paths+=(
+                      e2e/git_dep_metadata
+                      e2e/npm_translate_lock_git+ssh
+                      e2e/pnpm_lockfiles
+                    )
+                  fi
+                  # e2e/npm_translate_lock_auth requires an npm auth token not available on forks.
+                  if [[ "${{ env.ASPECT_NPM_AUTH_TOKEN }}" ]]; then
+                    paths+=(
+                      e2e/npm_translate_lock_auth
+                      e2e/npm_translate_lock_auth_token_helper
+                      e2e/npm_translate_lock_credential_helper
+                    )
+                  fi
+
+                  # Slug feeds aspect --task:name, the disk-cache key, and the job name, all
+                  # of which require [A-Za-z0-9_-]. Map "." → "root"; replace "/" with "-"
+                  # and "+" and "." with "_" so e.g. e2e/npm_translate_lock_git+ssh becomes
+                  # a valid e2e-npm_translate_lock_git_ssh slug.
+                  entries=()
+                  for p in "${paths[@]}"; do
+                    if [[ "$p" == "." ]]; then
+                      slug=root
+                    else
+                      slug=${p//\//-}
+                      slug=${slug//+/_}
+                      slug=${slug//./_}
+                    fi
+                    entries+=( "{\"path\":\"$p\",\"slug\":\"$slug\"}" )
+                  done
+                  printf -v j '%s,' "${entries[@]}"
+                  echo "res=[${j%,}]" | tee -a $GITHUB_OUTPUT
+              env:
+                  ASPECT_GHTESTER_SSH_KEY: ${{ secrets.ASPECT_GHTESTER_SSH_KEY }}
+                  ASPECT_NPM_AUTH_TOKEN: ${{ secrets.ASPECT_NPM_AUTH_TOKEN }}
+        outputs:
+            workspace: ${{ steps.workspace.outputs.res }}
+
+    test:
+        name: test (${{ matrix.workspace.path }}, ${{ matrix.bazel.id }})
+        runs-on: ubuntu-latest
+        needs: e2e-tests-list
+        timeout-minutes: 90
+        permissions:
+            contents: read
+            id-token: write
+        strategy:
+            fail-fast: false
+            matrix:
+                workspace: ${{ fromJSON(needs.e2e-tests-list.outputs.workspace) }}
+                bazel:
+                    - {
+                          id: 'bazel-7',
+                          version: '7.x',
+                          flags: '--bazel-flag=--test_tag_filters=-skip-on-bazel7',
+                      }
+                    - {
+                          id: 'bazel-8',
+                          version: '8.x',
+                          flags: '--bazel-flag=--test_tag_filters=-skip-on-bazel8',
+                      }
+                    - {
+                          id: 'bazel-9',
+                          version: '9.x',
+                          flags: '--bazel-flag=--test_tag_filters=-skip-on-bazel9',
+                      }
+                exclude:
+                    # e2e/js_image_oci pulls in the `llvm` module, whose hermetic toolchain requires Bazel 8+.
+                    - {
+                          workspace: { slug: 'e2e-js_image_oci' },
+                          bazel: { id: 'bazel-7' },
+                      }
+                    # e2e/js_binary_workspace/test.sh `bazel run`s a target the aspect test step
+                    # above got from the remote cache. Bazel 7 cannot download it without that
+                    # cache and fails with "Missing digest"
+                    # (https://github.com/bazelbuild/bazel/issues/26657).
+                    - {
+                          workspace: { slug: 'e2e-js_binary_workspace' },
+                          bazel: { id: 'bazel-7' },
+                      }
+                    # e2e/patch_from_repo has a bazel7-specific absolute label in its MODULE.bazel.
+                    - {
+                          workspace: { slug: 'e2e-patch_from_repo' },
+                          bazel: { id: 'bazel-8' },
+                      }
+                    - {
+                          workspace: { slug: 'e2e-patch_from_repo' },
+                          bazel: { id: 'bazel-9' },
+                      }
+        env: &test_env
+            USE_BAZEL_VERSION: ${{ matrix.bazel.version }}
+            ASPECT_GH_PACKAGES_AUTH_TOKEN: ${{ secrets.ASPECT_GH_PACKAGES_AUTH_TOKEN }}
+            ASPECT_NPM_AUTH_TOKEN: ${{ secrets.ASPECT_NPM_AUTH_TOKEN }}
+        steps: &test_steps
+            - uses: actions/checkout@v6
+            # Setup an ssh keypair for e2e tests that clone a git repository via ssh.
+            - uses: webfactory/ssh-agent@a6f90b1f127823b31d4d4a8d96047790581349bd # v0.9.1
+              if: matrix.workspace.slug == 'e2e-git_dep_metadata' || matrix.workspace.slug == 'e2e-npm_translate_lock_git_ssh' || matrix.workspace.slug == 'e2e-pnpm_lockfiles'
+              with:
+                  ssh-private-key: ${{ secrets.ASPECT_GHTESTER_SSH_KEY }}
+            - uses: aspect-build/setup-aspect@2306377a61c45954ab2df7c7311698b109364352 # v2026.26.9
+              with:
+                  aspect-api-token: ${{ secrets.ASPECT_CLOUD_API_TOKEN }}
+            # Plain `bazel` in the test.sh scripts gets none of the flags `aspect test`
+            # injects, so point it at the same remote cache from the machine rc. Only
+            # when the credential helper works: setup-aspect's login failing is a
+            # warning, and a helper that cannot authenticate fails every build that
+            # reads this rc.
+            - name: Remote cache for plain bazel
+              if: env.REMOTE_FLAG != ''
+              run: |
+                  if echo '{"uri":"https://cache.aspect.build/"}' | aspect get >/dev/null 2>&1; then
+                    {
+                      echo "common --remote_cache=grpcs://cache.aspect.build"
+                      echo "common --credential_helper=cache.aspect.build=aspect"
+                    } >> ~/.bazelrc
+                  else
+                    echo "::warning::Aspect credential helper failed; plain bazel runs without the remote cache"
+                  fi
+            - name: Test
+              working-directory: ${{ matrix.workspace.path }}
+              run: aspect test $REMOTE_FLAG --task:name=test-${{ matrix.workspace.slug }}-${{ matrix.bazel.id }} ${{ matrix.bazel.flags }} -- //...
+
+            # The root workspace lockfile contains an intentionally-unused npm package
+            # (npm/private/test/package.json) to assert that rules_js fetches packages
+            # lazily. Its generated __links repo is expected; the package content repo
+            # must never be fetched.
+            - name: Check that unused npm packages were not fetched
+              if: matrix.workspace.path == '.'
+              # bazel rather than aspect: the aspect CLI task runner has no `info` subcommand.
+              # bazelisk resolves the same USE_BAZEL_VERSION and the same output base.
+              run: ls $(bazel info output_base)/external | grep -v __links | grep -vz unused
+
+            # Smoke test that coverage collection works, once per CI run. Scoped to the
+            # coverage tests (js/private/test/coverage), whose custom lcov mergers assert
+            # coverage behavior but only exercise it when run in coverage mode. Not //...:
+            # instrumentation changes launcher env/output, breaking golden-output tests
+            # (js_binary_sh, fixed_args, ...) that were never run instrumented.
+            # --nocache_test_results: the coverage flags do not invalidate a cached test
+            # result, so a cached run would republish an earlier coverage.dat and the
+            # mergers' assertions would never execute.
+            - name: Coverage
+              if: matrix.workspace.path == '.' && matrix.bazel.id == 'bazel-7'
+              run: aspect test $REMOTE_FLAG --task:name=coverage-${{ matrix.workspace.slug }}-${{ matrix.bazel.id }} ${{ matrix.bazel.flags }} --bazel-flag=--collect_code_coverage --bazel-flag=--instrument_test_targets --bazel-flag=--nocache_test_results -- //js/private/test/coverage/...
+
+            # Again with the merger as its own action, as remote execution requires. The
+            # mergers assert different things in that mode -- bazel discards a report the
+            # test wrote to COVERAGE_OUTPUT_FILE itself -- so both modes need a run.
+            - name: Coverage (split postprocessing)
+              if: matrix.workspace.path == '.' && matrix.bazel.id == 'bazel-7'
+              run: aspect test $REMOTE_FLAG --task:name=coverage-split-${{ matrix.workspace.slug }}-${{ matrix.bazel.id }} ${{ matrix.bazel.flags }} --bazel-flag=--collect_code_coverage --bazel-flag=--instrument_test_targets --bazel-flag=--nocache_test_results --bazel-flag=--experimental_split_coverage_postprocessing --bazel-flag=--experimental_fetch_all_coverage_outputs -- //js/private/test/coverage/...
+
+            # Skipped on the flag-flip variants: test.sh scripts invoke plain `bazel`
+            # without matrix.bazel.flags, so those legs wouldn't exercise the flag — they
+            # would only duplicate the bazel-9 run.
+            - name: Optional ./test.sh
+              if: matrix.bazel.id != 'bazel-9-no-execroot-entry-point' && matrix.bazel.id != 'bazel-9-hermetic-launcher'
+              working-directory: ${{ matrix.workspace.path }}
+              env:
+                  ASPECT_RULES_JS_FROZEN_PNPM_LOCK: 1
+              run: |
+                  if [[ -f ./test.sh ]]; then
+                    ./test.sh
+                  else
+                    echo "No test.sh in ${PWD}; skipping"
+                  fi
+
+    # GitHub caps a single job matrix at 256 entries; the flag-flip and Bazel 10
+    # lanes run here so neither matrix exceeds it with every e2e workspace.
+    test-variants:
+        name: test (${{ matrix.workspace.path }}, ${{ matrix.bazel.id }})
+        runs-on: ubuntu-latest
+        needs: e2e-tests-list
+        timeout-minutes: 90
+        permissions:
+            contents: read
+            id-token: write
+        strategy:
+            fail-fast: false
+            matrix:
+                workspace: ${{ fromJSON(needs.e2e-tests-list.outputs.workspace) }}
+                bazel:
+                    - {
+                          id: 'bazel-9-no-execroot-entry-point',
+                          version: '9.x',
+                          flags: '--bazel-flag=--test_tag_filters=-skip-on-bazel9 --bazel-flag=--@rules_js//js:use_execroot_entry_point=False',
+                      }
+                    - {
+                          id: 'bazel-9-hermetic-launcher',
+                          version: '9.x',
+                          flags: '--bazel-flag=--test_tag_filters=-skip-on-bazel9 --bazel-flag=--@rules_js//js:use_hermetic_launcher=True',
+                      }
+                    - {
+                          id: 'bazel-10',
+                          version: '10.0.0rc1',
+                          flags: '--bazel-flag=--test_tag_filters=-skip-on-bazel10',
+                      }
+                exclude:
+                    # e2e/patch_from_repo has a bazel7-specific absolute label in its MODULE.bazel.
+                    - {
+                          workspace: { slug: 'e2e-patch_from_repo' },
+                          bazel: { id: 'bazel-9-no-execroot-entry-point' },
+                      }
+                    - {
+                          workspace: { slug: 'e2e-patch_from_repo' },
+                          bazel: { id: 'bazel-9-hermetic-launcher' },
+                      }
+                    - {
+                          workspace: { slug: 'e2e-patch_from_repo' },
+                          bazel: { id: 'bazel-10' },
+                      }
+                    # e2e/repo_mapping renames rules_js, so a flag beginning with
+                    # --@rules_js// (as used by the no-execroot-entry-point and
+                    # hermetic-launcher variants) doesn't resolve.
+                    - {
+                          workspace: { slug: 'e2e-repo_mapping' },
+                          bazel: { id: 'bazel-9-no-execroot-entry-point' },
+                      }
+                    - {
+                          workspace: { slug: 'e2e-repo_mapping' },
+                          bazel: { id: 'bazel-9-hermetic-launcher' },
+                      }
+        env: *test_env
+        steps: *test_steps
+
+    # Mac/Windows smoke tests for the root workspace and e2e/bzlmod.
+    # Only run on main branch (not PRs) to minimize minutes (billed at 10X and 2X respectively)
+    # unless the branch name contains 'macos' or 'windows'.
+    # https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions#included-storage-and-minutes
+    smoke:
+        name: smoke (${{ matrix.workspace.path }}, ${{ matrix.os }})
+        if: github.ref_name == 'main' || contains(github.head_ref, 'macos') || contains(github.head_ref, 'windows')
+        runs-on: ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [macos-latest, windows-latest]
+                workspace:
+                    - { path: ., slug: root }
+                    - { path: e2e/bzlmod, slug: bzlmod }
+                exclude:
+                    # The root workspace only builds cleanly on macOS for now; Windows has broad
+                    # pre-existing failures. e2e/bzlmod still smoke-tests on both OSes.
+                    - os: windows-latest
+                      workspace: { path: ., slug: root }
+        env:
+            ASPECT_RULES_JS_FROZEN_PNPM_LOCK: 1
+        steps:
+            - uses: actions/checkout@v6
+
+            - uses: bazel-contrib/setup-bazel@c5acdfb288317d0b5c0bbd7a396a3dc868bb0f86 # 0.19.0
+              with:
+                  bazelisk-cache: true
+                  disk-cache: ${{ matrix.os }}-${{ matrix.workspace.slug }}
+                  repository-cache: true
+
+            - name: bazel test //...
+              shell: bash
+              working-directory: ${{ matrix.workspace.path }}
+              run: |
+                  bazel test \
+                    --test_tag_filters=-skip-on-bazel7 \
+                    --build_tag_filters=-skip-on-bazel7 \
+                    //...
+
+            - name: No-runfiles regression with the hermetic launcher
+              if: matrix.os == 'windows-latest'
+              env:
+                  USE_BAZEL_VERSION: 9.3.1
+              shell: bash
+              working-directory: ${{ matrix.workspace.path }}
+              run: |
+                  bazel build --noenable_runfiles \
+                    --@rules_js//js:use_hermetic_launcher=True \
+                    //:no_runfiles_output
+                  test "$(cat bazel-bin/no_runfiles_output.txt)" = "generated in target configuration"
+
+    # For branch protection settings, this job provides a "stable" name that can be used to gate PR merges
+    # on "all matrix jobs were successful".
+    conclusion:
+        needs: [format, buildifier, test, test-variants, smoke]
+        runs-on: ubuntu-latest
+        if: always()
+        steps:
+            - run: |
+                  if [[ "${{ needs.format.result }}" == "success" \
+                     && "${{ needs.buildifier.result }}" == "success" \
+                     && "${{ needs.test.result }}" == "success" \
+                     && "${{ needs.test-variants.result }}" == "success" \
+                     && ("${{ needs.smoke.result }}" == "success" || "${{ needs.smoke.result }}" == "skipped") ]]; then
+                    exit 0
+                  else
+                    exit 1
+                  fi
