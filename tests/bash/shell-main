@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+
+function fn0() {
+    echo "fn0 $1"
+}
+
+fn1() # Other fn syntax
+{
+    echo "fn1: Are we really executing this?"
+}
+
+function fn2 { # Yet another
+    echo fn2
+}
+
+function fn3
+{ # Yet yet another
+    echo fn3
+}
+
+
+fn0
+
+if [ $# -eq 1 ] ; then
+	fn1
+fi
+
+A=5
+while [ $A -gt 0 ] ; do
+	A=$(($A - 1))
+	echo $A
+done 
+
+# Comment
+case $# in
+    1)
+      	echo "1 args"
+        ;;
+    (2)
+      	echo "2 args" ;;# Comment
+    'sorry mister')
+        echo "This is very much dead code!"
+        ;;
+    "SORRY")
+    	echo "and more of that here"
+        ;;
+    *)
+      	echo "else args $#"
+        ;;
+esac
+
+for idx in 1 \
+    2 \
+    3 \
+    4 ; do
+    echo "IDX: $idx"
+done
+
+cat <<EOF
+here document
+is here
+EOF
+
+. `dirname $0`/other.sh
+
+if [ $# -eq 2 ] ; then
+	. `dirname $0`/other.sh 5
+fi
+
+if [ $# -gt 0 ]
+then
+	exit $1
+fi
+
+A=awk  '{print HEJ}'<<<$0
+
+echo hoppsan
+
+exec 3>&1
+exec 4>&2
+exec 2>>$1
+exec 1>>$1
+echo hopp
+
+`dirname $0`/short-test.sh
+
+# Issue #50: This breaks
+cat<<EOF || echo "cat failed"
+foo
+bar
+EOF
+
+echo "From here on it do not work!"
+
+`dirname $0`/sh-shebang.sh
+
+# Echo to stderr
+>&2 echo "I'm echoing to stderr via some illogical interface"
+
+function some_test
+    {
+    test "${1}" == "--quiet" &&
+        { quiet=${1} ; shift ; echo hej ; }
+    }
+
+some_test --quiet
+
+declare -r NIGHTLY_CODE_PROJECT_MASK=$(( 1 << 0 ))
+declare -r NIGHTLY_TESTS_PROJECT_MASK=$(( 1 << 1 ))
+declare -r NIGHTLY_DOCS_PROJECT_MASK=$(( 1 << 2 ))
+echo $((
+ 1 << 1))
+
+echo $((
+ 3 << 1
+))
+
+let "a = 1 << 3"
+
+echo After
+
+var=(c)
+test ${#var[*]} -gt 2 -o \
+     "${var[$((${#var[*]} - 1))]}" != "c" ||
+    {
+    echo Some line
+    }
+echo Something else
+
+
+MESSAGE="some message"
+USAGE="usage: some message
+
+   --some-option   Does something
+"
+echo "After usage"
+
+# Issue 116
+SUB=30
+max=$[ 1 << (32 - SUB) ]
+
+echo "$max covered?"
+
+# Issue 116
+cat <<-!
+    Middle
+!
+
+echo "Covered?"
+
+id="# ${work_runtime_error}."
+echo afterid
+
+source `dirname $0`/first-dir/a.sh
+source `dirname $0`/first-dir/b.sh
+source `dirname $0`/first-dir/c.sh
+
+# Issue 152
+# Test 1: Coverage works fine
+printf "foo\nbar\n" | while read -r line
+do
+    echo line: "$line"
+done
+
+# Test 2: Coverage missed for line with here-document
+while read -r line
+do
+    echo line: "$line"
+done <<eof
+baz
+qux
+eof
+
+
+# Issue 154
+booknames=`sqlplus -S -R 3 "$LOGON_STR" <<-EOF
+       select name from books;
+       exit;
+EOF`
+echo $booknames
+
+# Issue 457
+
+cat << EOF
+foo
+bar
+EOF
+
+cat << "EOF"
+foo
+bar
+EOF
+
+cat <<- EOF
+foo
+bar
+EOF
+
+cat <<- "EOF"
+foo
+bar
+EOF
+
+# Issues #472 and #494: quoted << operators are not heredocs
+echo "left shift
+1 << 2
+"
+echo "after multiline quote"
+echo "<< EOF"
+echo "after quoted marker"
+
+# Issue #494: << inside an array subscript is a left shift, not a heredoc
+declare -a shift_arr
+declare -i shift_v=1
+shift_arr[shift_v << 3 | 1]=7
+echo "after subscript left shift"
+
+# Bash traces this assignment as $'line\n\'quoted\'', with escaped quotes
+ansi_c_quote=$(printf "line\n\047quoted\047")
+echo "after ansi-c quote"
+
+# Arguments must reach #!/bin/sh scripts unchanged
+`dirname $0`/sh-shebang-args.sh first
