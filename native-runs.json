@@ -11,6 +11,15 @@
  {
   "name": "ldc",
   "ref": "upstream-test/native-ldc",
+  "os": "ubuntu-latest",
+  "script": "ldc.sh",
+  "args": "../scripts/native/ldc.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "ldc",
+  "ref": "upstream-test/native-ldc",
   "os": "windows-latest",
   "script": "ldc.sh",
   "args": "../scripts/native/ldc.patch",
@@ -18,65 +27,11 @@
   "xcode": ""
  },
  {
-  "name": "rules_rust-hb",
-  "ref": "upstream-test/native-rules_rust-hb",
-  "os": "ubuntu-latest",
-  "script": "rust.sh",
-  "args": "../scripts/native/rules_rust-hb.patch //test/unit/...",
-  "bazel": "",
-  "xcode": ""
- },
- {
-  "name": "rules_rust-bb",
-  "ref": "upstream-test/native-rules_rust-bb",
-  "os": "ubuntu-latest",
-  "script": "rust.sh",
-  "args": "../scripts/native/rules_rust-bb.patch //test/unit/...",
-  "bazel": "",
-  "xcode": ""
- },
- {
-  "name": "rules_rust-bb",
-  "ref": "upstream-test/native-rules_rust-bb",
+  "name": "ldc",
+  "ref": "upstream-test/native-ldc",
   "os": "macos-latest",
-  "script": "rust.sh",
-  "args": "../scripts/native/rules_rust-bb.patch //test/unit/apple_deployment_target/...",
-  "bazel": "",
-  "xcode": ""
- },
- {
-  "name": "rules_rust-bb",
-  "ref": "upstream-test/native-rules_rust-bb",
-  "os": "windows-latest",
-  "script": "rust.sh",
-  "args": "../scripts/native/rules_rust-bb.patch //test/unit/apple_deployment_target/...",
-  "bazel": "",
-  "xcode": ""
- },
- {
-  "name": "quick-junit",
-  "ref": "upstream-test/native-quick-junit",
-  "os": "ubuntu-latest",
-  "script": "quick-junit.sh",
-  "args": "",
-  "bazel": "",
-  "xcode": ""
- },
- {
-  "name": "quick-junit",
-  "ref": "upstream-test/native-quick-junit",
-  "os": "macos-latest",
-  "script": "quick-junit.sh",
-  "args": "",
-  "bazel": "",
-  "xcode": ""
- },
- {
-  "name": "quick-junit",
-  "ref": "upstream-test/native-quick-junit",
-  "os": "windows-latest",
-  "script": "quick-junit.sh",
-  "args": "",
+  "script": "ldc.sh",
+  "args": "../scripts/native/ldc.patch",
   "bazel": "",
   "xcode": ""
  }

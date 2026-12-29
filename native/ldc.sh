@@ -33,7 +33,8 @@ __declspec(allocate(".SCOVP$Z")) const unsigned long long __stop___sancov_pcs = 
 C
   "/c/Program Files/LLVM/bin/clang.exe" -c sections.c -o sections.obj; link=(sections.obj)
 fi
-sed 's/allocated = new int;//' tests/sanitizers/fuzz_mixin.d > plain.d
+# fuzz_mixin.d with a module constructor that allocates
+{ cat tests/sanitizers/fuzz_mixin.d; echo; echo '__gshared int* allocated; shared static this() { allocated = new int; }'; } > alloc.d
 failed=0
 one() { # one <what> <expected: ok|bad> <source> <flags...>
   local what=$1 want=$2 src=$3 out rc=0 got; shift 3
@@ -44,12 +45,13 @@ one() { # one <what> <expected: ok|bad> <source> <flags...>
   [ "$want" = any ] || [ "$got" = "$want" ] || failed=1
 }
 runs() { # runs <label> <expected with a module constructor that allocates>
-  one "$1, allocating module constructor" "$2" tests/sanitizers/fuzz_mixin.d
-  one "$1, no allocation" ok plain.d
+  one "$1, allocating module constructor" "$2" alloc.d
+  one "$1, fuzz_mixin.d" "$2" tests/sanitizers/fuzz_mixin.d
   if [ "$RUNNER_OS" != Windows ]; then
-    one "$1, allocating module constructor, shared druntime" any tests/sanitizers/fuzz_mixin.d -link-defaultlib-shared
+    one "$1, allocating module constructor, shared druntime" ok alloc.d -link-defaultlib-shared
   fi
 }
 cp runtime/druntime/src/ldc/libfuzzer.di "$di"; runs "after" ok
-patch -R -p1 < "$patch"; cp runtime/druntime/src/ldc/libfuzzer.di "$di"; runs "before" bad
+patch -R -p1 < "$patch"; cp runtime/druntime/src/ldc/libfuzzer.di "$di"
+if [ "$RUNNER_OS" = Windows ]; then runs "before" bad; else runs "before" ok; fi
 exit $failed
