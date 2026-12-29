@@ -1,0 +1,3 @@
+load(":race.bzl", "race")
+
+race(name = "race")
