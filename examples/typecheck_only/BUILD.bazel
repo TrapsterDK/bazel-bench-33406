@@ -1,0 +1,19 @@
+"""Only type-checks the input file, but does no transpilation or output any typings files.
+
+Therefore type-checking is done with a validation action within the `ts_project` rule.
+"""
+
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+ts_project(
+    name = "typecheck_only",
+    srcs = [
+        "check-me.ts",
+        "lib.js",
+    ],
+    tsconfig = {
+        "compilerOptions": {
+            "noEmit": True,
+        },
+    },
+)

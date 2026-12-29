@@ -1,0 +1,9 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+
+ts_project(
+    name = "b",
+    srcs = ["index.ts"],
+    declaration = True,
+    tsconfig = "//deps_pkg:tsconfig",
+    visibility = ["//deps_pkg:__subpackages__"],
+)

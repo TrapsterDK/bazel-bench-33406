@@ -1,0 +1,17 @@
+bazel_dep(name = "aspect_rules_ts", version = "0.0.0", dev_dependency = True)
+local_path_override(
+    module_name = "aspect_rules_ts",
+    path = "../../..",
+)
+
+bazel_dep(name = "e2e_external_dep", version = "0.0.0", dev_dependency = True, repo_name = "lib_wksp")
+local_path_override(
+    module_name = "e2e_external_dep",
+    path = "..",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.8.2", dev_dependency = True)
+
+typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript", dev_dependency = True)
+typescript.toolchain()
+use_repo(typescript, "npm_typescript")

@@ -1,0 +1,18 @@
+# In code review, collapse generated files
+docs/rules.md         linguist-generated
+examples/**/*_pb.d.ts linguist-generated
+
+# Goldens are byte-compared against generated output, which always uses LF;
+# prevent autocrlf checkouts (e.g. windows CI) from converting them.
+*.golden text eol=lf
+
+####################################
+# Configuration for 'git archive'
+# see https://git-scm.com/docs/git-archive/2.40.0#ATTRIBUTES
+
+# Don't include examples in the distribution artifact, to reduce size
+# Note, we do need to include e2e/smoke since BCR runs our test based on distribution artifact.
+examples export-ignore
+
+# Stamp the release version into this file
+ts/private/versions.bzl  export-subst

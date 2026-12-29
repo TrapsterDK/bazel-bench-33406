@@ -1,0 +1,11 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("//transpiler:babel.bzl", "babel")
+
+ts_project(
+    name = "b",
+    srcs = ["index.ts"],
+    declaration = True,
+    transpiler = babel,
+    tsconfig = "//deps_pkg_transpiler:tsconfig",
+    visibility = ["//deps_pkg_transpiler:__subpackages__"],
+)

@@ -1,0 +1,19 @@
+module(name = "module_b")
+
+bazel_dep(name = "aspect_rules_ts", version = "0.0.0")
+local_path_override(
+    module_name = "aspect_rules_ts",
+    path = "../../..",
+)
+
+typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
+typescript.toolchain(
+    version_from = "//:package.json",
+)
+use_repo(typescript, "npm_typescript")
+
+bazel_dep(name = "module_a")
+local_path_override(
+    module_name = "module_a",
+    path = "../module_a",
+)

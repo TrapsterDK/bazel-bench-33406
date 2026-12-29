@@ -1,0 +1,46 @@
+module(
+    name = "e2e_external_dep",
+)
+
+bazel_dep(name = "aspect_rules_ts", version = "0.0.0")
+local_path_override(
+    module_name = "aspect_rules_ts",
+    path = "../..",
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.8.2")
+
+typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
+typescript.toolchain()
+
+# Example demonstrating that you can also have a second typescript version
+typescript.toolchain(
+    name = "npm_typescript5",
+    version = "5.0.4",
+)
+
+# Example of an rc version
+typescript.toolchain(
+    name = "npm_typescript-56rc",
+    integrity = "sha512-E3b2+1zEFu84jB0YQi9BORDjz9+jGbwwy1Zi3G0LUNw7a7cePUrHMRNy8aPh53nXpkFGVHSxIZo5vKTfYaFiBQ==",
+    version = "5.6.1-rc",
+)
+
+# Example of a native rc version
+typescript.toolchain(
+    name = "npm_typescript-7rc",
+    version = "7.0.1-rc",
+)
+
+# TypeScript 5.9, where `module: nodenext` implies resolveJsonModule
+typescript.toolchain(
+    name = "npm_typescript-59",
+    version = "5.9.2",
+)
+use_repo(typescript, "npm_typescript", "npm_typescript-56rc", "npm_typescript-59", "npm_typescript-7rc", "npm_typescript5")
+
+bazel_dep(name = "sub_external", version = "0.0.0", dev_dependency = True)
+local_path_override(
+    module_name = "sub_external",
+    path = "./sub_external",
+)

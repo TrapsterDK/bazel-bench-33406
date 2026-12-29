@@ -1,0 +1,20 @@
+load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+
+ts_project(
+    name = "core",
+    declaration = True,
+    isolated_typecheck = True,
+    tsconfig = "//isolated_typecheck:tsconfig",
+    visibility = ["//isolated_typecheck:__subpackages__"],
+)
+
+build_test(
+    name = "targets_test",
+    targets = [
+        ":core",
+        ":core_types",
+        ":core_typecheck",
+        ":core_typecheck_test",
+    ],
+)

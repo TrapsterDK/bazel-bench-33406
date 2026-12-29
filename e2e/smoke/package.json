@@ -1,0 +1,12 @@
+{
+    "dependencies": {
+        "@bufbuild/protobuf": "1.8.0"
+    },
+    "devDependencies": {
+        "@bufbuild/protoc-gen-es": "1.8.0",
+        "typescript": "5.6.2"
+    },
+    "pnpm": {
+        "onlyBuiltDependencies": []
+    }
+}

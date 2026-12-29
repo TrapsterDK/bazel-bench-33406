@@ -1,0 +1,28 @@
+{
+    "homepage": "https://github.com/aspect-build/rules_ts",
+    "maintainers": [
+        {
+            "name": "Greg Magolan",
+            "email": "greg@aspect.build",
+            "github": "gregmagolan"
+        },
+        {
+            "name": "Jason Bedard",
+            "email": "jason@jbedard.ca",
+            "github": "jbedard"
+        },
+        {
+            "name": "Sahin Yort",
+            "email": "thesayyn@gmail.com",
+            "github": "thesayyn"
+        },
+        {
+            "name": "Adam Cozzette",
+            "email": "adamc@aspect.build",
+            "github": "acozzette"
+        }
+    ],
+    "repository": ["github:aspect-build/rules_ts"],
+    "versions": [],
+    "yanked_versions": {}
+}
