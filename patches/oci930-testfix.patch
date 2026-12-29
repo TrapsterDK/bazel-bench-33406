@@ -1,0 +1,17 @@
+diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
+index e13c2e4..74064c4 100755
+--- a/examples/copied_blobs/copied_blobs_test.bash
++++ b/examples/copied_blobs/copied_blobs_test.bash
+@@ -14,8 +14,10 @@ readonly LAYER="$6"
+ # This relies on Bazel outputs being read-only and the test not running as root:
+ # with writable outputs the copy stays writable, and root can write to a
+ # read-only file anyway, so the test would pass even without the fix.
+-readonly SHIM_DIR="$TEST_TMPDIR/shim"
+-mkdir -p "$SHIM_DIR"
++mkdir -p "$TEST_TMPDIR/shim"
++# Git Bash has TEST_TMPDIR as C:/..., and the colon would split the PATH of image.sh.
++SHIM_DIR="$(cd "$TEST_TMPDIR/shim" && pwd)"
++readonly SHIM_DIR
+ # image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
+ cat >"$SHIM_DIR/coreutils" <<SHIM
+ #!/bin/sh

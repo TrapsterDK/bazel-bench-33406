@@ -1,51 +1,21 @@
 [
  {
-  "name": "py-root",
-  "os": "ubuntu-latest",
-  "repo": "aspect-build/rules_py",
-  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
-  "patch": "rules_py.patch",
-  "commands": "bazel test --test_tag_filters=-skip-on-bazel8 --lockfile_mode=error -- //...\nif [ -f test.sh ]; then bash test.sh; fi",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "py9-root",
-  "os": "ubuntu-latest",
-  "repo": "aspect-build/rules_py",
-  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
-  "patch": "rules_py.patch",
-  "commands": "bazel test --test_tag_filters=-skip-on-bazel9 --lockfile_mode=update -- //...\nif [ -f test.sh ]; then bash test.sh; fi",
-  "dir": "",
-  "bazel": "9.x"
- },
- {
-  "name": "py-lint",
-  "os": "ubuntu-latest",
-  "repo": "aspect-build/rules_py",
-  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
-  "patch": "rules_py.patch",
-  "commands": "UV_PYTHON=3.12 bazel run @uv -- run --locked --group dev -- ruff check .\nUV_PYTHON=3.12 bazel run @uv -- run --locked --group dev -- pyright --pythonversion 3.11 --warnings py/private/launcher_env/rules_py_launcher_env.py py/private/py_image_layer_validator.py py/private/py_venv/templates/link.py py/private/py_venv/templates/windows_long_paths.py py/private/pyc_compile.py py/private/pytest_main.py py/private/pytest_shard/pytest_shard.py py/private/unittest_main.py py/tools/pex/main.py py/tools/site_merge/site_merge.py py/tools/unpack/unpack.py uv/private/gazelle_manifest/tools/generate.py uv/private/pep517_whl/tools/build_helper.py uv/private/pep517_whl/tools/memory_monitor.py uv/private/py_entrypoint_binary/search.py uv/private/sdist_configure/detect_native.py\nUV_PYTHON=3.12 bazel run @uv -- run --locked --group dev -- ty check --python-version 3.11 --error-on-warning py/private/launcher_env/rules_py_launcher_env.py py/private/py_image_layer_validator.py py/private/py_venv/templates/link.py py/private/py_venv/templates/windows_long_paths.py py/private/pyc_compile.py py/private/pytest_main.py py/private/pytest_shard/pytest_shard.py py/private/unittest_main.py py/tools/pex/main.py py/tools/site_merge/site_merge.py py/tools/unpack/unpack.py uv/private/gazelle_manifest/tools/generate.py uv/private/pep517_whl/tools/build_helper.py uv/private/pep517_whl/tools/memory_monitor.py uv/private/py_entrypoint_binary/search.py uv/private/sdist_configure/detect_native.py\nbazel run //:buildifier -- -mode=check -lint=warn -r \"$PWD/py\" \"$PWD/e2e\" \"$PWD/examples\"\nbazel run //:gazelle -- -mode=diff",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "py-root-macos",
-  "os": "macos-26",
-  "repo": "aspect-build/rules_py",
-  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
-  "patch": "rules_py.patch",
-  "commands": "bazel test --test_tag_filters=-skip-on-bazel8 --lockfile_mode=error -- //...",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "py-root-windows",
+  "name": "oci-930-testfix",
   "os": "windows-2025",
-  "repo": "aspect-build/rules_py",
-  "ref": "0077b1460e4741d4310b6173a4865438315c3f83",
-  "patch": "rules_py.patch",
-  "commands": "bazel --output_user_root=C:/b --output_base=C:/b/o --windows_enable_symlinks test --build_tests_only --enable_runfiles --experimental_output_paths=off --@rules_py//py:type_check=false --extra_toolchains=@@rules_cc++cc_configure_extension+local_config_cc_toolchains//:cc-toolchain-x64_windows --test_tag_filters=-skip-on-bazel8,-skip-on-windows --lockfile_mode=error -- //...",
+  "repo": "TrapsterDK/rules_oci",
+  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
+  "patch": "oci930-stack-testfix.patch",
+  "commands": "bazel --windows_enable_symlinks test --enable_runfiles //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "oci-930-testfix-linux",
+  "os": "ubuntu-latest",
+  "repo": "TrapsterDK/rules_oci",
+  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
+  "patch": "oci930-testfix.patch",
+  "commands": "bazel test //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
   "dir": "",
   "bazel": ""
  }
