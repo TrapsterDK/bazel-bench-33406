@@ -1,0 +1,25 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+index bb9f08784c8f924507a82b55ac1f88a8036d1291..63716ce9edb44aaa9a950c76a768ad936233ad66 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+@@ -193,7 +193,9 @@ public class WorkerPoolImpl implements WorkerPool {
+    *       a freeing up of quota, in this case it signals for any pending request to continue and
+    *       effectively taking over this quota.
+    *   <li>Replacing worker: Destroys this active worker and hands its quota to a new one. Neither
+-   *       the idle workers nor the pending requests are affected.
++   *       the idle workers nor the pending requests are affected. If the replaced worker was marked
++   *       to be evicted, so is the new one: it still serves the current request, and the pool is
++   *       shrunk when it is returned.
+    * </ul>
+    */
+   private class WorkerKeyPool {
+@@ -379,6 +381,9 @@ public class WorkerPoolImpl implements WorkerPool {
+       // Create the new worker first, so that the old one stays active if that fails. This doesn't
+       // start a second process: a worker only starts its process when it prepares a request.
+       Worker newWorker = factory.create(worker.getWorkerKey());
++      if (worker.getStatus().isPendingEviction()) {
++        newWorker.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_MEMORY_PRESSURE);
++      }
+       boolean isReplaced;
+       synchronized (this) {
+         isReplaced = activeSet.remove(worker);

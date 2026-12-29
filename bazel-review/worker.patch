@@ -1,0 +1,1204 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
+index 4fe0f1fc886edd5f5f1e15bc0dbb836e71efbc7c..a568d286a21657bca9b0ca19bbb2939b4a2c917f 100644
+--- a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
++++ b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
+@@ -147,6 +147,22 @@ public class ResourceManager implements ResourceEstimator {
+       worker = null;
+       this.close();
+     }
++
++    /**
++     * Destroys the worker, whose sandbox couldn't be prepared because of {@code e}, and returns a
++     * new worker that takes its place. The handle keeps its resources.
++     */
++    public Worker replaceWorker(IOException e) throws IOException, InterruptedException {
++      // Multiplex workers share the status of their process, which keeps running for the others.
++      if (!worker.getWorkerKey().isMultiplex()) {
++        worker.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_IO_EXCEPTION);
++      }
++      logger.atInfo().withCause(e).log(
++          "Replacing %s worker (id %d), whose sandbox couldn't be prepared",
++          worker.getWorkerKey().getMnemonic(), worker.getWorkerId());
++      worker = manager.workerPool.replaceWorker(worker);
++      return worker;
++    }
+   }
+ 
+   private final ThreadLocal<Boolean> threadLocked =
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/BUILD b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+index 01e9692d965c97972327fc97919ca26a428e610e..8fb4d2fb7b36d5f170b8cf0a460b4f0882f2d414 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+@@ -61,6 +61,7 @@ java_library(
+     ],
+     deps = [
+         ":error_message",
++        ":stale_sandbox_exception",
+         ":worker",
+         ":worker_files_hash",
+         ":worker_key",
+@@ -347,6 +348,7 @@ java_library(
+     ],
+     deps = [
+         ":recording_input_stream",
++        ":stale_sandbox_exception",
+         ":worker",
+         ":worker_exec_root",
+         ":worker_key",
+@@ -372,10 +374,16 @@ java_library(
+     ],
+ )
+ 
++java_library(
++    name = "stale_sandbox_exception",
++    srcs = ["StaleSandboxException.java"],
++)
++
+ java_library(
+     name = "worker_exec_root",
+     srcs = ["WorkerExecRoot.java"],
+     deps = [
++        ":stale_sandbox_exception",
+         "//src/main/java/com/google/devtools/build/lib/exec:tree_deleter",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:sandbox_helpers",
+         "//src/main/java/com/google/devtools/build/lib/vfs",
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java b/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java
+index bb50cc6c5505374e6171b3bfd3abc688703ca721..d589221e5d147f14acbd50ab41bdc014bfdd7790 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java
+@@ -27,6 +27,7 @@ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+ import com.google.devtools.build.lib.worker.WorkerProtocol.WorkRequest;
+ import java.io.IOException;
++import java.io.InterruptedIOException;
+ import java.util.HashSet;
+ import java.util.LinkedHashSet;
+ import java.util.Set;
+@@ -91,13 +92,19 @@ public class SandboxedWorkerProxy extends WorkerProxy {
+         dirsToCreate,
+         Iterables.concat(inputFiles.getFiles().keySet(), inputFiles.getSymlinks().keySet()),
+         outputs);
+-    SandboxHelpers.cleanExisting(
+-        sandboxDir.getParentDirectory(),
+-        inputFiles,
+-        inputsToCreate,
+-        dirsToCreate,
+-        sandboxDir,
+-        treeDeleter);
++    try {
++      SandboxHelpers.cleanExisting(
++          sandboxDir.getParentDirectory(),
++          inputFiles,
++          inputsToCreate,
++          dirsToCreate,
++          sandboxDir,
++          treeDeleter);
++    } catch (InterruptedIOException e) {
++      throw e;
++    } catch (IOException e) {
++      throw new StaleSandboxException(e);
++    }
+     // Finally, create anything that is still missing. This is non-strict only for historical
+     // reasons, we haven't seen what would break if we make it strict.
+     SandboxHelpers.createDirectories(dirsToCreate, sandboxDir, /* strict= */ false);
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/StaleSandboxException.java b/src/main/java/com/google/devtools/build/lib/worker/StaleSandboxException.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..044d4e1dbdb4c5f45138e4664d06995758ec2842
+--- /dev/null
++++ b/src/main/java/com/google/devtools/build/lib/worker/StaleSandboxException.java
+@@ -0,0 +1,26 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package com.google.devtools.build.lib.worker;
++
++import java.io.IOException;
++
++/**
++ * Thrown when what an earlier request left in the sandbox of a worker can't be removed, e.g. since
++ * the worker has a file open on Windows. A new worker, with a sandbox of its own, isn't affected.
++ */
++final class StaleSandboxException extends IOException {
++  StaleSandboxException(IOException cause) {
++    super(cause.getMessage(), cause);
++  }
++}
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
+index 5d92808b36adb9bb8f38d2f431ab20bb17a89cfe..05ea63f445bd5fb21faf2aee6db823a45c009dce 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
+@@ -24,6 +24,7 @@ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+ import java.io.IOException;
++import java.io.InterruptedIOException;
+ import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Set;
+@@ -74,28 +75,35 @@ final class WorkerExecRoot {
+         Iterables.concat(workerFiles, inputs.getFiles().keySet(), inputs.getSymlinks().keySet()),
+         outputs);
+ 
+-    // If we have information about the previous contents of the sandbox, update it to reflect
+-    // filesystem changes that have happened in the interim, to speed up the cleanup process below.
+-    // TODO(tjgq): Consider doing this asynchronously in between worker invocations.
+-    if (sandboxContents != null) {
+-      SandboxHelpers.updateContentMap(
+-          workDir.getParentDirectory(), sandboxContentsTimestamp, sandboxContents);
+-    }
++    try {
++      // If we have information about the previous contents of the sandbox, update it to reflect
++      // filesystem changes that have happened in the interim, to speed up the cleanup process
++      // below.
++      // TODO(tjgq): Consider doing this asynchronously in between worker invocations.
++      if (sandboxContents != null) {
++        SandboxHelpers.updateContentMap(
++            workDir.getParentDirectory(), sandboxContentsTimestamp, sandboxContents);
++      }
+ 
+-    // Then do a full traversal of the parent directory of `workDir`. This will use what we computed
+-    // above, delete anything unnecessary and update `inputsToCreate`/`dirsToCreate` if something is
+-    // can be left without changes (e.g., a symlink that already points to the right destination).
+-    // The traversal starts at the parent directory because that is where the sandbox contents map
+-    // is rooted; `workDir` is its only entry.
+-    SandboxHelpers.cleanExisting(
+-        workDir.getParentDirectory(),
+-        inputs,
+-        inputsToCreate,
+-        dirsToCreate,
+-        workDir,
+-        treeDeleter,
+-        execRoot,
+-        sandboxContents);
++      // Then do a full traversal of the parent directory of `workDir`. This will use what we
++      // computed above, delete anything unnecessary and update `inputsToCreate`/`dirsToCreate` if
++      // something is can be left without changes (e.g., a symlink that already points to the right
++      // destination). The traversal starts at the parent directory because that is where the
++      // sandbox contents map is rooted; `workDir` is its only entry.
++      SandboxHelpers.cleanExisting(
++          workDir.getParentDirectory(),
++          inputs,
++          inputsToCreate,
++          dirsToCreate,
++          workDir,
++          treeDeleter,
++          execRoot,
++          sandboxContents);
++    } catch (InterruptedIOException e) {
++      throw e;
++    } catch (IOException e) {
++      throw new StaleSandboxException(e);
++    }
+ 
+     // Finally, create anything that is still missing. This is non-strict only for historical
+     // reasons, we haven't seen what would break if we make it strict.
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+index b309e0044a97848cb87627c6e3978a1e9b0dfcf0..3b9234c1aa4399e74e4d30e89ce4afba5ea353cb 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+@@ -89,6 +89,17 @@ public interface WorkerPool {
+    */
+   void invalidateWorker(Worker worker) throws InterruptedException;
+ 
++  /**
++   * Destroys an active worker and returns a newly created one that takes its place in the pool.
++   *
++   * <p>Unlike invalidating the worker and borrowing again, this never returns an idle worker, which
++   * can have the same problem as the replaced one, and never gives up the quota of the worker.
++   *
++   * @param worker the active worker to be replaced. If no new worker can be created, it stays
++   *     active.
++   */
++  Worker replaceWorker(Worker worker) throws IOException, InterruptedException;
++
+   void reset();
+ 
+   void close();
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+index 25df6aba9791c9f9d0d3209c20b2ecc3dbfe35fa..63716ce9edb44aaa9a950c76a768ad936233ad66 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+@@ -128,6 +128,11 @@ public class WorkerPoolImpl implements WorkerPool {
+     getPool(worker.getWorkerKey()).invalidateWorker(worker, worker.getStatus().isPendingEviction());
+   }
+ 
++  @Override
++  public Worker replaceWorker(Worker worker) throws IOException, InterruptedException {
++    return getPool(worker.getWorkerKey()).replaceWorker(worker);
++  }
++
+   @Override
+   public void reset() {
+     for (WorkerKeyPool pool : pools.values()) {
+@@ -187,6 +192,10 @@ public class WorkerPoolImpl implements WorkerPool {
+    *       (to a minimum of 1). If the pool is not shrunk, the destruction of this worker represents
+    *       a freeing up of quota, in this case it signals for any pending request to continue and
+    *       effectively taking over this quota.
++   *   <li>Replacing worker: Destroys this active worker and hands its quota to a new one. Neither
++   *       the idle workers nor the pending requests are affected. If the replaced worker was marked
++   *       to be evicted, so is the new one: it still serves the current request, and the pool is
++   *       shrunk when it is returned.
+    * </ul>
+    */
+   private class WorkerKeyPool {
+@@ -368,6 +377,32 @@ public class WorkerPoolImpl implements WorkerPool {
+       }
+     }
+ 
++    private Worker replaceWorker(Worker worker) throws IOException {
++      // Create the new worker first, so that the old one stays active if that fails. This doesn't
++      // start a second process: a worker only starts its process when it prepares a request.
++      Worker newWorker = factory.create(worker.getWorkerKey());
++      if (worker.getStatus().isPendingEviction()) {
++        newWorker.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_MEMORY_PRESSURE);
++      }
++      boolean isReplaced;
++      synchronized (this) {
++        isReplaced = activeSet.remove(worker);
++        if (isReplaced) {
++          activeSet.add(newWorker);
++        }
++      }
++      // Ending a process and deleting its sandbox can take long, and other requests need the lock.
++      if (!isReplaced) {
++        factory.destroyWorker(newWorker.getWorkerKey(), newWorker);
++        throw new IllegalStateException(
++            String.format(
++                "Worker %s (id %d) is not in the active set",
++                worker.getWorkerKey().getMnemonic(), worker.getWorkerId()));
++      }
++      factory.destroyWorker(worker.getWorkerKey(), worker);
++      return newWorker;
++    }
++
+     /**
+      * It is not important that we synchronize here, the {@code WorkerLifecycleManager} takes the
+      * idle workers and figures out (non-atomically with respect to this instance) which workers to
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java
+index ed70b3f82feff354659870abd589e4c4a3e904e1..0861825eae10947d75cd09a1ec12e52a0e1f31e1 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java
+@@ -20,7 +20,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
+ import com.google.common.annotations.VisibleForTesting;
+ import com.google.common.base.Stopwatch;
+ import com.google.common.collect.ImmutableMap;
+-import com.google.common.flogger.GoogleLogger;
+ import com.google.devtools.build.lib.actions.ActionExecutionMetadata;
+ import com.google.devtools.build.lib.actions.ActionInput;
+ import com.google.devtools.build.lib.actions.Artifact;
+@@ -81,7 +80,6 @@ import java.util.concurrent.atomic.AtomicInteger;
+  * shards work over all the processes.
+  */
+ final class WorkerSpawnRunner implements SpawnRunner {
+-  private static final GoogleLogger logger = GoogleLogger.forEnclosingClass();
+ 
+   public static final String ERROR_MESSAGE_PREFIX =
+       "Worker strategy cannot execute this %s action, ";
+@@ -394,59 +392,9 @@ final class WorkerSpawnRunner implements SpawnRunner {
+     return createUserExecException(message, Code.PARSE_RESPONSE_FAILURE);
+   }
+ 
+-  WorkResponse execInWorker(
+-      Spawn spawn,
+-      WorkerKey key,
+-      SpawnExecutionContext context,
+-      SandboxInputs inputFiles,
+-      SandboxOutputs outputs,
+-      List<String> flagFiles,
+-      InputMetadataProvider inputFileCache,
+-      SpawnMetrics.Builder spawnMetrics)
+-      throws ExecException, IOException, InterruptedException {
+-    try {
+-      return execInWorkerOnce(
+-          spawn,
+-          key,
+-          context,
+-          inputFiles,
+-          outputs,
+-          flagFiles,
+-          inputFileCache,
+-          spawnMetrics,
+-          /* mayReplaceWorker= */ true);
+-    } catch (ReusedSandboxPrepareException e) {
+-      // The worker was invalidated. Retry once: another worker can fail the same way for a reason
+-      // unrelated to its sandbox, and every retry would kill a warm worker.
+-      if (Thread.interrupted()) {
+-        throw new InterruptedException();
+-      }
+-      return execInWorkerOnce(
+-          spawn,
+-          key,
+-          context,
+-          inputFiles,
+-          outputs,
+-          flagFiles,
+-          inputFileCache,
+-          spawnMetrics,
+-          /* mayReplaceWorker= */ false);
+-    }
+-  }
+-
+-  /**
+-   * Thrown when the sandbox of a sandboxed worker that served earlier requests can't be prepared
+-   * for the next one. The request can then run in another worker.
+-   */
+-  private static final class ReusedSandboxPrepareException extends UserExecException {
+-    ReusedSandboxPrepareException(FailureDetail failureDetail) {
+-      super(failureDetail);
+-    }
+-  }
+-
+   @SuppressWarnings(
+       "Finally") // We want to return response only if worker successfully returned to the pool
+-  private WorkResponse execInWorkerOnce(
++  WorkResponse execInWorker(
+       Spawn spawn,
+       WorkerKey key,
+       SpawnExecutionContext context,
+@@ -454,8 +402,7 @@ final class WorkerSpawnRunner implements SpawnRunner {
+       SandboxOutputs outputs,
+       List<String> flagFiles,
+       InputMetadataProvider inputFileCache,
+-      SpawnMetrics.Builder spawnMetrics,
+-      boolean mayReplaceWorker)
++      SpawnMetrics.Builder spawnMetrics)
+       throws ExecException, IOException, InterruptedException {
+     WorkerOwner workerOwner = null;
+     WorkResponse response;
+@@ -499,16 +446,7 @@ final class WorkerSpawnRunner implements SpawnRunner {
+       spawnMetrics.setQueueTime(queueStopwatch.elapsed());
+       response =
+           executeRequest(
+-              spawn,
+-              context,
+-              inputFiles,
+-              outputs,
+-              workerOwner,
+-              key,
+-              request,
+-              spawnMetrics,
+-              handle,
+-              mayReplaceWorker);
++              spawn, context, inputFiles, outputs, workerOwner, key, request, spawnMetrics, handle);
+ 
+       if (response == null) {
+         throw createEmptyResponseException(workerOwner.getWorker().getLogFile());
+@@ -567,11 +505,7 @@ final class WorkerSpawnRunner implements SpawnRunner {
+           } else {
+             handle.invalidateAndClose(e);
+           }
+-          // Invalidating the worker usually kills it, but a replaced worker must not take the lock:
+-          // the other dynamic execution branch can still win while the request is retried.
+-          if (!hasOutputFileLock
+-              && !(e instanceof ReusedSandboxPrepareException)
+-              && worker.getExitValue().isPresent()) {
++          if (!hasOutputFileLock && worker.getExitValue().isPresent()) {
+             // If the worker has died, we take the lock to a) fail earlier and b) have a chance
+             // to let the other dynamic execution branch take over if the error can be ignored.
+             context.lockOutputFiles(worker.getExitValue().get(), e.getMessage(), null);
+@@ -613,22 +547,40 @@ final class WorkerSpawnRunner implements SpawnRunner {
+       WorkerKey key,
+       WorkRequest request,
+       SpawnMetrics.Builder spawnMetrics,
+-      ResourceHandle handle,
+-      boolean mayReplaceWorker)
++      ResourceHandle handle)
+       throws ExecException, InterruptedException {
+     WorkResponse response;
+     context.report(SpawnExecutingEvent.create(key.getWorkerTypeName()));
+     Worker worker = workerOwner.getWorker();
+ 
+-    try (SilentCloseable c =
+-        Profiler.instance()
+-            .profile(
+-                ProfilerTask.WORKER_SETUP,
+-                String.format("Worker #%d preparing execution", worker.getWorkerId()))) {
++    try {
+       // We consider `prepareExecution` to be also part of setup.
+       Stopwatch prepareExecutionStopwatch = Stopwatch.createStarted();
+-      worker.prepareExecution(
+-          inputFiles, outputs, key.getWorkerFilesWithDigests().keySet(), context.getClientEnv());
++      try {
++        prepareExecution(worker, inputFiles, outputs, key, context);
++      } catch (StaleSandboxException e) {
++        if (!worker.hasPreparedExecution()) {
++          // The files aren't from a request to this worker, so a new one could fail as well.
++          throw e;
++        }
++        if (Thread.interrupted()) {
++          throw new InterruptedException();
++        }
++        // On Windows, a worker can keep files of an earlier request open, such as the jrt-fs.jar of
++        // a JDK that this request doesn't use, and they can't be deleted while it runs. They must
++        // not stay in the sandbox either, as they aren't inputs of this request. So end the worker
++        // and use a new one, which gets a sandbox of its own. An idle worker wouldn't do, as it can
++        // have the same files open.
++        try {
++          worker = handle.replaceWorker(e);
++          workerOwner.setWorker(worker);
++          worker.setReporter(workerOptions.getWorkerVerbose() ? reporter : null);
++          prepareExecution(worker, inputFiles, outputs, key, context);
++        } catch (IOException replacementFailure) {
++          replacementFailure.addSuppressed(e);
++          throw replacementFailure;
++        }
++      }
+       worker.markExecutionPrepared();
+       initializeMetrics(key, worker);
+       spawnMetrics.addSetupTime(prepareExecutionStopwatch.elapsed());
+@@ -641,17 +593,7 @@ final class WorkerSpawnRunner implements SpawnRunner {
+               .exception(e)
+               .build()
+               .toString();
+-      UserExecException failure = createUserExecException(message, Code.PREPARE_FAILURE);
+-      // On Windows, a worker can keep files of an earlier request open, such as the jrt-fs.jar of
+-      // a JDK that this request doesn't use, and they can't be deleted while it runs. Replace the
+-      // worker instead of failing the action. A new worker gets a sandbox of its own.
+-      if (mayReplaceWorker && worker.isSandboxed() && worker.hasPreparedExecution()) {
+-        logger.atInfo().withCause(e).log(
+-            "Replacing %s worker %d, whose sandbox couldn't be prepared",
+-            key.getMnemonic(), worker.getWorkerId());
+-        throw new ReusedSandboxPrepareException(failure.getFailureDetail());
+-      }
+-      throw failure;
++      throw createUserExecException(message, Code.PREPARE_FAILURE);
+     }
+ 
+     Stopwatch executionStopwatch = Stopwatch.createStarted();
+@@ -708,6 +650,23 @@ final class WorkerSpawnRunner implements SpawnRunner {
+     return response;
+   }
+ 
++  private static void prepareExecution(
++      Worker worker,
++      SandboxInputs inputFiles,
++      SandboxOutputs outputs,
++      WorkerKey key,
++      SpawnExecutionContext context)
++      throws IOException, InterruptedException, UserExecException {
++    try (SilentCloseable c =
++        Profiler.instance()
++            .profile(
++                ProfilerTask.WORKER_SETUP,
++                String.format("Worker #%d preparing execution", worker.getWorkerId()))) {
++      worker.prepareExecution(
++          inputFiles, outputs, key.getWorkerFilesWithDigests().keySet(), context.getClientEnv());
++    }
++  }
++
+   private void initializeMetrics(WorkerKey workerKey, Worker worker) {
+     this.metricsCollector.registerWorker(
+         worker.getWorkerId(),
+diff --git a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
+index 4b854e41aaae729b831243b18872db7b37602474..747b59ddac8923a4575d62dab155c3675c77090b 100644
+--- a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
+@@ -734,6 +734,24 @@ public final class ResourceManagerTest {
+     verify(workerStatus).maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_UNKNOWN);
+   }
+ 
++  @Test
++  public void testReplaceWorker() throws Exception {
++    when(worker.getWorkerKey()).thenReturn(createWorkerKey("dummy"));
++    ResourceHandle handle = acquire(100, 1, 0, "dummy");
++    Worker newWorker = mock(Worker.class);
++    WorkerPool workerPool = mock(WorkerPool.class);
++    when(workerPool.replaceWorker(worker)).thenReturn(newWorker);
++    manager.setWorkerPool(workerPool);
++
++    assertThat(handle.replaceWorker(new IOException())).isSameInstanceAs(newWorker);
++
++    assertThat(handle.getWorker()).isSameInstanceAs(newWorker);
++    verify(workerStatus).maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_IO_EXCEPTION);
++    assertThat(manager.inUse()).isTrue();
++    release(handle);
++    assertThat(manager.inUse()).isFalse();
++  }
++
+   @Test
+   public void testCPULoadScheduling_cantAcquireWhileWindowFull() throws Exception {
+     manager.initializeLoadFunctionality(
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/BUILD b/src/test/java/com/google/devtools/build/lib/worker/BUILD
+index a35a4c4eb5762dad656e3678a805a84e9051bdd7..67578f56d270ef1f315aaee17332bb43939c90c2 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/worker/BUILD
+@@ -120,6 +120,7 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/runtime:blaze_command_cluster",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:sandbox_helpers",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:tree_deleter",
++        "//src/main/java/com/google/devtools/build/lib/shell",
+         "//src/main/java/com/google/devtools/build/lib/skyframe:tree_artifact_value",
+         "//src/main/java/com/google/devtools/build/lib/util:abrupt_exit_exception",
+         "//src/main/java/com/google/devtools/build/lib/util:os",
+@@ -133,6 +134,7 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/worker:multiplex_worker",
+         "//src/main/java/com/google/devtools/build/lib/worker:recording_input_stream",
+         "//src/main/java/com/google/devtools/build/lib/worker:singleplex_worker",
++        "//src/main/java/com/google/devtools/build/lib/worker:stale_sandbox_exception",
+         "//src/main/java/com/google/devtools/build/lib/worker:worker_exec_root",
+         "//src/main/java/com/google/devtools/build/lib/worker:worker_factory",
+         "//src/main/java/com/google/devtools/build/lib/worker:worker_files_hash",
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
+index a2f696e20c431f934e588805cabbb29a8895dcd6..855e1faa5e436b5783e85669be54edcd2cdd7faa 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
+@@ -15,10 +15,13 @@ package com.google.devtools.build.lib.worker;
+ 
+ import static com.google.common.truth.Truth.assertThat;
+ import static com.google.devtools.build.lib.worker.WorkerTestUtils.createWorkerKey;
++import static java.util.concurrent.TimeUnit.SECONDS;
+ import static org.junit.Assert.assertThrows;
+ import static org.junit.Assume.assumeTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.doThrow;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+@@ -34,6 +37,8 @@ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
+ import com.google.devtools.build.lib.worker.WorkerProcessStatus.Status;
+ import com.google.devtools.common.options.Options;
++import java.io.IOException;
++import java.util.concurrent.CompletableFuture;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -368,4 +373,68 @@ public class WorkerPoolTest {
+     verify(factoryMock).destroyWorker(workerKey, worker1);
+     verify(factoryMock).destroyWorker(workerKey, worker2);
+   }
++
++  @Test
++  public void testReplace_createsNewWorkerEvenIfOthersAreIdle() throws Exception {
++    WorkerKey workerKey = createWorkerKey(fileSystem, "mnem", false);
++    Worker worker1 = workerPool.borrowWorker(workerKey);
++    Worker worker2 = workerPool.borrowWorker(workerKey);
++    workerPool.returnWorker(workerKey, worker2);
++
++    // Other requests can use the pool while the worker is destroyed.
++    doAnswer(
++            invocation ->
++                CompletableFuture.supplyAsync(() -> workerPool.hasAvailableQuota(workerKey))
++                    .get(30, SECONDS))
++        .when(factoryMock)
++        .destroyWorker(workerKey, worker1);
++
++    Worker worker3 = workerPool.replaceWorker(worker1);
++
++    assertThat(worker3.getWorkerId()).isEqualTo(3);
++    verify(factoryMock).destroyWorker(workerKey, worker1);
++    verify(factoryMock, never()).destroyWorker(workerKey, worker2);
++    assertThat(workerPool.getIdleWorkers()).containsExactly(2);
++    assertThat(workerPool.getNumActive(workerKey)).isEqualTo(1);
++    assertThat(workerPool.getMaxTotalPerKey(workerKey)).isEqualTo(2);
++    workerPool.returnWorker(workerKey, worker3);
++    assertThat(workerPool.getIdleWorkers()).containsExactly(2, 3);
++    assertThat(workerPool.getNumActive(workerKey)).isEqualTo(0);
++  }
++
++  @Test
++  public void testReplace_workerPendingEviction_shrinksPoolOnReturn() throws Exception {
++    WorkerKey workerKey = createWorkerKey(fileSystem, "mnem", false);
++    Worker worker1 = workerPool.borrowWorker(workerKey);
++    Worker worker2 = workerPool.borrowWorker(workerKey);
++    worker1.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_MEMORY_PRESSURE);
++
++    // Doesn't wait for worker2, although the pool is full.
++    Worker worker3 = workerPool.replaceWorker(worker1);
++
++    assertThat(worker3.getWorkerId()).isEqualTo(3);
++    assertThat(workerPool.getNumActive(workerKey)).isEqualTo(2);
++    workerPool.returnWorker(workerKey, worker3);
++    verify(factoryMock).destroyWorker(workerKey, worker3);
++    assertThat(workerPool.getMaxTotalPerKey(workerKey)).isEqualTo(1);
++    assertThat(workerPool.getNumActive(workerKey)).isEqualTo(1);
++    workerPool.returnWorker(workerKey, worker2);
++    assertThat(workerPool.getIdleWorkers()).containsExactly(2);
++  }
++
++  @Test
++  public void testReplace_keepsWorkerActiveIfNoNewOneCanBeCreated() throws Exception {
++    WorkerKey workerKey = createWorkerKey(fileSystem, "mnem", false);
++    Worker worker = workerPool.borrowWorker(workerKey);
++    IOException failure = new IOException("disk full");
++    doThrow(failure).when(factoryMock).create(any());
++
++    IOException e = assertThrows(IOException.class, () -> workerPool.replaceWorker(worker));
++
++    assertThat(e).isSameInstanceAs(failure);
++    verify(factoryMock, never()).destroyWorker(any(), any());
++    assertThat(workerPool.getNumActive(workerKey)).isEqualTo(1);
++    workerPool.returnWorker(workerKey, worker);
++    assertThat(workerPool.getIdleWorkers()).containsExactly(1);
++  }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerSpawnRunnerTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerSpawnRunnerTest.java
+index f093af1c2aa7239afbe8ab477d5b21c9a9014c24..a3b530a1a1705920837e9f582ba493d449295a0b 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerSpawnRunnerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerSpawnRunnerTest.java
+@@ -63,22 +63,31 @@ import com.google.devtools.build.lib.exec.SpawnExecutingEvent;
+ import com.google.devtools.build.lib.exec.SpawnRunner.SpawnExecutionContext;
+ import com.google.devtools.build.lib.exec.local.LocalEnvProvider;
+ import com.google.devtools.build.lib.exec.local.LocalExecutionOptions;
++import com.google.devtools.build.lib.exec.util.FakeOwner;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxInputs;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxOutputs;
++import com.google.devtools.build.lib.sandbox.SynchronousTreeDeleter;
++import com.google.devtools.build.lib.shell.Subprocess;
+ import com.google.devtools.build.lib.util.io.FileOutErr;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
+ import com.google.devtools.build.lib.vfs.FileSystem;
+ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
++import com.google.devtools.build.lib.vfs.SymlinkTargetType;
+ import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
+ import com.google.devtools.build.lib.worker.WorkerProtocol.WorkRequest;
+ import com.google.devtools.build.lib.worker.WorkerProtocol.WorkResponse;
+ import com.google.devtools.common.options.Converters.RegexPatternConverter;
+ import com.google.devtools.common.options.Options;
+ import java.io.IOException;
++import java.io.UncheckedIOException;
+ import java.time.Duration;
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
+ import java.util.Optional;
++import java.util.Set;
+ import java.util.concurrent.Semaphore;
+ import org.junit.Before;
+ import org.junit.Rule;
+@@ -152,11 +161,17 @@ public class WorkerSpawnRunnerTest {
+   }
+ 
+   private WorkResponse execInWorker(WorkerSpawnRunner runner, WorkerKey key) throws Exception {
++    return execInWorker(
++        runner, key, new SandboxInputs(ImmutableMap.of(), ImmutableMap.of(), ImmutableMap.of()));
++  }
++
++  private WorkResponse execInWorker(WorkerSpawnRunner runner, WorkerKey key, SandboxInputs inputs)
++      throws Exception {
+     return runner.execInWorker(
+         spawn,
+         key,
+         context,
+-        new SandboxInputs(ImmutableMap.of(), ImmutableMap.of(), ImmutableMap.of()),
++        inputs,
+         SandboxOutputs.create(ImmutableSet.of(), ImmutableSet.of()),
+         ImmutableList.of(),
+         inputFileCache,
+@@ -164,84 +179,244 @@ public class WorkerSpawnRunnerTest {
+   }
+ 
+   /**
+-   * Returns a sandboxed worker that serves one request and then fails to prepare, like a Windows
+-   * worker that holds a file of its earlier request open. It reports itself dead once invalidated.
++   * Like Windows without --windows_enable_symlinks, a file system that copies files instead of
++   * creating symlinks, and that refuses to delete files that were opened without FILE_SHARE_DELETE.
+    */
+-  private Worker createWorkerWithStaleSandbox(ResourceManager.ResourceHandle handle)
+-      throws Exception {
+-    Worker staleWorker = mock(Worker.class);
+-    when(staleWorker.isSandboxed()).thenReturn(true);
+-    doCallRealMethod().when(staleWorker).markExecutionPrepared();
+-    when(staleWorker.hasPreparedExecution()).thenCallRealMethod();
+-    when(staleWorker.getLogFile()).thenReturn(fs.getPath("/stale-worker.log"));
+-    when(staleWorker.getExitValue()).thenReturn(Optional.empty());
+-    doNothing()
+-        .doThrow(new IOException("jrt-fs.jar (Permission denied)"))
+-        .when(staleWorker)
+-        .prepareExecution(any(), any(), any(), any());
+-    when(staleWorker.getResponse(anyInt()))
+-        .thenReturn(WorkResponse.newBuilder().setExitCode(0).setOutput("stale").build());
+-    when(handle.getWorker()).thenReturn(staleWorker);
+-    doAnswer(
+-            invocation -> {
+-              when(staleWorker.getExitValue()).thenReturn(Optional.of(1));
+-              return null;
+-            })
+-        .when(handle)
+-        .invalidateAndClose(any());
+-    return staleWorker;
++  private static final class NoDeleteWhileOpenFileSystem extends InMemoryFileSystem {
++    private final Set<PathFragment> openFiles = new HashSet<>();
++
++    NoDeleteWhileOpenFileSystem() {
++      super(DigestHashFunction.SHA256);
++    }
++
++    @Override
++    public boolean delete(PathFragment path) throws IOException {
++      if (openFiles.contains(path)) {
++        throw new IOException(path + " (Permission denied)");
++      }
++      return super.delete(path);
++    }
++
++    @Override
++    public boolean supportsSymbolicLinksNatively(PathFragment path) {
++      return false;
++    }
++
++    @Override
++    public void createSymbolicLink(
++        PathFragment linkPath, PathFragment targetFragment, SymlinkTargetType type)
++        throws IOException {
++      FileSystemUtils.copyFile(getPath(targetFragment), getPath(linkPath));
++    }
++  }
++
++  private static final PathFragment JRT_FS = PathFragment.create("external/jdk/lib/jrt-fs.jar");
++
++  /** A sandboxed worker that opens the jrt-fs.jar of a request and never closes it. */
++  private static final class JrtFsWorker extends SingleplexWorker {
++    private final NoDeleteWhileOpenFileSystem fileSystem;
++    private final WorkerExecRoot workerExecRoot;
++    private final boolean canPrepare;
++
++    JrtFsWorker(
++        NoDeleteWhileOpenFileSystem fileSystem, WorkerKey key, int workerId, boolean canPrepare) {
++      super(
++          key,
++          workerId,
++          fileSystem.getPath("/bazel-workers/worker-" + workerId + "/main"),
++          fileSystem.getPath("/bazel-workers/worker-" + workerId + ".log"),
++          Options.getDefaults(WorkerOptions.class),
++          /* cgroupFactory= */ null);
++      this.fileSystem = fileSystem;
++      this.workerExecRoot =
++          new WorkerExecRoot(
++              workDir,
++              key.getExecRoot(),
++              /* extraDirs= */ ImmutableList.of(),
++              /* useInMemoryTracking= */ false);
++      this.canPrepare = canPrepare;
++    }
++
++    Path getJrtFs() {
++      return workDir.getRelative(JRT_FS);
++    }
++
++    @Override
++    public boolean isSandboxed() {
++      return true;
++    }
++
++    @Override
++    public void prepareExecution(
++        SandboxInputs inputFiles,
++        SandboxOutputs outputs,
++        Set<PathFragment> workerFiles,
++        ImmutableMap<String, String> clientEnv)
++        throws IOException, InterruptedException, UserExecException {
++      workerExecRoot.createFileSystem(
++          workerFiles, inputFiles, outputs, new SynchronousTreeDeleter());
++      super.prepareExecution(inputFiles, outputs, workerFiles, clientEnv);
++    }
++
++    @Override
++    synchronized void destroy() {
++      super.destroy();
++      try {
++        workDir.getParentDirectory().deleteTree();
++      } catch (IOException e) {
++        throw new UncheckedIOException(e);
++      }
++    }
++
++    @Override
++    protected Subprocess createProcess(ImmutableMap<String, String> clientEnv) throws IOException {
++      if (!canPrepare) {
++        throw new IOException("cannot start");
++      }
++      return new WorkerTestUtils.FakeSubprocess(new byte[0]) {
++        @Override
++        public synchronized boolean destroy() {
++          fileSystem.openFiles.remove(getJrtFs().asFragment());
++          return super.destroy();
++        }
++      };
++    }
++
++    @Override
++    synchronized void putRequest(WorkRequest request) throws IOException {
++      if (getJrtFs().exists()) {
++        fileSystem.openFiles.add(getJrtFs().asFragment());
++      }
++    }
++
++    @Override
++    WorkResponse getResponse(int requestId) {
++      return WorkResponse.newBuilder().setOutput("worker " + workerId).build();
++    }
++  }
++
++  /**
++   * Two idle workers that both hold the jrt-fs.jar of an earlier request open, with the real pool
++   * and resource manager.
++   */
++  private final class StaleWorkers {
++    final NoDeleteWhileOpenFileSystem fileSystem = new NoDeleteWhileOpenFileSystem();
++    final WorkerKey key = createWorkerKey("mnem", fileSystem, /* sandboxed= */ true);
++    final List<JrtFsWorker> created = new ArrayList<>();
++    final ResourceManager realResourceManager = new ResourceManager();
++    final WorkerPool pool;
++    final WorkerSpawnRunner runner;
++    final Path jrtFs = fileSystem.getPath("/jdk/lib/jrt-fs.jar");
++    final SandboxInputs inputs =
++        new SandboxInputs(ImmutableMap.of(JRT_FS, jrtFs), ImmutableMap.of(), ImmutableMap.of());
++    boolean canPrepareNewWorkers = true;
++
++    StaleWorkers() throws Exception {
++      when(spawn.getResourceOwner()).thenReturn(new FakeOwner("mnem", "message", "//foo:bar"));
++      pool =
++          new WorkerPoolImpl(
++              new WorkerFactory(
++                  fileSystem.getPath("/bazel-workers"), Options.getDefaults(WorkerOptions.class)) {
++                @Override
++                public Worker create(WorkerKey key) {
++                  JrtFsWorker newWorker =
++                      new JrtFsWorker(fileSystem, key, created.size() + 1, canPrepareNewWorkers);
++                  created.add(newWorker);
++                  return newWorker;
++                }
++              },
++              new WorkerPoolConfig(
++                  /* workerMaxInstances= */ ImmutableList.of(Maps.immutableEntry("mnem", 2)),
++                  /* workerMaxMultiplexInstances= */ ImmutableList.of()));
++      realResourceManager.setAvailableResources(ResourceSet.createWithRamCpu(1000, 2));
++      realResourceManager.setWorkerPool(pool);
++      runner =
++          new WorkerSpawnRunner(
++              fileSystem.getPath("/execRoot"),
++              pool,
++              reporter,
++              localEnvProvider,
++              /* binTools= */ null,
++              realResourceManager,
++              /* runfilesTreeUpdater= */ null,
++              Options.getDefaults(WorkerOptions.class),
++              Options.getDefaults(LocalExecutionOptions.class),
++              metricsCollector,
++              new JavaClock());
++
++      jrtFs.getParentDirectory().createDirectoryAndParents();
++      FileSystemUtils.writeContentAsLatin1(jrtFs, "jar");
++      // Hold the first worker back, so that the first request runs in the second worker. The pool
++      // hands out the worker that was returned last.
++      Worker first = pool.borrowWorker(key);
++      assertThat(execInWorker(runner, key, inputs).getOutput()).isEqualTo("worker 2");
++      pool.returnWorker(key, first);
++      assertThat(execInWorker(runner, key, inputs).getOutput()).isEqualTo("worker 1");
++      assertThat(fileSystem.openFiles)
++          .containsExactly(
++              created.get(0).getJrtFs().asFragment(), created.get(1).getJrtFs().asFragment());
++    }
+   }
+ 
+   @Test
+-  public void testExecInWorker_reusedSandboxedWorkerFailsToPrepare_runsInAnotherWorker()
++  public void testExecInWorker_allIdleWorkersHoldStaleInputOpen_runsInNewWorker()
+       throws Exception {
++    StaleWorkers workers = new StaleWorkers();
++
++    WorkResponse response = execInWorker(workers.runner, workers.key);
++
++    assertThat(response.getOutput()).isEqualTo("worker 3");
++    // The request can't see the file, which isn't one of its inputs.
++    assertThat(workers.created.get(2).getJrtFs().exists()).isFalse();
++    // Only the worker that was in the way is gone, together with its sandbox.
++    assertThat(workers.created.get(0).getExitValue()).isPresent();
++    assertThat(workers.created.get(0).getJrtFs().exists()).isFalse();
++    assertThat(workers.created.get(1).getExitValue()).isEmpty();
++    assertThat(workers.pool.getIdleWorkers()).containsExactly(2, 3);
++    assertThat(workers.pool.getNumActive(workers.key)).isEqualTo(0);
++    assertThat(workers.pool.getMaxTotalPerKey(workers.key)).isEqualTo(2);
++    assertThat(workers.realResourceManager.inUse()).isFalse();
++    // The replaced worker must not take the output lock, which would cancel a remote branch.
++    verify(context, times(3)).lockOutputFiles(eq(0), any(), any());
++    verify(context, times(3)).lockOutputFiles(anyInt(), any(), any());
++  }
++
++  @Test
++  public void testExecInWorker_usedWorkerFailsToPrepareForAnotherReason_fails() throws Exception {
+     WorkerSpawnRunner runner = createWorkerSpawnRunner(Options.getDefaults(WorkerOptions.class));
+     WorkerKey key = createWorkerKey(fs, "mnem", false);
+-    ResourceManager.ResourceHandle staleHandle = mock(ResourceManager.ResourceHandle.class);
+-    Worker staleWorker = createWorkerWithStaleSandbox(staleHandle);
+-    when(resourceManager.acquireResources(any(), any(), any()))
+-        .thenReturn(staleHandle, staleHandle, resourceHandle);
+     when(worker.isSandboxed()).thenReturn(true);
+-    when(worker.getResponse(anyInt()))
+-        .thenReturn(WorkResponse.newBuilder().setExitCode(0).setOutput("out").build());
++    when(worker.getExitValue()).thenReturn(Optional.empty());
++    when(worker.getLogFile()).thenReturn(fs.getPath("/worker.log"));
++    when(worker.hasPreparedExecution()).thenReturn(true);
++    doThrow(new IOException("disk full")).when(worker).prepareExecution(any(), any(), any(), any());
+ 
+-    assertThat(execInWorker(runner, key).getOutput()).isEqualTo("stale");
+-    WorkResponse response = execInWorker(runner, key);
++    UserExecException e = assertThrows(UserExecException.class, () -> execInWorker(runner, key));
+ 
+-    assertThat(response.getOutput()).isEqualTo("out");
+-    verify(staleHandle).invalidateAndClose(any());
+-    verify(staleWorker, times(1)).putRequest(any());
+-    verify(resourceHandle).close();
+-    verify(resourceHandle, never()).invalidateAndClose(any());
+-    // The replaced worker must not take the output lock, which would cancel a remote branch.
+-    verify(context, never()).lockOutputFiles(eq(1), any(), any());
++    assertThat(e).hasMessageThat().contains("disk full");
++    verify(resourceHandle, never()).replaceWorker(any());
++    verify(resourceHandle).invalidateAndClose(e);
+   }
+ 
+   @Test
+   public void testExecInWorker_replacementWorkerFailsToPrepare_fails() throws Exception {
+-    WorkerSpawnRunner runner = createWorkerSpawnRunner(Options.getDefaults(WorkerOptions.class));
+-    WorkerKey key = createWorkerKey(fs, "mnem", false);
+-    ResourceManager.ResourceHandle staleHandle = mock(ResourceManager.ResourceHandle.class);
+-    createWorkerWithStaleSandbox(staleHandle);
+-    ResourceManager.ResourceHandle otherStaleHandle = mock(ResourceManager.ResourceHandle.class);
+-    createWorkerWithStaleSandbox(otherStaleHandle);
+-    when(resourceManager.acquireResources(any(), any(), any()))
+-        .thenReturn(staleHandle, otherStaleHandle, staleHandle, otherStaleHandle, resourceHandle);
+-    execInWorker(runner, key);
+-    execInWorker(runner, key);
++    StaleWorkers workers = new StaleWorkers();
++    workers.canPrepareNewWorkers = false;
+ 
+-    UserExecException e = assertThrows(UserExecException.class, () -> execInWorker(runner, key));
++    UserExecException e =
++        assertThrows(UserExecException.class, () -> execInWorker(workers.runner, workers.key));
+ 
+     assertThat(e)
+         .hasMessageThat()
+         .contains("IOException while preparing the execution environment of a worker");
+-    // Only one worker is replaced per action, so a failure that isn't caused by the sandbox of a
+-    // worker doesn't kill every idle worker.
+-    verify(resourceManager, times(4)).acquireResources(any(), any(), any());
+-    verify(staleHandle).invalidateAndClose(any());
+-    verify(otherStaleHandle).invalidateAndClose(e);
+-    // The action fails like any other prepare failure, taking the output lock as its worker died.
+-    verify(context).lockOutputFiles(eq(1), any(), any());
++    assertThat(e).hasMessageThat().contains("cannot start");
++    // The reason for the replacement is part of the message.
++    assertThat(e).hasMessageThat().contains("jrt-fs.jar (Permission denied)");
++    // A failure that isn't caused by the sandbox of a worker doesn't end every idle worker.
++    assertThat(workers.created).hasSize(3);
++    assertThat(workers.pool.getIdleWorkers()).containsExactly(2);
++    assertThat(workers.pool.getNumActive(workers.key)).isEqualTo(0);
++    assertThat(workers.realResourceManager.inUse()).isFalse();
+   }
+ 
+   @Test
+@@ -252,7 +427,7 @@ public class WorkerSpawnRunnerTest {
+     when(worker.getExitValue()).thenReturn(Optional.empty());
+     when(worker.getLogFile()).thenReturn(fs.getPath("/worker.log"));
+     when(worker.hasPreparedExecution()).thenCallRealMethod();
+-    doThrow(new IOException("Permission denied"))
++    doThrow(new StaleSandboxException(new IOException("Permission denied")))
+         .when(worker)
+         .prepareExecution(any(), any(), any(), any());
+ 
+@@ -261,7 +436,7 @@ public class WorkerSpawnRunnerTest {
+     assertThat(e)
+         .hasMessageThat()
+         .contains("IOException while preparing the execution environment of a worker");
+-    verify(resourceManager, times(1)).acquireResources(any(), any(), any());
++    verify(resourceHandle, never()).replaceWorker(any());
+     verify(resourceHandle).invalidateAndClose(e);
+   }
+ 
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
+index f28160d7005e0b44a61ae240f34e98271daaadf0..09634c8fad0b9abc71fcc197c44b2146e12ec668 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
+@@ -362,6 +362,11 @@ public class WorkerTestUtils {
+       @Override
+       public void invalidateWorker(Worker worker) throws InterruptedException {}
+ 
++      @Override
++      public Worker replaceWorker(Worker worker) {
++        return worker;
++      }
++
+       @Override
+       public void reset() {}
+ 
+diff --git a/src/test/py/bazel/bazel_windows_symlinks_test.py b/src/test/py/bazel/bazel_windows_symlinks_test.py
+index 9d9b9cb2a078694023251df7162e9e864dd85efc..a80637ee25937f761ddd142b3562fed8a84ccfa3 100644
+--- a/src/test/py/bazel/bazel_windows_symlinks_test.py
++++ b/src/test/py/bazel/bazel_windows_symlinks_test.py
+@@ -12,6 +12,8 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
++import os
++
+ from absl.testing import absltest
+ from src.test.py.bazel import test_base
+ 
+@@ -59,6 +61,151 @@ class BazelWindowsSymlinksTest(test_base.TestBase):
+     if not any(['is a dangling symbolic link' in l for l in stderr]):
+       self.fail('FAIL:\n | stderr:\n | %s' % '\n | '.join(stderr))
+ 
++  def testInputOfEarlierRequestHeldOpenByAllIdleWorkers(self):
++    self.AddBazelDep('rules_java')
++    self.ScratchFile(
++        '.bazelrc',
++        [
++            'startup --nowindows_enable_symlinks',
++            'common --strategy=HoldInput=worker',
++            'common --worker_sandboxing=HoldInput=true',
++            'common --worker_max_instances=HoldInput=2',
++        ],
++    )
++    self.ScratchFile(
++        'foo/defs.bzl',
++        [
++            (
++                'load("@rules_java//java/common:java_common.bzl",'
++                ' "java_common")'
++            ),
++            'def _hold_input_impl(ctx):',
++            '    out = ctx.actions.declare_file(ctx.label.name + ".txt")',
++            '    flags = ctx.actions.declare_file(ctx.label.name + ".flags")',
++            '    args = [out.path]',
++            '    if ctx.file.held:',
++            '        args += [ctx.file.held.path, ctx.attr.meeting_dir]',
++            r'    ctx.actions.write(flags, "\n".join(args))',
++            '    jdk = ctx.attr._jdk[java_common.JavaRuntimeInfo]',
++            '    ctx.actions.run(',
++            '        executable = jdk.java_executable_exec_path,',
++            '        arguments = [',
++            '            "-cp",',
++            '            ctx.file._jar.path,',
++            '            "foo.Worker",',
++            '            "@" + flags.path,',
++            '        ],',
++            '        inputs = [flags] + ctx.files.held + ctx.files.deps,',
++            '        tools = depset([ctx.file._jar], transitive = [jdk.files]),',
++            '        outputs = [out],',
++            '        mnemonic = "HoldInput",',
++            '        execution_requirements = {',
++            '            "requires-worker-protocol": "json",',
++            '            "supports-workers": "1",',
++            '        },',
++            '    )',
++            '    return DefaultInfo(files = depset([out]))',
++            'hold_input = rule(',
++            '    implementation = _hold_input_impl,',
++            '    attrs = {',
++            '        "deps": attr.label_list(allow_files = True),',
++            '        "held": attr.label(allow_single_file = True),',
++            '        "meeting_dir": attr.string(),',
++            '        "_jar": attr.label(',
++            '            default = "//foo:worker",',
++            '            cfg = "exec",',
++            '            allow_single_file = True,',
++            '        ),',
++            '        "_jdk": attr.label(',
++            '            default = "@rules_java//toolchains:current_java_runtime",',
++            '            cfg = "exec",',
++            '        ),',
++            '    },',
++            ')',
++        ],
++    )
++    meeting_dir = self.ScratchDir('meeting_dir').replace('\\', '/')
++    self.ScratchFile(
++        'foo/BUILD',
++        [
++            'load("@rules_java//java:java_library.bzl", "java_library")',
++            'load(":defs.bzl", "hold_input")',
++            'java_library(',
++            '    name = "worker",',
++            '    srcs = ["Worker.java"],',
++            ')',
++            '[hold_input(',
++            '    name = name,',
++            '    held = "held.txt",',
++            '    meeting_dir = "%s",' % meeting_dir,
++            ') for name in ["a", "b"]]',
++            # Runs when both workers are idle.
++            'hold_input(',
++            '    name = "c",',
++            '    deps = [":a", ":b"],',
++            ')',
++        ],
++    )
++    self.ScratchFile('foo/held.txt', ['held'])
++    self.ScratchFile(
++        'foo/Worker.java',
++        [
++            'package foo;',
++            'import java.io.File;',
++            'import java.io.FileInputStream;',
++            'import java.nio.file.Files;',
++            'import java.nio.file.Path;',
++            'import java.util.Scanner;',
++            'import java.util.UUID;',
++            'import java.util.regex.Matcher;',
++            'import java.util.regex.Pattern;',
++            'public class Worker {',
++            '  private static final Pattern ARGUMENTS =',
++            r'      Pattern.compile("\"arguments\":\\s*\\[\\s*\"([^\\]]*)\"\\s*\\]");',
++            # Windows can't delete the file while this stream is open. That
++            # isn't the case for a stream from Files.newInputStream.
++            '  private static FileInputStream held;',
++            '  public static void main(String[] unused) throws Exception {',
++            '    String id = UUID.randomUUID().toString();',
++            '    Scanner requests = new Scanner(System.in);',
++            '    while (requests.hasNextLine()) {',
++            '      Matcher matcher = ARGUMENTS.matcher(requests.nextLine());',
++            '      if (!matcher.find()) throw new Exception("no arguments");',
++            r'      String[] args = matcher.group(1).split("\"\\s*,\\s*\"");',
++            '      if (args.length > 1) {',
++            '        held = new FileInputStream(args[1]);',
++            # Wait for the other request, so that it can't reuse this worker.
++            '        File meetingDir = new File(args[2]);',
++            '        new File(meetingDir, id).createNewFile();',
++            '        long start = System.nanoTime();',
++            '        while (meetingDir.list().length < 2) {',
++            '          if (System.nanoTime() - start > 120_000_000_000L) {',
++            '            throw new Exception("the other request did not start");',
++            '          }',
++            '          Thread.sleep(10);',
++            '        }',
++            '      }',
++            '      Files.writeString(Path.of(args[0]), id);',
++            r'      System.out.println("{\"exitCode\": 0}");',
++            '    }',
++            '  }',
++            '}',
++        ],
++    )
++
++    self.RunBazel(['build', '//foo:c'])
++
++    holding_workers = os.listdir(meeting_dir)
++    self.assertLen(holding_workers, 2)
++    with open(self.Path('bazel-bin/foo/c.txt')) as f:
++      self.assertNotIn(f.read(), holding_workers)
++    # Which of the files that the worker holds open is found first varies.
++    _, stdout, _ = self.RunBazel(['info', 'server_log'])
++    with open(stdout[0], encoding='utf-8', errors='replace') as f:
++      server_log = f.read()
++    self.assertEqual(server_log.count('Replacing HoldInput worker'), 1)
++    self.assertIn('StaleSandboxException', server_log)
++
+ 
+ if __name__ == '__main__':
+   absltest.main()

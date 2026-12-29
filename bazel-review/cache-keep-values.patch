@@ -1,0 +1,13 @@
+--- a/src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java
++++ b/src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java
+@@ -896,10 +896,6 @@
+     }
+     // If such a repo comes back, Skyframe could reuse its old value without calling the function
+     // that leases its entry.
+-    evaluator.delete(
+-        k ->
+-            k.functionName().equals(SkyFunctions.REPOSITORY_DIRECTORY)
+-                && toForget.contains(k.argument()));
+     toForget.forEach(repo -> repoContentsCache.forgetLink(repo.getName()));
+   }
+ 

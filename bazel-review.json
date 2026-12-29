@@ -1,0 +1,8 @@
+[
+ {"name": "worker ubuntu-24.04", "repo": "TrapsterDK/bazel", "base": "f067872ce2c6e9a010cff9f070a7cfcd141b501f", "script": "worker", "os": "ubuntu-24.04"},
+ {"name": "worker windows-2022", "repo": "TrapsterDK/bazel", "base": "f067872ce2c6e9a010cff9f070a7cfcd141b501f", "script": "worker", "os": "windows-2022"},
+ {"name": "cache ubuntu-24.04", "repo": "TrapsterDK/bazel", "base": "8a916c2fe8b340ca4f62b7013ad1f905ca41647d", "script": "cache", "os": "ubuntu-24.04"},
+ {"name": "cache windows-2022", "repo": "TrapsterDK/bazel", "base": "8a916c2fe8b340ca4f62b7013ad1f905ca41647d", "script": "cache", "os": "windows-2022"},
+ {"name": "cache macos-15", "repo": "TrapsterDK/bazel", "base": "8a916c2fe8b340ca4f62b7013ad1f905ca41647d", "script": "cache", "os": "macos-15"},
+ {"name": "cache without the fixes ubuntu-24.04", "repo": "TrapsterDK/bazel", "base": "8a916c2fe8b340ca4f62b7013ad1f905ca41647d", "script": "cache-without", "os": "ubuntu-24.04"}
+]
