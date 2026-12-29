@@ -1,0 +1,3 @@
+android_merged_manifest=%android_merged_manifest%
+android_custom_package=%android_custom_package%
+android_resource_apk=%android_resource_apk%
