@@ -16,4 +16,3 @@ for order in "master sharing shards both" "both shards sharing master" "sharing 
   done
   round=$((round + 1))
 done
-grep -h '^RESULT' out.log || true

@@ -1,4 +1,4 @@
-P=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+P=$(cygpath -m "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")
 bz() {
   local cmd=$1
   shift
@@ -14,8 +14,9 @@ tests() {
 variant() {
   git checkout -q -- src/test
   for p in "$@"; do
-    [ "$p" = master ] || git apply "$P/$p.patch"
+    [ "$p" = master ] || git apply "$P/$p.patch" || exit 1
   done
+  echo "VARIANT $* $(git diff --stat | tail -1)"
 }
 timed() {
   local label=$1 target=$2 start=$SECONDS
