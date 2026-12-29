@@ -259,6 +259,74 @@ index 020f2e25bd8b9ee1c581e2ac5ca2ff63bad09c09..b11df9b0d1f36c7f220e39fcddf55ed3
  void ReleaseLock(LockHandle lock_handle) {
    HANDLE handle = reinterpret_cast<HANDLE>(lock_handle);
    OVERLAPPED overlapped = {0};
+diff --git a/src/main/java/com/google/devtools/build/lib/actions/FileStateValue.java b/src/main/java/com/google/devtools/build/lib/actions/FileStateValue.java
+index 0edf63d2267f09f09455d4c4690fca82dd9b4e5e..32d3d0cbda9d410c4ba3669cec6c17e3a56b273e 100644
+--- a/src/main/java/com/google/devtools/build/lib/actions/FileStateValue.java
++++ b/src/main/java/com/google/devtools/build/lib/actions/FileStateValue.java
+@@ -25,6 +25,7 @@ import com.google.devtools.build.lib.io.InconsistentFilesystemException;
+ import com.google.devtools.build.lib.skyframe.serialization.autocodec.SerializationConstant;
+ import com.google.devtools.build.lib.util.Fingerprint;
+ import com.google.devtools.build.lib.util.io.TimestampGranularityMonitor;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.Dirent;
+ import com.google.devtools.build.lib.vfs.FileStatus;
+ import com.google.devtools.build.lib.vfs.FileStatusWithDigest;
+@@ -102,15 +103,50 @@ public abstract class FileStateValue extends RegularFileValue implements HasDige
+           throw new InconsistentFilesystemException(
+               "File " + rootedPath + " found in directory, but stat failed");
+         }
+-        yield createWithStatNoFollow(
+-            path,
+-            checkNotNull(FileStatusWithDigestAdapter.maybeAdapt(stat), rootedPath),
+-            syscallCache,
+-            tsgm);
++        FileStateValue value =
++            createWithStatNoFollow(
++                path,
++                checkNotNull(FileStatusWithDigestAdapter.maybeAdapt(stat), rootedPath),
++                syscallCache,
++                tsgm);
++        if (value instanceof RegularFileStateValueWithContentsProxy && shouldComputeDigest(path)) {
++          try {
++            // A cached digest is validated against the file's metadata, so the dependence on its
++            // ctime that createWithStatNoFollow registered with the tsgm remains. Without a
++            // contents proxy, checks for modifications during action execution skip this file, as
++            // they do on filesystems that provide digests. A proxy would become stale once a touch
++            // of the file is pruned.
++            yield new RegularFileStateValueWithDigest(
++                stat.getSize(), DigestUtils.manuallyComputeDigest(path, stat));
++          } catch (IOException _) {
++            // Whoever consumes the file reads it again and reports the error.
++          }
++        }
++        yield value;
+       }
+     };
+   }
+ 
++  /**
++   * Returns whether to compute a digest for the given regular file even if the filesystem doesn't
++   * provide one, so that touching the file without changing its contents doesn't change its {@link
++   * FileStateValue}.
++   */
++  private static boolean shouldComputeDigest(Path path) {
++    // Packages, compiled .bzl files and configured targets are never compared for equality, so the
++    // FileStateValue of these files is the only place where a touch can be pruned. Checking an
++    // unchanged file is a lookup in the digest cache, so without the cache, every check would read
++    // the file.
++    if (!DigestUtils.isCacheEnabled()) {
++      return false;
++    }
++    String pathString = path.getPathString();
++    return pathString.endsWith("/BUILD")
++        || pathString.endsWith("/BUILD.bazel")
++        || pathString.endsWith(".bzl")
++        || pathString.endsWith(".scl");
++  }
++
+   public static FileStateValue createWithStatNoFollow(
+       Path path,
+       FileStatusWithDigest statNoFollow,
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/BUILD b/src/main/java/com/google/devtools/build/lib/bazel/BUILD
 index 085bef4ab91517a48b17f6bfc66134264a3b97ab..76688955137d846e1cdb6a95452bb753415fc244 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/BUILD
@@ -769,7 +837,7 @@ index 5c74ee7e2df2a26e93893998be5cc931a5ca84c5..27dda6193060fa3537d14e36fc08f123
          "//third_party/java/guava:collect",
          "//third_party/java/guava:hash",
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd8192e90515c 100644
+index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..40be6285fc40939393b706aafc88bc13e8380ebe 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 @@ -15,38 +15,62 @@
@@ -1638,7 +1706,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
          } catch (IOException e) {
            throw new IdleTaskException(e);
          }
-@@ -248,53 +850,1117 @@ public final class LocalRepoContentsCache {
+@@ -248,53 +850,1178 @@ public final class LocalRepoContentsCache {
      };
    }
  
@@ -1994,7 +2062,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +    GONE,
 +    /** Kept, since a command leases the entry or used it since it was listed. */
 +    IN_USE,
-+    /** Kept, since its files can't be moved. */
++    /** Kept, since its files can't be moved, or a command of an older Bazel version runs. */
 +    UNMOVABLE,
 +  }
 +
@@ -2019,7 +2087,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +    boolean moved = false;
 +    try {
 +      // Moving contents that are gone fails in the same way as moving them if the trash is gone.
-+      if (candidate.contentsDir().exists(Symlinks.NOFOLLOW)) {
++      if (!isGone(candidate.contentsDir())) {
 +        moveToTrash(candidate.contentsDir(), trashDir);
 +        moved = true;
 +      }
@@ -2143,7 +2211,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +        try {
 +          moveToTrash(orphan, trashDir);
 +        } catch (FileNotFoundException e) {
-+          // Already deleted.
++          // Already deleted, or the trash was. Then a later run moves it.
 +        } catch (IOException e) {
 +          logMoveFailure(orphan, e);
 +        }
@@ -2168,6 +2236,16 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +    } catch (IOException e) {
 +      logger.atInfo().withCause(e).log("Could not delete %s", entryDir);
 +    }
++  }
++
++  /**
++   * Returns whether a file or directory doesn't exist. A {@link FileNotFoundException} doesn't
++   * tell: opening a file throws it for almost every failure, such as too many open files. So do
++   * {@link Path#stat} and all that is based on it on Windows. The parent directory also lists what
++   * can't be accessed.
++   */
++  private static boolean isGone(Path file) throws IOException {
++    return !file.getParentDirectory().getDirectoryEntries().contains(file);
 +  }
 +
 +  /** Returns whether {@code name} is a UUID in the form {@link #moveToCache} names entries. */
@@ -2383,6 +2461,9 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +      try {
 +        files = leasesDir.getDirectoryEntries();
 +      } catch (FileNotFoundException e) {
++        if (!isGone(leasesDir)) {
++          throw e;
++        }
 +        return;
 +      }
 +      var ids = new HashSet<String>();
@@ -2448,10 +2529,15 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +          sizes.put(id, size);
 +        }
 +        return entries.get(id);
-+      } catch (FileNotFoundException e) {
-+        // The command is ending.
-+        return ImmutableSet.of();
 +      } catch (IOException e) {
++        try {
++          if (e instanceof FileNotFoundException && isGone(entriesFile)) {
++            // The command is ending.
++            return ImmutableSet.of();
++          }
++        } catch (IOException e2) {
++          e.addSuppressed(e2);
++        }
 +        throw new UnreadableLeaseException(entriesFile, e);
 +      }
 +    }
@@ -2517,7 +2603,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +    try {
 +      size = getSize(entry.candidate());
 +    } catch (IOException e) {
-+      // Deleted by another garbage collection while measuring it.
++      logMeasureFailure(entry.candidate(), e);
 +      return 0;
 +    }
 +    synchronized (this) {
@@ -2530,6 +2616,12 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +    }
 +  }
 +
++  private static void logMeasureFailure(CandidateRepo candidate, IOException e) {
++    // Another garbage collection deleted the entry, or a directory in it can't be read. The limits
++    // then skip it, but it is still deleted once it is too old.
++    logger.atInfo().log("Could not measure %s: %s", candidate.contentsDir(), e);
++  }
++
 +  private record SizedEntry(
 +      CandidateRepo candidate, long mtimeNanos, long size, boolean oldLayout) {}
 +
@@ -2538,91 +2630,128 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +   * bytes. Entries that repos of this server link and entries leased by running commands are kept,
 +   * and so are entries used since they were measured.
 +   *
-+   * <p>The entries that older Bazel versions keep next to {@link #LAYOUT_DIR} count too. As in
-+   * {@link #collectOldLayout}, they are only deleted while no command holds the old lock.
++   * <p>The entries that older Bazel versions keep next to {@link #LAYOUT_DIR} count too, unless a
++   * command holds the old lock. As in {@link #collectOldLayout}, they can't be deleted then.
 +   *
-+   * <p>An entry that can't be moved is left out of the total, so the cache may stay larger by its
-+   * size. Otherwise, one that alone exceeds the limit would make every run delete all other
-+   * entries, without the cache ever being within the limit.
++   * <p>Whether an entry can be deleted only shows when trying to. So this goes from the most to the
++   * least recently used entry, keeps those that fit into the limit, and tries to delete the first
++   * one that doesn't before it decides about older ones. If that succeeds, all older ones have to
++   * go too. If it fails, the entry isn't counted, so the cache may stay larger by its size.
++   * Otherwise, a single large one would make every run delete all older entries, without the cache
++   * ever being within the limit. Thus, no entry is deleted because another one can't be.
 +   *
 +   * @return whether the cache is within the limit now. If not, entries were in use or couldn't be
-+   *     moved, and running this again after that may delete them.
++   *     deleted, and running this again after that may delete them.
 +   */
 +  private boolean collectLeastRecentlyUsed(long maxSize, LeaseReader leases, Path trashDir)
 +      throws InterruptedException, IOException {
 +    var entries = new ArrayList<SizedEntry>();
 +    addSizedEntries(root, /* oldLayout= */ false, entries);
 +    addSizedEntries(path, /* oldLayout= */ true, entries);
-+    long total = entries.stream().mapToLong(SizedEntry::size).sum();
-+    entries.sort(comparingLong(SizedEntry::mtimeNanos));
-+    // What the entries of the old layout that weren't deleted add to the total.
-+    long oldLayoutTotal =
-+        entries.stream().filter(SizedEntry::oldLayout).mapToLong(SizedEntry::size).sum();
-+    boolean oldLayoutInUse = false;
-+    boolean unmovable = false;
-+    Set<String> leased = ImmutableSet.of();
-+    for (SizedEntry entry : entries) {
-+      if (total <= maxSize) {
-+        break;
-+      }
-+      // Leases only end while the lock is released, so an entry that was leased when the lock was
-+      // last held may only be kept for longer by skipping it.
-+      if (leased.contains(entry.candidate().id())
-+          || isLinked(entry.candidate())
-+          || (entry.oldLayout() && oldLayoutInUse)) {
-+        continue;
-+      }
-+      if (Thread.interrupted()) {
-+        throw new InterruptedException();
-+      }
-+      // As in runGc, release the lock after each deletion.
-+      synchronized (this) {
-+        try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
-+          leased = leases.read();
-+          FileSystemLock oldLock = null;
-+          if (entry.oldLayout()) {
-+            try {
-+              oldLock = FileSystemLock.tryGet(path.getChild(LOCK_PATH), LockMode.EXCLUSIVE);
-+            } catch (IOException e) {
-+              // A command uses the old layout, or the lock can't be used, for example since it
-+              // belongs to another user. So these entries stay for now. Don't count them, or
-+              // newer entries of the current layout would be deleted in their place.
-+              if (!(e instanceof LockAlreadyHeldException)) {
-+                logger.atInfo().withCause(e).log(
-+                    "Not limiting the size of the old layout of the repo contents cache %s", path);
-+              }
-+              oldLayoutInUse = true;
-+              total -= oldLayoutTotal;
-+              continue;
-+            }
-+          }
-+          try (var heldOldLock = oldLock) {
-+            Deletion deletion =
-+                deleteIfUnleasedAndUnused(
-+                    entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir);
-+            if (deletion == Deletion.IN_USE) {
-+              continue;
-+            }
-+            unmovable |= deletion == Deletion.UNMOVABLE;
-+            total -= entry.size();
-+            if (entry.oldLayout()) {
-+              oldLayoutTotal -= entry.size();
-+            }
-+          }
-+        } catch (UnreadableLeaseException e) {
-+          logger.atWarning().withCause(e).log(
-+              "Not limiting the repo contents cache size, since a lease can't be read");
-+          return false;
++    long undeletable = 0;
++    if (entries.stream().mapToLong(SizedEntry::size).sum() > maxSize
++        && entries.stream().anyMatch(SizedEntry::oldLayout)) {
++      try (var oldLock = tryLockOldLayout()) {
++        if (oldLock == null) {
++          undeletable =
++              entries.stream().filter(SizedEntry::oldLayout).mapToLong(SizedEntry::size).sum();
++          entries.removeIf(SizedEntry::oldLayout);
 +        }
 +      }
 +    }
-+    if (total > maxSize && entries.stream().anyMatch(entry -> isLinked(entry.candidate()))) {
-+      sizeExcess = new SizeExcess(path, maxSize, total);
++    // The size of the entries that are in use and so have to stay, whatever their age.
++    long inUse = 0;
++    boolean hasLinkedEntries = false;
++    // The other entries that weren't tried to delete yet, most recently used first.
++    var candidates = new ArrayList<SizedEntry>();
++    for (SizedEntry entry : entries) {
++      if (isLinked(entry.candidate())) {
++        inUse += entry.size();
++        hasLinkedEntries = true;
++      } else {
++        candidates.add(entry);
++      }
++    }
++    candidates.sort(comparingLong(SizedEntry::mtimeNanos).reversed());
++    long kept = inUse;
++    long newestDeleted = Long.MIN_VALUE;
++    int next = 0;
++    while (next < candidates.size()) {
++      SizedEntry entry = candidates.get(next);
++      if (entry.mtimeNanos() >= newestDeleted && kept + entry.size() <= maxSize) {
++        kept += entry.size();
++        next++;
++        continue;
++      }
++      Deletion deletion;
++      try {
++        deletion = deleteSizedEntry(entry, leases, trashDir);
++      } catch (UnreadableLeaseException e) {
++        logger.atWarning().withCause(e).log(
++            "Not limiting the repo contents cache size, since a lease can't be read");
++        return false;
++      }
++      candidates.remove(next);
++      switch (deletion) {
++        case MOVED -> newestDeleted = Math.max(newestDeleted, entry.mtimeNanos());
++        case GONE -> {}
++        case UNMOVABLE -> undeletable += entry.size();
++        case IN_USE -> {
++          // Newer entries may have to go in its place.
++          inUse += entry.size();
++          kept = inUse;
++          next = 0;
++        }
++      }
++    }
++    if (kept > maxSize && hasLinkedEntries) {
++      sizeExcess = new SizeExcess(path, maxSize, kept + undeletable);
 +    } else {
 +      sizeExcess = null;
 +      lastSizeWarning = null;
 +    }
-+    return total <= maxSize && !oldLayoutInUse && !unmovable;
++    return kept + undeletable <= maxSize;
++  }
++
++  /** Moves an entry to the trash, unless it is in use or was used since it was measured. */
++  private Deletion deleteSizedEntry(SizedEntry entry, LeaseReader leases, Path trashDir)
++      throws InterruptedException, IOException, UnreadableLeaseException {
++    if (Thread.interrupted()) {
++      throw new InterruptedException();
++    }
++    // As in runGc, the lock is released after each deletion.
++    synchronized (this) {
++      try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
++        Set<String> leased = leases.read();
++        if (!entry.oldLayout()) {
++          return deleteIfUnleasedAndUnused(
++              entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir);
++        }
++        try (var oldLock = tryLockOldLayout()) {
++          return oldLock == null
++              ? Deletion.UNMOVABLE
++              : deleteIfUnleasedAndUnused(
++                  entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir);
++        }
++      }
++    }
++  }
++
++  /**
++   * Takes the lock that allows to delete entries of the old layout, or returns null if a command
++   * uses that layout or the lock can't be used, for example since it belongs to another user.
++   */
++  @Nullable
++  private FileSystemLock tryLockOldLayout() throws IOException {
++    try {
++      return FileSystemLock.tryGet(path.getChild(LOCK_PATH), LockMode.EXCLUSIVE);
++    } catch (LockAlreadyHeldException e) {
++      return null;
++    } catch (IOException e) {
++      logger.atInfo().withCause(e).log(
++          "Not limiting the size of the old layout of the repo contents cache %s", path);
++      return null;
++    }
 +  }
 +
 +  /**
@@ -2685,7 +2814,7 @@ index 10e41eca626fdc9c9560264bfffc7fbc8398bdd1..575665cf263237dcb039952465ebd819
 +          entries.add(
 +              new SizedEntry(candidate, mtimeNanos, getSize(candidate), oldLayout));
 +        } catch (IOException e) {
-+          // Deleted by another garbage collection while measuring it.
++          logMeasureFailure(candidate, e);
 +        }
 +      }
 +    }
@@ -2941,6 +3070,95 @@ index b8eb4a459697f99af7faad7cce718f5607ef59be..cad959e030bd260bad7c630008c25e51
      for (int attempt = 0; ; ++attempt) {
        try {
          downloader.download(
+diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkBaseExternalContext.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkBaseExternalContext.java
+index 46fe06d9dcdbd5790fe25fa6d1983b4b37fe8607..e641b725f4bb855883787bc4373e9e80a56293ca 100644
+--- a/src/main/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkBaseExternalContext.java
++++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkBaseExternalContext.java
+@@ -161,7 +161,6 @@ public abstract class StarlarkBaseExternalContext implements AutoCloseable, Star
+   protected final String identifyingStringForLogging;
+   protected final Label.RepoMappingRecorder repoMappingRecorder;
+   private final LinkedHashMap<RepoRecordedInput, String> recordedInputs = new LinkedHashMap<>();
+-  private final Set<RepoRecordedInput> inputsChangedDuringEvaluation = new HashSet<>();
+   private final RepositoryRemoteExecutor remoteExecutor;
+   private final List<AsyncTask> asyncTasks;
+   private final boolean allowWatchingPathsOutsideWorkspace;
+@@ -241,31 +240,16 @@ public abstract class StarlarkBaseExternalContext implements AutoCloseable, Star
+   }
+ 
+   /**
+-   * Records the given value for the given input and returns the recorded value, which is the value
+-   * observed first if the input has already been recorded.
++   * Records the given value for the given input unless the input has already been recorded.
++   *
++   * <p>A fetch or evaluation that modifies one of its own inputs is thus re-evaluated the next time
++   * Bazel runs.
+    */
+-  @CanIgnoreReturnValue
+-  @Nullable
+-  protected String recordInputWithValue(RepoRecordedInput input, @Nullable String value) {
++  protected void recordInputWithValue(RepoRecordedInput input, @Nullable String value) {
+     // Don't use putIfAbsent as null is a legitimate value.
+     if (!recordedInputs.containsKey(input)) {
+       recordedInputs.put(input, value);
+-      return value;
+     }
+-    String recordedValue = recordedInputs.get(input);
+-    if (!Objects.equals(recordedValue, value) && inputsChangedDuringEvaluation.add(input)) {
+-      env.getListener()
+-          .handle(
+-              Event.warn(
+-                  """
+-                  %s during the evaluation of %s, which will cause it to be re-evaluated the next \
+-                  time Bazel is run. Report this issue to its maintainers.\
+-                  """
+-                      .formatted(
+-                          input.describeChange(recordedValue, value),
+-                          identifyingStringForLogging)));
+-    }
+-    return recordedValue;
+   }
+ 
+   @CanIgnoreReturnValue
+@@ -278,7 +262,10 @@ public abstract class StarlarkBaseExternalContext implements AutoCloseable, Star
+     }
+     return switch (maybeValue) {
+       case MaybeValue.Invalid(String reason) -> throw new IOException(reason);
+-      case MaybeValue.Valid(String value) -> recordInputWithValue(input, value);
++      case MaybeValue.Valid(String value) -> {
++        recordInputWithValue(input, value);
++        yield value;
++      }
+     };
+   }
+ 
+diff --git a/src/main/java/com/google/devtools/build/lib/exec/ExecutionOptions.java b/src/main/java/com/google/devtools/build/lib/exec/ExecutionOptions.java
+index 6ab6312c30c7142f1023997bf030f4488397aee9..68ae0f0ff88ee06037c38e80278709467d584771 100644
+--- a/src/main/java/com/google/devtools/build/lib/exec/ExecutionOptions.java
++++ b/src/main/java/com/google/devtools/build/lib/exec/ExecutionOptions.java
+@@ -473,23 +473,6 @@ public abstract class ExecutionOptions extends OptionsBase {
+     return getLocalTestJobs() != 0;
+   }
+ 
+-  @Option(
+-      name = "cache_computed_file_digests",
+-      defaultValue = "50000",
+-      converter = Converters.NonNegativeIntegerConverter.class,
+-      documentationCategory = OptionDocumentationCategory.BUILD_TIME_OPTIMIZATION,
+-      effectTags = {OptionEffectTag.UNKNOWN},
+-      help =
+-          "If greater than 0, configures Bazel to cache file digests in memory based on their "
+-              + "metadata instead of recomputing the digests from disk every time they are needed. "
+-              + "Setting this to 0 ensures correctness because not all file changes can be noted "
+-              + "from file metadata. When not 0, the number indicates the size of the cache as the "
+-              + "number of file digests to be cached. Each cached digest takes roughly 100 bytes "
+-              + "of heap. The cache is most effective when it can hold the digests of all files "
+-              + "that a build digests, which includes source files and outputs of locally "
+-              + "executed actions.")
+-  public abstract int getCacheSizeForComputedFileDigests();
+-
+   @Option(
+       name = "experimental_enable_critical_path_profiling",
+       defaultValue = "true",
 diff --git a/src/main/java/com/google/devtools/build/lib/repository/BUILD b/src/main/java/com/google/devtools/build/lib/repository/BUILD
 index 65ffdc63fc55898a782c9b4e8f0d7a7125b096e5..8d06d1db1525ce33a34966b7c90360cfa445d2ad 100644
 --- a/src/main/java/com/google/devtools/build/lib/repository/BUILD
@@ -2983,8 +3201,21 @@ index 0000000000000000000000000000000000000000..c6519e63bf93e9dfa0c2fb381f30fde8
 + * forced fetch added a new one. Processes that outlive a command may still use the old directory.
 + */
 +public record RepoContentsMovedEvent(RepositoryName repo) implements Postable {}
+diff --git a/src/main/java/com/google/devtools/build/lib/rules/repository/RepoRecordedInput.java b/src/main/java/com/google/devtools/build/lib/rules/repository/RepoRecordedInput.java
+index 303c86839f836daa06f5ca1623c654cba2782f16..4e5a762224ad56f3e60d3ee975b4452f96e44779 100644
+--- a/src/main/java/com/google/devtools/build/lib/rules/repository/RepoRecordedInput.java
++++ b/src/main/java/com/google/devtools/build/lib/rules/repository/RepoRecordedInput.java
+@@ -328,7 +328,7 @@ public abstract sealed class RepoRecordedInput {
+   /**
+    * Returns a human-readable description of the change from {@code oldValue} to {@code newValue}.
+    */
+-  public abstract String describeChange(@Nullable String oldValue, @Nullable String newValue);
++  protected abstract String describeChange(@Nullable String oldValue, @Nullable String newValue);
+ 
+   /**
+    * Returns the post-colon substring that identifies the specific input: for example, the {@code
 diff --git a/src/main/java/com/google/devtools/build/lib/runtime/BUILD b/src/main/java/com/google/devtools/build/lib/runtime/BUILD
-index 85f64724dc178a9d03aa220a505c1c24adc662de..1e4fa7dce04c4608d9e9be840e066707294bb7df 100644
+index 85f64724dc178a9d03aa220a505c1c24adc662de..af61137ecefd418a82cdf0ce13f47ed6ce4b61c9 100644
 --- a/src/main/java/com/google/devtools/build/lib/runtime/BUILD
 +++ b/src/main/java/com/google/devtools/build/lib/runtime/BUILD
 @@ -75,6 +75,7 @@ java_library(
@@ -2995,7 +3226,23 @@ index 85f64724dc178a9d03aa220a505c1c24adc662de..1e4fa7dce04c4608d9e9be840e066707
          "//src/main/java/com/google/devtools/build/lib/server:idle_task",
          "//src/main/java/com/google/devtools/build/lib/util:detailed_exit_code",
          "//src/main/java/com/google/devtools/build/lib/util:exit_code",
-@@ -1175,6 +1176,7 @@ java_library(
+@@ -336,13 +337,12 @@ java_library(
+     srcs = ["CacheFileDigestsModule.java"],
+     deps = [
+         ":blaze_command_cluster",
+-        "//src/main/java/com/google/devtools/build/lib/buildtool:build_request",
+-        "//src/main/java/com/google/devtools/build/lib/exec:execution_options",
+-        "//src/main/java/com/google/devtools/build/lib/exec:executor_builder",
+         "//src/main/java/com/google/devtools/build/lib/vfs",
++        "//src/main/java/com/google/devtools/common/options",
+         "//third_party/java/caffeine",
+         "//third_party/java/flogger",
+         "//third_party/java/guava:base",
++        "//third_party/java/guava:collect",
+     ],
+ )
+ 
+@@ -1175,6 +1175,7 @@ java_library(
          "//src/main/java/com/google/devtools/build/lib/sandbox/cgroups",
          "//src/main/java/com/google/devtools/build/lib/sandbox/cgroups/proto:cgroups_info_java_proto",
          "//src/main/java/com/google/devtools/build/lib/server:command_server",
@@ -3269,6 +3516,105 @@ index 380e7190bc03ac567e46aff68b049c54a6dccea8..bac0468019b9a251be4d31449f2e1979
        } catch (IOException e) {
          // We are in batch mode, thus, stdout/stderr are the same as that of the client.
          System.err.println("Cannot execute process for 'run' command: " + e.getMessage());
+diff --git a/src/main/java/com/google/devtools/build/lib/runtime/CacheFileDigestsModule.java b/src/main/java/com/google/devtools/build/lib/runtime/CacheFileDigestsModule.java
+index 4eee6c47760f627486e3c508824c9f87d26b50e0..58c863a58eeb43429628a74223001e594f07e566 100644
+--- a/src/main/java/com/google/devtools/build/lib/runtime/CacheFileDigestsModule.java
++++ b/src/main/java/com/google/devtools/build/lib/runtime/CacheFileDigestsModule.java
+@@ -16,17 +16,42 @@ package com.google.devtools.build.lib.runtime;
+ 
+ import com.github.benmanes.caffeine.cache.stats.CacheStats;
+ import com.google.common.base.Preconditions;
++import com.google.common.collect.ImmutableList;
+ import com.google.common.flogger.GoogleLogger;
+-import com.google.devtools.build.lib.buildtool.BuildRequest;
+-import com.google.devtools.build.lib.exec.ExecutionOptions;
+-import com.google.devtools.build.lib.exec.ExecutorBuilder;
+ import com.google.devtools.build.lib.vfs.DigestUtils;
++import com.google.devtools.common.options.Converters;
++import com.google.devtools.common.options.Option;
++import com.google.devtools.common.options.OptionDocumentationCategory;
++import com.google.devtools.common.options.OptionEffectTag;
++import com.google.devtools.common.options.OptionsBase;
++import com.google.devtools.common.options.OptionsClass;
+ 
+ /** Enables the caching of file digests in {@link DigestUtils}. */
+ public class CacheFileDigestsModule extends BlazeModule {
+ 
+   private static final GoogleLogger logger = GoogleLogger.forEnclosingClass();
+ 
++  /** Options for the computed file digest cache. */
++  @OptionsClass
++  public abstract static class Options extends OptionsBase {
++    @Option(
++        name = "cache_computed_file_digests",
++        defaultValue = "250000",
++        converter = Converters.NonNegativeIntegerConverter.class,
++        documentationCategory = OptionDocumentationCategory.BUILD_TIME_OPTIMIZATION,
++        effectTags = {OptionEffectTag.UNKNOWN},
++        help =
++            "If greater than 0, configures Bazel to cache file digests in memory based on their "
++                + "metadata instead of recomputing the digests from disk every time they are "
++                + "needed. Setting this to 0 ensures correctness because not all file changes can "
++                + "be noted from file metadata. When not 0, the number indicates the size of the "
++                + "cache as the number of file digests to be cached. Each cached digest takes "
++                + "roughly 100 bytes of heap. The cache is most effective when it can hold the "
++                + "digests of all files that a build digests, which includes source files, BUILD "
++                + "and .bzl files and outputs of locally executed actions.")
++    public abstract int getCacheSizeForComputedFileDigests();
++  }
++
+   /** Stats gathered at the beginning of a command, to compute deltas on completion. */
+   private CacheStats stats;
+ 
+@@ -51,17 +76,31 @@ public class CacheFileDigestsModule extends BlazeModule {
+   }
+ 
+   @Override
+-  public void executorInit(CommandEnvironment env, BuildRequest request, ExecutorBuilder builder) {
+-    ExecutionOptions options = request.getOptions(ExecutionOptions.class);
++  public ImmutableList<Class<? extends OptionsBase>> getCommonCommandOptions() {
++    return ImmutableList.of(Options.class);
++  }
++
++  @Override
++  public void beforeCommand(CommandEnvironment env) {
++    // Every command that loads computes the digests of files watched by repository rules and
++    // module extensions, even if it doesn't execute anything. Resizing discards the cache, so
++    // commands that don't load, such as info, keep the current size.
++    int cacheSize = env.getOptions().getOptions(Options.class).getCacheSizeForComputedFileDigests();
+     if (lastKnownCacheSize == null
+-        || options.getCacheSizeForComputedFileDigests() != lastKnownCacheSize) {
+-      logger.atInfo().log(
+-          "Reconfiguring cache with size=%d", options.getCacheSizeForComputedFileDigests());
+-      DigestUtils.configureCache(options.getCacheSizeForComputedFileDigests());
+-      lastKnownCacheSize = options.getCacheSizeForComputedFileDigests();
++        || (env.getCommand().buildPhase().loads() && cacheSize != lastKnownCacheSize)) {
++      configureCache(cacheSize);
+     }
++    startStats();
++  }
++
++  private void configureCache(int cacheSize) {
++    logger.atInfo().log("Reconfiguring cache with size=%d", cacheSize);
++    DigestUtils.configureCache(cacheSize);
++    lastKnownCacheSize = cacheSize;
++  }
+ 
+-    if (options.getCacheSizeForComputedFileDigests() == 0) {
++  private void startStats() {
++    if (lastKnownCacheSize == 0) {
+       stats = null;
+       logger.atInfo().log("Disabled cache");
+     } else {
+@@ -77,7 +116,7 @@ public class CacheFileDigestsModule extends BlazeModule {
+       Preconditions.checkNotNull(newStats, "The cache is enabled so we must get some stats back");
+       logStats("Accumulated cache stats after command", newStats);
+       logStats("Cache stats for finished command", newStats.minus(stats));
+-      stats = null; // Silence stats until next command that uses the executor.
++      stats = null; // Silence stats until the next command.
+     }
+   }
+ }
 diff --git a/src/main/java/com/google/devtools/build/lib/server/BUILD b/src/main/java/com/google/devtools/build/lib/server/BUILD
 index 428625def9a8fc644124c74cdac53c043791d29d..2fe7dce05a5f2b94578e4b2d86b4189db673ca40 100644
 --- a/src/main/java/com/google/devtools/build/lib/server/BUILD
@@ -3750,6 +4096,22 @@ index ad390573e2a15fec7df511266d7015b80746109e..a3c81479e5ad0ea0da0cee7423bb78b0
          .put(
              SkyFunctions.PACKAGE_LOOKUP,
              new PackageLookupFunction(
+diff --git a/src/main/java/com/google/devtools/build/lib/vfs/DigestUtils.java b/src/main/java/com/google/devtools/build/lib/vfs/DigestUtils.java
+index a5d3b359f0196c2fdb96e01ea88c78cb9225c410..70a3e058aba27d3278822fc01cfc4cb923309bfc 100644
+--- a/src/main/java/com/google/devtools/build/lib/vfs/DigestUtils.java
++++ b/src/main/java/com/google/devtools/build/lib/vfs/DigestUtils.java
+@@ -128,6 +128,11 @@ public class DigestUtils {
+     globalCache = maximumSize == 0 ? null : DigestCache.create(maximumSize);
+   }
+ 
++  /** Returns whether the cache is enabled. */
++  public static boolean isCacheEnabled() {
++    return globalCache != null;
++  }
++
+   /**
+    * Clears the cache contents without changing its size. No-op if the cache hasn't yet been
+    * initialized.
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/BUILD b/src/main/java/com/google/devtools/build/lib/worker/BUILD
 index 4f67d4e4f033c011c86b9158ab26cacd478d7991..ccaf82624b5fcc3c971287e749d87e00cc370c34 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/BUILD
@@ -4549,10 +4911,10 @@ index d1ec470848c6bd36c88f3d6206aaaeb546aa136b..8efb3114f08c657e1e925f0ea7c3e56f
          "//src/test/java/com/google/devtools/build/lib/testutil:TestUtils",
          "//third_party/java/guava:collect",
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2f0dca96f 100644
+index 6bf5b83951784b4cd5c069bed511e1eebb738594..4f16283e48c309082b386e0f580f8ed5ee929e08 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-@@ -13,28 +13,57 @@
+@@ -13,28 +13,58 @@
  // limitations under the License.
  package com.google.devtools.build.lib.bazel.repository.cache;
  
@@ -4583,6 +4945,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +import com.google.devtools.build.lib.util.OS;
  import com.google.devtools.build.lib.vfs.DigestHashFunction;
  import com.google.devtools.build.lib.vfs.Dirent;
++import com.google.devtools.build.lib.vfs.FileStatus;
  import com.google.devtools.build.lib.vfs.FileSystemUtils;
  import com.google.devtools.build.lib.vfs.JavaIoFileSystem;
  import com.google.devtools.build.lib.vfs.Path;
@@ -4610,7 +4973,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
  import org.junit.Test;
  import org.junit.runner.RunWith;
  import org.junit.runners.JUnit4;
-@@ -42,9 +71,310 @@ import org.junit.runners.JUnit4;
+@@ -42,9 +72,310 @@ import org.junit.runners.JUnit4;
  /** Tests for {@link LocalRepoContentsCache}. */
  @RunWith(JUnit4.class)
  public final class LocalRepoContentsCacheTest {
@@ -4922,7 +5285,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
      var sharedLocksAcquired = new AtomicInteger();
      var fs =
          new JavaIoFileSystem(DigestHashFunction.SHA256) {
-@@ -52,17 +382,17 @@ public final class LocalRepoContentsCacheTest {
+@@ -52,17 +383,17 @@ public final class LocalRepoContentsCacheTest {
            public Collection<Dirent> readdir(PathFragment path, boolean followSymlinks)
                throws IOException {
              var entries = super.readdir(path, followSymlinks);
@@ -4943,7 +5306,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
                              LockMode.SHARED)) {
                        sharedLocksAcquired.incrementAndGet();
                      } catch (IOException e) {
-@@ -73,67 +403,2179 @@ public final class LocalRepoContentsCacheTest {
+@@ -73,67 +404,2338 @@ public final class LocalRepoContentsCacheTest {
                  });
            }
          };
@@ -5077,6 +5440,73 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +    entriesFile.setReadable(true);
 +  }
 +
++  /**
++   * Returns a cache in which files and directories with {@code name} can neither be opened nor
++   * listed, with the exception and message this has on Windows if access is denied.
++   */
++  private static Path newCachePathWithInaccessible(String name) throws IOException {
++    return TestUtils.createUniqueTmpDir(
++        new JavaIoFileSystem(DigestHashFunction.SHA256) {
++          @Override
++          public InputStream getInputStream(PathFragment path) throws IOException {
++            checkAccess(path);
++            return super.getInputStream(path);
++          }
++
++          @Override
++          public Collection<String> getDirectoryEntries(PathFragment path) throws IOException {
++            checkAccess(path);
++            return super.getDirectoryEntries(path);
++          }
++
++          private void checkAccess(PathFragment path) throws IOException {
++            if (path.getBaseName().equals(name)) {
++              throw new FileNotFoundException(path + " (Access is denied)");
++            }
++          }
++        });
++  }
++
++  @Test
++  public void allLimits_keepTheEntriesOfALeaseThatCannotBeOpened() throws Exception {
++    for (String inaccessible : ImmutableList.of("x.entries", LocalRepoContentsCache.LEASES_PATH)) {
++      var cachePath = newCachePathWithInaccessible(inaccessible);
++      var used = addSizedRepo(cachePath, "a", 1000, 100);
++      leases(cachePath).createDirectoryAndParents();
++      FileSystemUtils.writeContentAsLatin1(
++          leases(cachePath).getChild("x.entries"), id("a", "repo") + "\n");
++
++      try (var lease = ExternalFileSystemLock.getExclusive(leases(cachePath).getChild("x.lock"))) {
++        for (var task :
++            ImmutableList.of(
++                newCache(cachePath).createFreeSpaceIdleTask(Long.MAX_VALUE),
++                newCache(cachePath).createGcIdleTask(Duration.ofDays(1), 500, Duration.ZERO))) {
++          try {
++            task.run();
++          } catch (IdleTaskException e) {
++            // Only if the directory of the leases can't be listed.
++            assertThat(inaccessible).isEqualTo(LocalRepoContentsCache.LEASES_PATH);
++          }
++        }
++      }
++
++      assertThat(used.exists()).isTrue();
++    }
++  }
++
++  @Test
++  public void gc_collectsEntriesWhileACommandThatDeletedItsEntriesFileEnds() throws Exception {
++    var cachePath = newCachePath();
++    var unused = addRepo(cachePath, "first", "unused");
++    leases(cachePath).createDirectoryAndParents();
++
++    try (var lease = ExternalFileSystemLock.getExclusive(leases(cachePath).getChild("x.lock"))) {
++      runGc(newCache(cachePath));
++    }
++
++    assertThat(unused.exists()).isFalse();
++  }
++
 +  @Test
 +  public void gc_keepsEntriesLeasedByAnotherServer() throws Exception {
 +    var cachePath = newCachePath();
@@ -5126,7 +5556,19 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +    leases(cachePath).createDirectoryAndParents();
 +    FileSystemUtils.writeContentAsLatin1(lockFile, "");
 +    FileSystemUtils.writeContentAsLatin1(entriesFile, id("first", "used") + "\n");
-+
+ 
+-    doAnswer(
+-            invocation -> {
+-              PathFragment dir = invocation.getArgument(0);
+-              if (dir.startsWith(trashDir.asFragment())
+-                  && markerCreated.compareAndSet(false, true)) {
+-                // Simulate another server staging a marker in moveToCache as deletion starts.
+-                // Acquiring the shared lock also checks that GC has released the exclusive lock.
+-                try (var lock =
+-                    FileSystemLock.tryGet(
+-                        cacheDir.getChild(LocalRepoContentsCache.LOCK_PATH), LockMode.SHARED)) {
+-                  FileSystemUtils.writeContentAsLatin1(liveMarker, "live marker");
+-                  return invocation.callRealMethod();
 +    runGc(newCache(cachePath));
 +
 +    assertThat(used.exists()).isFalse();
@@ -5554,9 +5996,13 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +                  } catch (InterruptedException | IdleTaskException e) {
 +                    throw new IOException(e);
 +                  }
-+                }
+                 }
 +                super.renameTo(sourcePath, targetPath);
-+              }
+               }
+-              return invocation.callRealMethod();
+-            })
+-        .when(fileSystem)
+-        .deleteTreesBelow(any());
 +            });
 +    var fetched = TestUtils.createUniqueTmpDir(cachePath.getFileSystem());
 +    var repoRoot = fetched.getChild("repo");
@@ -5598,7 +6044,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +          leases(cachePath).getChild("other.entries"), id("b", "repo") + "\n");
 +      newCache(cachePath).createGcIdleTask(Duration.ZERO, 0, Duration.ZERO).run();
 +    }
- 
++
 +    assertThat(abandoned.getParentDirectory().exists()).isFalse();
 +    assertThat(staged.exists()).isTrue();
 +    assertThat(foreign.exists()).isTrue();
@@ -5617,19 +6063,8 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +            .getParentDirectory()
 +            .getChild(uuidOf("vanishing") + ".recorded_inputs")
 +            .asFragment();
-     doAnswer(
-             invocation -> {
--              PathFragment dir = invocation.getArgument(0);
--              if (dir.startsWith(trashDir.asFragment())
--                  && markerCreated.compareAndSet(false, true)) {
--                // Simulate another server staging a marker in moveToCache as deletion starts.
--                // Acquiring the shared lock also checks that GC has released the exclusive lock.
--                try (var lock =
--                    FileSystemLock.tryGet(
--                        cacheDir.getChild(LocalRepoContentsCache.LOCK_PATH), LockMode.SHARED)) {
--                  FileSystemUtils.writeContentAsLatin1(liveMarker, "live marker");
--                  return invocation.callRealMethod();
--                }
++    doAnswer(
++            invocation -> {
 +              if (invocation.getArgument(0).equals(vanishingInputs)) {
 +                throw new FileNotFoundException("deleted by another GC");
 +              }
@@ -5641,11 +6076,10 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +            invocation -> {
 +              if (invocation.getArgument(0).equals(renamedAway.asFragment())) {
 +                throw new FileNotFoundException("deleted by another GC");
-               }
-               return invocation.callRealMethod();
-             })
-         .when(fileSystem)
--        .deleteTreesBelow(any());
++              }
++              return invocation.callRealMethod();
++            })
++        .when(fileSystem)
 +        .renameTo(any(), any());
 +
 +    runGc(newCache(cachePath));
@@ -6040,6 +6474,23 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +    assertThat(oldest.exists()).isFalse();
 +    assertThat(middle.exists()).isTrue();
 +    assertThat(newest.exists()).isTrue();
++  }
++
++  @Test
++  public void gc_maxSizeDeletesNoEntryBecauseOfNewerOnesInTheOldLayoutInUse() throws Exception {
++    var cachePath = newCachePath();
++    var older = addSizedRepo(cachePath, "a", 1000, 100);
++    var oldLayout = addSizedOldLayoutEntry(cachePath, "b", 5000, 200);
++    var smallOldLayout = addSizedOldLayoutEntry(cachePath, "c", 2000, 300);
++
++    try (var command =
++        ExternalFileSystemLock.getShared(cachePath.getChild(LocalRepoContentsCache.LOCK_PATH))) {
++      newCache(cachePath).createGcIdleTask(Duration.ZERO, 2500, Duration.ZERO).run();
++    }
++
++    assertThat(older.exists()).isTrue();
++    assertThat(oldLayout.exists()).isTrue();
++    assertThat(smallOldLayout.exists()).isTrue();
 +  }
 +
 +  @Test
@@ -6692,6 +7143,50 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +  }
 +
 +  @Test
++  public void sizeLimit_deletesNoEntryBecauseOfOneItCannotMove() throws Exception {
++    // The entry that can't be moved was used first, in between and last.
++    for (long mtimeNanos : new long[] {100, 250, 400}) {
++      var cachePath = newCachePathWithOpenFile(new AtomicBoolean(true));
++      var inUse = addSizedRepo(cachePath, "a", 5000, mtimeNanos);
++      var older = addSizedRepo(cachePath, "b", 1000, 200);
++      var newer = addSizedRepo(cachePath, "c", 1000, 300);
++      var cache = newCache(cachePath);
++      var added = addFetchedRepo(cache, cachePath, "d");
++
++      // The others fit.
++      cache.createSizeLimitIdleTask(3500).run();
++
++      assertThat(older.exists()).isTrue();
++
++      // One of them doesn't. A second run deletes nothing more.
++      for (int i = 0; i < 2; i++) {
++        cache.createSizeLimitIdleTask(2500).run();
++
++        assertThat(inUse.exists()).isTrue();
++        assertThat(older.exists()).isFalse();
++        assertThat(newer.exists()).isTrue();
++        assertThat(added.exists()).isTrue();
++      }
++    }
++  }
++
++  @Test
++  public void sizeLimit_deletesAllEntriesOlderThanTheFirstOneThatDoesNotFit() throws Exception {
++    var cachePath = newCachePath();
++    var oldest = addSizedRepo(cachePath, "a", 500, 100);
++    var large = addSizedRepo(cachePath, "b", 2000, 200);
++    var cache = newCache(cachePath);
++    var added = addFetchedRepo(cache, cachePath, "c");
++
++    cache.createSizeLimitIdleTask(2500).run();
++
++    // It would fit too, but it was used least recently.
++    assertThat(oldest.exists()).isFalse();
++    assertThat(large.exists()).isFalse();
++    assertThat(added.exists()).isTrue();
++  }
++
++  @Test
 +  public void gc_keepsAnEntryIfTheTrashWasDeleted() throws Exception {
 +    var cachePath =
 +        TestUtils.createUniqueTmpDir(
@@ -6713,6 +7208,37 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..cf9a0150171b5f746b848e48bf852ef2
 +    runGc(newCache(cachePath));
 +
 +    assertThat(repo.exists()).isTrue();
++    assertThat(newCache(cachePath).getCandidateRepos(hashOf("first"))).hasSize(1);
++  }
++
++  @Test
++  public void gc_keepsAnEntryWhoseContentsCannotBeAccessed() throws Exception {
++    var cachePath =
++        TestUtils.createUniqueTmpDir(
++            new JavaIoFileSystem(DigestHashFunction.SHA256) {
++              @Override
++              public FileStatus stat(PathFragment path, boolean followSymlinks)
++                  throws IOException {
++                if (path.getBaseName().equals(uuidOf("repo"))) {
++                  // As on Windows, whatever the reason is.
++                  throw new FileNotFoundException(path + " (No such file or directory)");
++                }
++                return super.stat(path, followSymlinks);
++              }
++
++              @Override
++              public void renameTo(PathFragment sourcePath, PathFragment targetPath)
++                  throws IOException {
++                if (sourcePath.getBaseName().equals(uuidOf("repo"))) {
++                  throw new IOException(sourcePath + " (Access is denied)");
++                }
++                super.renameTo(sourcePath, targetPath);
++              }
++            });
++    addRepo(cachePath, "first", "repo");
++
++    runGc(newCache(cachePath));
++
 +    assertThat(newCache(cachePath).getCandidateRepos(hashOf("first"))).hasSize(1);
 +  }
 +
@@ -7310,6 +7836,233 @@ index 2e092b169cf89eee898727d0f3d6ed39f64db43e..e04644438c8ba696c19998c7c028fc10
    @Test
    public void downloadFromOpaqueFileUrl_withEscapedQuestionMarkAndType() throws Exception {
      Downloader downloader = mock(Downloader.class);
+diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkRepositoryContextTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkRepositoryContextTest.java
+index 8f6c6ea35ebe9870ffd1a726ca204066fe7b34d5..44c0b5194a1b9c7242c7e2fcfc0c555a7ac53c4e 100644
+--- a/src/test/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkRepositoryContextTest.java
++++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/starlark/StarlarkRepositoryContextTest.java
+@@ -45,7 +45,6 @@ import com.google.devtools.build.lib.cmdline.Label;
+ import com.google.devtools.build.lib.cmdline.PackageIdentifier;
+ import com.google.devtools.build.lib.cmdline.RepositoryMapping;
+ import com.google.devtools.build.lib.cmdline.RepositoryName;
+-import com.google.devtools.build.lib.events.EventKind;
+ import com.google.devtools.build.lib.events.ExtendedEventHandler;
+ import com.google.devtools.build.lib.packages.Attribute;
+ import com.google.devtools.build.lib.packages.BuildFileName;
+@@ -1001,21 +1000,7 @@ public final class StarlarkRepositoryContextTest {
+     // The repo rule modifies the file, e.g. via ctx.execute, and then reads it again (#29114).
+     scratch.overwriteFile(fooPath.getPathString(), "modified");
+     assertThat(context.readFile(fakeFileLabel, "yes", thread)).isEqualTo("modified\n");
+-    assertThat(context.readFile(fakeFileLabel, "yes", thread)).isEqualTo("modified\n");
+ 
+-    // A single warning is emitted for the change.
+-    verify(listener)
+-        .handle(
+-            argThat(
+-                event ->
+-                    event.getKind() == EventKind.WARNING
+-                        && event
+-                            .getMessage()
+-                            .equals(
+-                                "file info or contents of @@//foo changed during the evaluation"
+-                                    + " of repository @@test, which will cause it to be"
+-                                    + " re-evaluated the next time Bazel is run. Report this"
+-                                    + " issue to its maintainers.")));
+     // The recorded digest describes the state of the file before the fetch modified it.
+     assertThat(context.getRecordedInputs())
+         .containsExactly(
+diff --git a/src/test/java/com/google/devtools/build/lib/metrics/MetricsCollectorTest.java b/src/test/java/com/google/devtools/build/lib/metrics/MetricsCollectorTest.java
+index e88d3b0a97a97003c2765004d79c01ce35906e31..87d497ab7a28fb6504829edfc560cbbb5dcad6e6 100644
+--- a/src/test/java/com/google/devtools/build/lib/metrics/MetricsCollectorTest.java
++++ b/src/test/java/com/google/devtools/build/lib/metrics/MetricsCollectorTest.java
+@@ -465,9 +465,10 @@ public class MetricsCollectorTest extends BuildIntegrationTestCase {
+                 .setTopLevelArtifacts(singleFileMetric)
+                 .build());
+ 
+-    // Change BUILD file back, but don't do a full build.
++    // Change the BUILD file without changing the action, but don't do a full build.
+     write(
+         "a/BUILD",
++        "# Comment.",
+         "genrule(name = 'a', srcs = ['//b:c', '//b:b'], outs = ['a.out'], cmd = 'cat $(SRCS) >"
+             + " $@')");
+     addOptions("--nobuild"); // this disables skymeld, because there is no execution phase
+diff --git a/src/test/java/com/google/devtools/build/lib/pkgcache/BuildFileModificationTest.java b/src/test/java/com/google/devtools/build/lib/pkgcache/BuildFileModificationTest.java
+index 08cd2e6c423d31399555a594000a18b37979b5fe..e75ecaea621f2aff091cb5fe89eeff2f50c6f94b 100644
+--- a/src/test/java/com/google/devtools/build/lib/pkgcache/BuildFileModificationTest.java
++++ b/src/test/java/com/google/devtools/build/lib/pkgcache/BuildFileModificationTest.java
+@@ -39,6 +39,7 @@ import com.google.devtools.build.lib.testutil.TestConstants;
+ import com.google.devtools.build.lib.util.AbruptExitException;
+ import com.google.devtools.build.lib.util.io.TimestampGranularityMonitor;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.FileSystem;
+ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.ModifiedFileSet;
+@@ -51,6 +52,7 @@ import java.nio.charset.StandardCharsets;
+ import java.util.UUID;
+ import java.util.logging.Level;
+ import java.util.logging.Logger;
++import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -69,6 +71,16 @@ public class BuildFileModificationTest extends FoundationTestCase {
+     Logger.getLogger("com.google.devtools").setLevel(Level.SEVERE);
+   }
+ 
++  @Before
++  public final void enableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 100);
++  }
++
++  @After
++  public final void disableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 0);
++  }
++
+   @Before
+   public final void initializeSkyframeExecutor() throws Exception {
+     AnalysisMock analysisMock = AnalysisMock.getAnalysisMockWithoutBuiltinModules();
+@@ -209,18 +221,45 @@ public class BuildFileModificationTest extends FoundationTestCase {
+   }
+ 
+   @Test
+-  public void testTouchedBuildFileCausesReloadAfterSync() throws Exception {
++  public void testTouchedBuildFileDoesNotCauseReload() throws Exception {
+     Path path = scratch.file("pkg/BUILD", "filegroup(name = 'foo')");
+-
+     Package oldPkg = getPackage("pkg");
+     // Change ctime to 1.
+     clock.advanceMillis(1);
+     path.setLastModifiedTimeNanos(1001);
+-    assertThat(getPackage("pkg")).isSameInstanceAs(oldPkg); // change not yet visible
++
++    invalidatePackages();
++
++    assertThat(getPackage("pkg")).isSameInstanceAs(oldPkg);
++  }
++
++  @Test
++  public void testTouchedBzlFileDoesNotCauseReload() throws Exception {
++    Path bzl = scratch.file("pkg/defs.bzl", "NAME = 'foo'");
++    scratch.file("pkg/BUILD", "load(':defs.bzl', 'NAME')", "filegroup(name = NAME)");
++    Package oldPkg = getPackage("pkg");
++    // Change ctime to 1.
++    clock.advanceMillis(1);
++    bzl.setLastModifiedTimeNanos(1001);
++
++    invalidatePackages();
++
++    assertThat(getPackage("pkg")).isSameInstanceAs(oldPkg);
++  }
++
++  @Test
++  public void testBzlFileCTimeChangeDetected() throws Exception {
++    Path bzl = scratch.file("pkg/defs.bzl", "NAME = 'foo'");
++    scratch.file("pkg/BUILD", "load(':defs.bzl', 'NAME')", "filegroup(name = NAME)");
++    Package oldPkg = getPackage("pkg");
++    // Note that the content has exactly the same length as before.
++    clock.advanceMillis(1);
++    FileSystemUtils.writeContentAsLatin1(bzl, "NAME = 'bar'");
+ 
+     invalidatePackages();
+ 
+     Package newPkg = getPackage("pkg");
+     assertThat(newPkg).isNotSameInstanceAs(oldPkg);
++    assertThat(newPkg.getTarget("bar")).isNotNull();
+   }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/pkgcache/IncrementalLoadingTest.java b/src/test/java/com/google/devtools/build/lib/pkgcache/IncrementalLoadingTest.java
+index 0320cccaf3a43d300aba4b895540648b4a88ad6e..3e5b9238923b21555e554de924e2e2cb96129b7f 100644
+--- a/src/test/java/com/google/devtools/build/lib/pkgcache/IncrementalLoadingTest.java
++++ b/src/test/java/com/google/devtools/build/lib/pkgcache/IncrementalLoadingTest.java
+@@ -14,6 +14,7 @@
+ package com.google.devtools.build.lib.pkgcache;
+ 
+ import static com.google.common.truth.Truth.assertThat;
++import static java.util.concurrent.TimeUnit.MILLISECONDS;
+ import static org.junit.Assert.assertThrows;
+ 
+ import com.google.common.base.Joiner;
+@@ -58,6 +59,7 @@ import com.google.devtools.build.lib.testutil.SkyframeExecutorTestHelper;
+ import com.google.devtools.build.lib.util.AbruptExitException;
+ import com.google.devtools.build.lib.util.io.TimestampGranularityMonitor;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.Dirent;
+ import com.google.devtools.build.lib.vfs.FileSystem;
+ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+@@ -78,6 +80,7 @@ import java.util.List;
+ import java.util.Optional;
+ import java.util.UUID;
+ import javax.annotation.Nullable;
++import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -93,6 +96,16 @@ public class IncrementalLoadingTest {
+ 
+   private Path throwOnReaddir = null;
+ 
++  @Before
++  public final void enableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 100);
++  }
++
++  @After
++  public final void disableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 0);
++  }
++
+   @Before
+   public final void createTester() throws Exception {
+     ManualClock clock = new ManualClock();
+@@ -140,6 +153,30 @@ public class IncrementalLoadingTest {
+     assertThat(newTarget).isNotSameInstanceAs(oldTarget);
+   }
+ 
++  @Test
++  public void testTouchBuildFile() throws Exception {
++    tester.addFile("base/BUILD", "filegroup(name = 'hello', srcs = ['foo.txt'])");
++    tester.sync();
++    var oldTarget = tester.getTarget("//base:hello");
++
++    tester.touchFile("base/BUILD");
++    tester.sync();
++    assertThat(tester.getTarget("//base:hello")).isSameInstanceAs(oldTarget);
++  }
++
++  @Test
++  public void testTouchBzlFile() throws Exception {
++    tester.addFile("base/defs.bzl", "NAME = 'hello'");
++    tester.addFile(
++        "base/BUILD", "load(':defs.bzl', 'NAME')", "filegroup(name = NAME, srcs = ['foo.txt'])");
++    tester.sync();
++    var oldTarget = tester.getTarget("//base:hello");
++
++    tester.touchFile("base/defs.bzl");
++    tester.sync();
++    assertThat(tester.getTarget("//base:hello")).isSameInstanceAs(oldTarget);
++  }
++
+   @Test
+   public void testModifyNonBuildFile() throws Exception {
+     tester.addFile("base/BUILD", "filegroup(name = 'hello', srcs = ['foo.txt'])");
+@@ -576,6 +613,14 @@ public class IncrementalLoadingTest {
+       changes.add(path);
+     }
+ 
++    void touchFile(String fileName) throws IOException {
++      Path path = workspace.getRelative(fileName);
++      Preconditions.checkState(path.exists());
++      clock.advanceMillis(1);
++      path.setLastModifiedTimeNanos(MILLISECONDS.toNanos(clock.currentTimeMillis()));
++      changes.add(path);
++    }
++
+     void modifyFile(String fileName, String... content) throws IOException {
+       Path path = workspace.getRelative(fileName);
+       Preconditions.checkState(path.exists());
 diff --git a/src/test/java/com/google/devtools/build/lib/runtime/BUILD b/src/test/java/com/google/devtools/build/lib/runtime/BUILD
 index dde765dbf303362f809edee5e83faafa6837dfa4..ea4e6d89b2143a5ac1b46d9d714910ce4afce98d 100644
 --- a/src/test/java/com/google/devtools/build/lib/runtime/BUILD
@@ -7360,6 +8113,18 @@ index c50fb167af290c6657ab8ea598f011312d1c1b81..7d787e522a9a7cdbb1f3d502bbf31716
                  .put(
                      Artifact.ARTIFACT,
                      new ArtifactFunction(
+diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/BUILD b/src/test/java/com/google/devtools/build/lib/skyframe/BUILD
+index 004c19b1a218f0a1bbed8378fad5f7d4e503f1b7..d57a9c69ed4dc63016a431d14de190807bf92d39 100644
+--- a/src/test/java/com/google/devtools/build/lib/skyframe/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/skyframe/BUILD
+@@ -1491,6 +1491,7 @@ java_test(
+         "//src/main/java/com/google/devtools/build/lib/vfs:pathfragment",
+         "//src/main/java/com/google/devtools/build/lib/vfs/inmemoryfs",
+         "//src/main/java/com/google/devtools/build/skyframe:skyframe-objects",
++        "//src/test/java/com/google/devtools/build/lib/testutil",
+         "//src/test/java/com/google/devtools/build/lib/testutil:TestConstants",
+         "//third_party/java/guava:collect",
+         "//third_party/java/junit",
 diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java
 index 16905abf23294da2f34d6ee36b65f81eb0b467e7..51bd55e7b7430b78bfb86cc1f92addabc2f3b994 100644
 --- a/src/test/java/com/google/devtools/build/lib/skyframe/ContainingPackageLookupFunctionTest.java
@@ -7390,10 +8155,102 @@ index 8203b1fe9ce9de99f482fc43197e8bf902203b6a..8ce6630740590b2204b1ced8f28c4fec
                  FileStateKey.FILE_STATE,
                  new FileStateFunction(
 diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java
-index 3808f71b342a68fac9706f12a47a4f284d6a3699..e7f63467d6c4282acbb846975d4df68293a220ba 100644
+index 3808f71b342a68fac9706f12a47a4f284d6a3699..828a812a62f97968df47c89bfc1436facf787573 100644
 --- a/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/skyframe/DirtinessCheckerUtilsTest.java
-@@ -170,6 +170,36 @@ public final class DirtinessCheckerUtilsTest {
+@@ -30,9 +30,13 @@ import com.google.devtools.build.lib.cmdline.LabelConstants;
+ import com.google.devtools.build.lib.pkgcache.PathPackageLocator;
+ import com.google.devtools.build.lib.skyframe.DirtinessCheckerUtils.UnionDirtinessChecker;
+ import com.google.devtools.build.lib.skyframe.ExternalFilesHelper.ExternalFileAction;
++import com.google.devtools.build.lib.skyframe.SkyValueDirtinessChecker.DirtyResult;
++import com.google.devtools.build.lib.testutil.ManualClock;
+ import com.google.devtools.build.lib.testutil.TestConstants;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.FileSystem;
++import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+ import com.google.devtools.build.lib.vfs.Root;
+@@ -47,7 +51,9 @@ import com.google.testing.junit.testparameterinjector.TestParameterInjector;
+ import java.io.IOException;
+ import java.util.EnumSet;
+ import java.util.concurrent.atomic.AtomicReference;
++import org.junit.After;
+ import org.junit.Assume;
++import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ import org.mockito.Mockito;
+@@ -55,7 +61,8 @@ import org.mockito.Mockito;
+ /** Tests for {@link DirtinessCheckerUtils}. */
+ @RunWith(TestParameterInjector.class)
+ public final class DirtinessCheckerUtilsTest {
+-  private final FileSystem fs = new InMemoryFileSystem(DigestHashFunction.SHA256);
++  private final ManualClock clock = new ManualClock();
++  private final FileSystem fs = new InMemoryFileSystem(clock, DigestHashFunction.SHA256);
+   private final Path pkgRoot = fs.getPath("/testroot");
+   private final Root srcRoot = Root.fromPath(pkgRoot);
+   private final Path outputBase = fs.getPath("/outputroot/user/outputBase");
+@@ -76,6 +83,16 @@ public final class DirtinessCheckerUtilsTest {
+           ExternalFileAction.DEPEND_ON_EXTERNAL_PKG_FOR_EXTERNAL_REPO_PATHS,
+           directories);
+ 
++  @Before
++  public final void enableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 100);
++  }
++
++  @After
++  public final void disableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 0);
++  }
++
+   @Test
+   public void missingDiffChecker_matchesInsideRoot() {
+     assertThat(
+@@ -158,6 +175,40 @@ public final class DirtinessCheckerUtilsTest {
+     Mockito.verifyNoInteractions(mockCache);
+   }
+ 
++  @Test
++  public void externalChecker_touchedBzlFileInRepoNotDirty() throws Exception {
++    RootedPath rootedPath =
++        RootedPath.toRootedPath(
++            Root.fromPath(outputBase),
++            LabelConstants.EXTERNAL_REPOSITORY_LOCATION.getRelative("repo/defs.bzl"));
++    Path path = rootedPath.asPath();
++    path.getParentDirectory().createDirectoryAndParents();
++    FileSystemUtils.writeContentAsLatin1(path, "X = 1");
++    var oldValue = FileStateValue.create(rootedPath, SyscallCache.NO_CACHE, /* tsgm= */ null);
++    assertThat(oldValue.getDigest()).isNotNull();
++    DirtinessCheckerUtils.ExternalDirtinessChecker underTest =
++        new DirtinessCheckerUtils.ExternalDirtinessChecker(
++            externalFilesHelper, EnumSet.of(ExternalFilesHelper.FileType.EXTERNAL_REPO));
++
++    // Touching the file updates its ctime, but not its contents.
++    clock.advanceMillis(1);
++    path.setLastModifiedTimeNanos(42);
++    assertThat(
++            underTest.check(
++                rootedPath, oldValue, /* oldMtsv= */ null, SyscallCache.NO_CACHE, /* tsgm= */ null))
++        .isEqualTo(DirtyResult.notDirty());
++    assertThat(underTest.getDirtyExternalRepos()).isEmpty();
++
++    // Changing the contents while keeping the size marks the file and its repo dirty.
++    clock.advanceMillis(1);
++    FileSystemUtils.writeContentAsLatin1(path, "X = 2");
++    assertThat(
++            underTest.check(
++                rootedPath, oldValue, /* oldMtsv= */ null, SyscallCache.NO_CACHE, /* tsgm= */ null))
++        .isEqualTo(DirtyResult.dirty());
++    assertThat(underTest.getDirtyExternalRepos()).hasSize(1);
++  }
++
+   @Test
+   public void externalDiffChecker_doesntMatchType() {
+     DirtinessCheckerUtils.ExternalDirtinessChecker underTest =
+@@ -170,6 +221,36 @@ public final class DirtinessCheckerUtilsTest {
          .isFalse();
    }
  
@@ -7431,10 +8288,43 @@ index 3808f71b342a68fac9706f12a47a4f284d6a3699..e7f63467d6c4282acbb846975d4df682
    public void missingDiffDirtinessCheckers_nullMaxTransitiveSourceVersionForNewValue()
        throws Exception {
 diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java
-index 63058e9baf67437fe37e3a53d6f6ba6bd9cb7de7..7c9023685e38531839cd73d8c0cd7569c7ff94a7 100644
+index 63058e9baf67437fe37e3a53d6f6ba6bd9cb7de7..60c26b286781951fe1c9b845089f4819a5360ca0 100644
 --- a/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/skyframe/FileFunctionTest.java
-@@ -175,9 +175,7 @@ public class FileFunctionTest {
+@@ -61,6 +61,7 @@ import com.google.devtools.build.lib.testutil.TestConstants;
+ import com.google.devtools.build.lib.util.Pair;
+ import com.google.devtools.build.lib.util.io.TimestampGranularityMonitor;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.FileAccessException;
+ import com.google.devtools.build.lib.vfs.FileStateKey;
+ import com.google.devtools.build.lib.vfs.FileStatus;
+@@ -99,6 +100,7 @@ import java.util.concurrent.atomic.AtomicReference;
+ import java.util.stream.Collectors;
+ import javax.annotation.Nullable;
+ import net.starlark.java.eval.StarlarkSemantics;
++import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -131,6 +133,16 @@ public class FileFunctionTest {
+     createFsAndRoot(new CustomInMemoryFs(manualClock));
+   }
+ 
++  @Before
++  public final void enableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 100);
++  }
++
++  @After
++  public final void disableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 0);
++  }
++
+   private void createFsAndRoot(CustomInMemoryFs fs) throws IOException {
+     this.fs = fs;
+     pkgRoot = Root.fromPath(fs.getPath("/root"));
+@@ -175,9 +187,7 @@ public class FileFunctionTest {
                  .put(
                      FileSymlinkInfiniteExpansionUniquenessFunction.NAME,
                      new FileSymlinkInfiniteExpansionUniquenessFunction())
@@ -7445,7 +8335,7 @@ index 63058e9baf67437fe37e3a53d6f6ba6bd9cb7de7..7c9023685e38531839cd73d8c0cd7569
                  .put(SkyFunctions.PACKAGE, PackageFunction.newBuilder().build())
                  .put(
                      SkyFunctions.PACKAGE_LOOKUP,
-@@ -440,47 +438,32 @@ public class FileFunctionTest {
+@@ -440,47 +450,32 @@ public class FileFunctionTest {
    }
  
    @Test
@@ -7496,15 +8386,14 @@ index 63058e9baf67437fe37e3a53d6f6ba6bd9cb7de7..7c9023685e38531839cd73d8c0cd7569
 -            RootedPath.toRootedPath(entryRoot, PathFragment.EMPTY_FRAGMENT),
 -            RootedPath.toRootedPath(entryRoot, PathFragment.create("dir")),
 -            realFile);
--
++            rootedPath("/output_base"), rootedPath("/output_base/external"), repo, dir, file);
+ 
 -    FileSystemUtils.writeContentAsLatin1(file, "other contents");
 -    differencer.invalidate(ImmutableList.of(FileStateValue.key(realFile)));
 -    fileResult =
 -        evaluator.evaluate(ImmutableList.of(FileValue.key(fileViaRepo)), EVALUATION_OPTIONS);
 -    assertThatEvaluationResult(fileResult).hasNoError();
 -    assertThat(fileResult.get(FileValue.key(fileViaRepo))).isNotEqualTo(fileValue);
-+            rootedPath("/output_base"), rootedPath("/output_base/external"), repo, dir, file);
-+
 +    repoLink.delete();
 +    repoLink.createSymbolicLink(secondEntry.asFragment());
 +    differencer.invalidate(
@@ -7514,11 +8403,107 @@ index 63058e9baf67437fe37e3a53d6f6ba6bd9cb7de7..7c9023685e38531839cd73d8c0cd7569
    }
  
    @Test
+@@ -611,6 +606,62 @@ public class FileFunctionTest {
+     assertThat(valueForPath(p)).isEqualTo(value);
+   }
+ 
++  @Test
++  public void testLoadingPhaseFilesWithNoFastDigestHaveDigest() throws Exception {
++    fastDigest = false;
++    for (String name : ImmutableList.of("BUILD", "BUILD.bazel", "defs.bzl", "defs.scl")) {
++      Path p = file("pkg/" + name, "some contents");
++      FileValue value = valueForPath(p);
++      assertWithMessage(name).that(value.getDigest()).isEqualTo(p.getDigest());
++
++      // Touching the file changes its ctime, but not its value.
++      manualClock.advanceMillis(1);
++      p.setLastModifiedTimeNanos(42);
++      assertWithMessage(name).that(valueForPath(p)).isEqualTo(value);
++
++      // Changing the contents while keeping the size changes the value.
++      manualClock.advanceMillis(1);
++      FileSystemUtils.writeContentAsLatin1(p, "SOME CONTENTS");
++      assertWithMessage(name).that(valueForPath(p)).isNotEqualTo(value);
++    }
++  }
++
++  @Test
++  public void testOtherFilesWithNoFastDigestHaveNoDigest() throws Exception {
++    fastDigest = false;
++    Path p = file("pkg/BUILD.txt", "some contents");
++    FileValue value = valueForPath(p);
++    assertThat(value.getDigest()).isNull();
++
++    manualClock.advanceMillis(1);
++    p.setLastModifiedTimeNanos(42);
++    assertThat(valueForPath(p)).isNotEqualTo(value);
++  }
++
++  @Test
++  public void testUnreadableBuildFileWithNoFastDigest() throws Exception {
++    fastDigest = false;
++    Path p = file("pkg/BUILD", "some contents");
++    p.chmod(0);
++
++    FileValue value = valueForPath(p);
++    assertThat(value.exists()).isTrue();
++    assertThat(value.getDigest()).isNull();
++
++    manualClock.advanceMillis(1);
++    p.setLastModifiedTimeNanos(42);
++    assertThat(valueForPath(p)).isNotEqualTo(value);
++  }
++
++  @Test
++  public void testBuildFileWithNoFastDigestAndNoDigestCacheHasNoDigest() throws Exception {
++    DigestUtils.configureCache(/* maximumSize= */ 0);
++    fastDigest = false;
++    Path p = file("pkg/BUILD", "some contents");
++
++    assertThat(valueForPath(p).getDigest()).isNull();
++  }
++
+   @Test
+   public void testUnreadableFileWithFastDigest() throws Exception {
+     final byte[] expectedDigest = {1, 2, 3, 4};
 diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java b/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java
-index 3dfcc9cfe9419650a9bdce28c850e1d87166453f..8bbf28cc30e43772f76d80e9facae287a5e80109 100644
+index 3dfcc9cfe9419650a9bdce28c850e1d87166453f..4b24cc9e7f114d45439c64b4def5d34c2948b6df 100644
 --- a/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/skyframe/FilesystemValueCheckerTest.java
-@@ -301,8 +301,7 @@ public final class FilesystemValueCheckerTest {
+@@ -64,6 +64,7 @@ import com.google.devtools.build.lib.util.io.OutErr;
+ import com.google.devtools.build.lib.util.io.TimestampGranularityMonitor;
+ import com.google.devtools.build.lib.vfs.BatchStat;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.FileStateKey;
+ import com.google.devtools.build.lib.vfs.FileStatus;
+ import com.google.devtools.build.lib.vfs.FileStatusWithDigest;
+@@ -104,6 +105,7 @@ import java.util.UUID;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.atomic.AtomicReference;
+ import javax.annotation.Nullable;
++import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Ignore;
+ import org.junit.Test;
+@@ -273,6 +275,16 @@ public final class FilesystemValueCheckerTest {
+     abstract BatchStat getBatchStat(FileSystem fileSystem);
+   }
+ 
++  @Before
++  public final void enableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 100);
++  }
++
++  @After
++  public final void disableDigestCache() {
++    DigestUtils.configureCache(/* maximumSize= */ 0);
++  }
++
+   @Before
+   public void setUp() throws Exception {
+     ImmutableMap.Builder<SkyFunctionName, SkyFunction> skyFunctions = ImmutableMap.builder();
+@@ -301,8 +313,7 @@ public final class FilesystemValueCheckerTest {
              Suppliers.ofInstance(new TimestampGranularityMonitor(BlazeClock.instance())),
              SyscallCache.NO_CACHE,
              externalFilesHelper));
@@ -7528,6 +8513,56 @@ index 3dfcc9cfe9419650a9bdce28c850e1d87166453f..8bbf28cc30e43772f76d80e9facae287
      skyFunctions.put(
          FileSymlinkCycleUniquenessFunction.NAME, new FileSymlinkCycleUniquenessFunction());
      skyFunctions.put(
+@@ -675,6 +686,49 @@ public final class FilesystemValueCheckerTest {
+     assertEmptyDiff(getDirtyFilesystemKeys(evaluator, checker));
+   }
+ 
++  @Test
++  public void testTouchedLoadingPhaseFilesNotDirty() throws Exception {
++    FilesystemValueChecker checker =
++        new FilesystemValueChecker(
++            /* tsgm= */ null,
++            SyscallCache.NO_CACHE,
++            XattrProviderOverrider.NO_OVERRIDE,
++            FSVC_THREADS_FOR_TEST);
++
++    var buildFile = fs.getPath("/pkg/BUILD");
++    var bzlFile = fs.getPath("/pkg/defs.bzl");
++    buildFile.getParentDirectory().createDirectoryAndParents();
++    FileSystemUtils.writeContentAsLatin1(buildFile, "filegroup(name = 'foo')");
++    FileSystemUtils.writeContentAsLatin1(bzlFile, "X = 1");
++
++    RootedPath buildKey =
++        FileStateValue.key(RootedPath.toRootedPath(Root.absoluteRoot(fs), buildFile.asFragment()));
++    RootedPath bzlKey =
++        FileStateValue.key(RootedPath.toRootedPath(Root.absoluteRoot(fs), bzlFile.asFragment()));
++    var skyKeys = ImmutableList.<SkyKey>of(buildKey, bzlKey);
++    EvaluationResult<SkyValue> result = evaluator.evaluate(skyKeys, EVALUATION_OPTIONS);
++    assertThat(result.hasError()).isFalse();
++    assertThat(((FileStateValue) result.get(buildKey)).getDigest()).isNotNull();
++    assertThat(((FileStateValue) result.get(bzlKey)).getDigest()).isNotNull();
++    assertEmptyDiff(getDirtyFilesystemKeys(evaluator, checker));
++
++    // Touching the files updates their ctime and mtime, but not their contents.
++    fs.advanceClockMillis(1);
++    buildFile.setLastModifiedTimeNanos(42);
++    bzlFile.setLastModifiedTimeNanos(42);
++    assertEmptyDiff(getDirtyFilesystemKeys(evaluator, checker));
++
++    // Neither does rewriting the same contents.
++    fs.advanceClockMillis(1);
++    FileSystemUtils.writeContentAsLatin1(bzlFile, "X = 1");
++    assertEmptyDiff(getDirtyFilesystemKeys(evaluator, checker));
++
++    // Changing the contents while keeping the size does.
++    fs.advanceClockMillis(1);
++    FileSystemUtils.writeContentAsLatin1(buildFile, "filegroup(name = 'bar')");
++    assertDiffWithNewValues(getDirtyFilesystemKeys(evaluator, checker), buildKey);
++  }
++
+   @Test
+   public void testFileWithIOExceptionNotConsideredDirty() throws Exception {
+     Path path = fs.getPath("/testroot/foo");
 diff --git a/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java b/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java
 index 5db41443a3eb82cf048811081ee1475387d1d24a..15f6a77d6753a5c83043878e0574424e8a0342fa 100644
 --- a/src/test/java/com/google/devtools/build/lib/skyframe/GlobTestBase.java
@@ -7753,6 +8788,243 @@ index dc1d3a8a8cbc30086eb9a52592b2b7db4639994e..5e612d317f2d3e3e30bc96ed86391125
 +        result.returncode, 0, result.stderr.decode(errors='replace')
 +    )
 +    self.assertEqual(result.stdout.decode().split(), ['//:queried'])
++
+ 
+ if __name__ == '__main__':
+   absltest.main()
+diff --git a/src/test/py/bazel/bzlmod/bazel_fetch_test.py b/src/test/py/bazel/bzlmod/bazel_fetch_test.py
+index d0789e2985bab7089cf6d7fd37422f5a218160e7..20a8d3ad8c181b840e5e53e49ed2dc3958b2c50c 100644
+--- a/src/test/py/bazel/bzlmod/bazel_fetch_test.py
++++ b/src/test/py/bazel/bzlmod/bazel_fetch_test.py
+@@ -378,6 +378,44 @@ class BazelFetchTest(test_base.TestBase):
+     )
+     self.assertIn('JUST FETCHED', ''.join(stderr))
+ 
++  def testForceFetchWithSameContentsDoesNotReloadPackages(self):
++    self.ScratchFile(
++        'MODULE.bazel',
++        [
++            'ext = use_extension("extension.bzl", "ext")',
++            'use_repo(ext, "hello")',
++        ],
++    )
++    self.ScratchFile('BUILD')
++    self.ScratchFile(
++        'extension.bzl',
++        [
++            'def impl(ctx):',
++            '    print("JUST FETCHED")',
++            '    ctx.file("defs.bzl", "NAME = \'lala\'")',
++            '    ctx.file(',
++            '        "BUILD",',
++            "        \"load(':defs.bzl', 'NAME')\\nfilegroup(name = NAME)\",",
++            '    )',
++            'repo_rule = repository_rule(implementation=impl)',
++            '',
++            'def _ext_impl(ctx):',
++            '    repo_rule(name="hello")',
++            'ext = module_extension(implementation=_ext_impl)',
++        ],
++    )
++    self.RunBazel(['build', '--nobuild', '@hello//:lala'])
++
++    _, _, stderr = self.RunBazel(['fetch', '--repo=@hello', '--force'])
++    self.assertIn('JUST FETCHED', ''.join(stderr))
++
++    _, _, stderr = self.RunBazel(['build', '--nobuild', '@hello//:lala'])
++    self.assertIn(
++        'Analyzed target @@+ext+hello//:lala (0 packages loaded, 0 targets'
++        ' configured).',
++        '\n'.join(stderr),
++    )
++
+   def testForceFetchWithRepoCache(self):
+     # The test harness disables the repo contents cache, which this test is
+     # about. Use a private one outside of the workspace.
+diff --git a/src/test/py/bazel/bzlmod/bazel_lockfile_test.py b/src/test/py/bazel/bzlmod/bazel_lockfile_test.py
+index 741b1e7cfb1bf91f38af5fe240db631d17557de2..abec5f2db7fc6dd3975f72e218c8bc8028199ab3 100644
+--- a/src/test/py/bazel/bzlmod/bazel_lockfile_test.py
++++ b/src/test/py/bazel/bzlmod/bazel_lockfile_test.py
+@@ -1512,13 +1512,6 @@ class BazelLockfileTest(test_base.TestBase):
+     stderr = '\n'.join(stderr)
+     self.assertIn('before: original', stderr)
+     self.assertIn('after: modified', stderr)
+-    self.assertIn(
+-        'WARNING: file info or contents of @@//data.txt changed during the'
+-        ' evaluation of module extension @@//:extension.bzl%ext, which will'
+-        ' cause it to be re-evaluated the next time Bazel is run. Report this'
+-        ' issue to its maintainers.',
+-        stderr,
+-    )
+ 
+     # The recorded digest no longer matches the file on disk, so the lockfile
+     # is out of date and --lockfile_mode=error rejects it instead of
+@@ -1539,12 +1532,11 @@ class BazelLockfileTest(test_base.TestBase):
+ 
+     # The file was modified by the extension itself, which invalidates the
+     # recorded digest and thus results in a re-evaluation. This time, the
+-    # extension doesn't change the file's contents, so there is no warning.
++    # extension doesn't change the file's contents.
+     _, _, stderr = self.RunBazel(['build', '@repo'])
+     stderr = '\n'.join(stderr)
+     self.assertIn('before: modified', stderr)
+     self.assertIn('after: modified', stderr)
+-    self.assertNotIn('WARNING: file info or contents', stderr)
+ 
+     # The re-evaluation left the file unchanged, so the extension is now stable
+     # and the lockfile is up to date.
+@@ -1552,7 +1544,6 @@ class BazelLockfileTest(test_base.TestBase):
+     stderr = '\n'.join(stderr)
+     self.assertNotIn('before:', stderr)
+     self.assertNotIn('after:', stderr)
+-    self.assertNotIn('WARNING: file info or contents', stderr)
+ 
+   def testOldVersion(self):
+     self.ScratchFile('MODULE.bazel')
+diff --git a/src/test/py/bazel/bzlmod/bazel_module_test.py b/src/test/py/bazel/bzlmod/bazel_module_test.py
+index e4cf6f630df196e1f79dace3bd487cd95ba1a413..ee4a7e90b54aa8eb62a6bd5d0c0eeb032e3d3b4e 100644
+--- a/src/test/py/bazel/bzlmod/bazel_module_test.py
++++ b/src/test/py/bazel/bzlmod/bazel_module_test.py
+@@ -1538,6 +1538,143 @@ class BazelModuleTest(test_base.TestBase):
+     self.ScratchFile('bar_deps.txt', ['@foo//:output.txt'])
+     self.RunBazel(['build', repo_contents_cache, '@foo//:output.txt'])
+ 
++  def testRefetchedRepoOnlyReloadsChangedPackages(self):
++    self.ScratchFile(
++        'BUILD', ['filegroup(name = "all", srcs = ["@my_repo//:all"])']
++    )
++    self.ScratchFile(
++        'repo.bzl',
++        [
++            'def _impl(ctx):',
++            '    print("JUST FETCHED")',
++            (
++                '    ctx.file("REPO.bazel", "repo(default_visibility ='
++                " ['//visibility:public'])\")"
++            ),
++            '    ctx.file("defs.bzl", "NAME = \'lib\'")',
++            (
++                '    ctx.file("BUILD", "filegroup(name = \'all\', srcs ='
++                " ['//a:lib', '//b:lib'])\")"
++            ),
++            (
++                "    content = \"load('//:defs.bzl', 'NAME')\\nfilegroup(name ="
++                ' NAME)\\n"'
++            ),
++            (
++                '    ctx.file("a/BUILD", "# " + ctx.attr.comment + "\\n" +'
++                ' content)'
++            ),
++            '    ctx.file("b/BUILD", content)',
++            'my_repo = repository_rule(',
++            '    _impl,',
++            '    attrs = {"unused": attr.string(), "comment": attr.string()},',
++            ')',
++        ],
++    )
++
++    def write_module_file(unused, comment):
++      self.ScratchFile(
++          'MODULE.bazel',
++          [
++              'my_repo = use_repo_rule("//:repo.bzl", "my_repo")',
++              'my_repo(name = "my_repo", unused = "%s", comment = "%s")'
++              % (unused, comment),
++          ],
++      )
++
++    write_module_file(unused='1', comment='1')
++    self.RunBazel(['build', '--nobuild', '//:all'])
++
++    # The repo is fetched again, but its files have the same contents.
++    write_module_file(unused='2', comment='1')
++    _, _, stderr = self.RunBazel(['build', '--nobuild', '//:all'])
++    stderr = '\n'.join(stderr)
++    self.assertIn('JUST FETCHED', stderr)
++    self.assertIn(
++        'Analyzed target //:all (0 packages loaded, 0 targets configured).',
++        stderr,
++    )
++
++    # The repo is fetched again and a single BUILD file has new contents.
++    write_module_file(unused='2', comment='2')
++    _, _, stderr = self.RunBazel(['build', '--nobuild', '//:all'])
++    stderr = '\n'.join(stderr)
++    self.assertIn('JUST FETCHED', stderr)
++    self.assertIn(
++        'Analyzed target //:all (1 packages loaded, 3 targets configured).',
++        stderr,
++    )
++
++  def testReevaluatedModuleExtensionOnlyReloadsChangedPackages(self):
++    self.ScratchFile(
++        'BUILD', ['filegroup(name = "all", srcs = ["@hub//a", "@hub//b"])']
++    )
++    ext_bzl = [
++        'def _hub_impl(ctx):',
++        '    print("JUST FETCHED")',
++        (
++            '    ctx.file("REPO.bazel", "repo(default_visibility ='
++            " ['//visibility:public'])\")"
++        ),
++        '    ctx.file("BUILD")',
++        '    for package in ctx.attr.packages:',
++        (
++            '        ctx.file(package + "/BUILD", "filegroup(name = \'%s\')" %'
++            ' package)'
++        ),
++        (
++            '_hub = repository_rule(_hub_impl, attrs = {"packages":'
++            ' attr.string_list()})'
++        ),
++        'def _ext_impl(ctx):',
++        '    print("JUST EVALUATED")',
++        '    _hub(',
++        '        name = "hub",',
++        (
++            '        packages = [t.name for m in ctx.modules for t in'
++            ' m.tags.package],'
++        ),
++        '    )',
++        'ext = module_extension(',
++        '    _ext_impl,',
++        (
++            '    tag_classes = {"package": tag_class(attrs = {"name":'
++            ' attr.string()})},'
++        ),
++        ')',
++    ]
++    self.ScratchFile('ext.bzl', ext_bzl)
++    module_file = [
++        'ext = use_extension("//:ext.bzl", "ext")',
++        'use_repo(ext, "hub")',
++        'ext.package(name = "a")',
++        'ext.package(name = "b")',
++    ]
++    self.ScratchFile('MODULE.bazel', module_file)
++    self.RunBazel(['build', '--nobuild', '//:all'])
++
++    # The hub repo gains a package, which leaves the existing ones untouched.
++    self.ScratchFile('MODULE.bazel', module_file + ['ext.package(name = "c")'])
++    _, _, stderr = self.RunBazel(['build', '--nobuild', '//:all'])
++    stderr = '\n'.join(stderr)
++    self.assertIn('JUST EVALUATED', stderr)
++    self.assertIn('JUST FETCHED', stderr)
++    self.assertIn(
++        'Analyzed target //:all (0 packages loaded, 0 targets configured).',
++        stderr,
++    )
++
++    # An update of the extension doesn't change what the hub repo contains.
++    self.ScratchFile('ext.bzl', ['# A comment.'] + ext_bzl)
++    _, _, stderr = self.RunBazel(['build', '--nobuild', '//:all'])
++    stderr = '\n'.join(stderr)
++    self.assertIn('JUST EVALUATED', stderr)
++    self.assertIn('JUST FETCHED', stderr)
++    self.assertIn(
++        'Analyzed target //:all (0 packages loaded, 0 targets configured).',
++        stderr,
++    )
 +
  
  if __name__ == '__main__':
@@ -8712,3 +9984,89 @@ index abd097da2bd33ea74d57ddf55405442fd0fa0db9..d546f95605670e35a3ef7eb7c984049b
    def testReverseDependencyDirection(self):
      # Set up two repos that retain their predeclared input hashes across two
      #  builds but still reverse their dependency direction. Depending on how
+diff --git a/src/test/shell/bazel/execution_phase_tests.sh b/src/test/shell/bazel/execution_phase_tests.sh
+index e3825d0c94cd7988027c4f8b53e4d3c5d3c018a3..f01e3cc030852368090d577052fa79a317781546 100755
+--- a/src/test/shell/bazel/execution_phase_tests.sh
++++ b/src/test/shell/bazel/execution_phase_tests.sh
+@@ -125,16 +125,15 @@ EOF
+   assert_cache_stats "miss count" 1  # volatile-status.txt
+ 
+   # Change the size of the cache and retry the same build.  We expect no hits
+-  # because resizing the cache invalidates all of its contents.
++  # because resizing the cache invalidates all of its contents.  The number of
++  # misses includes the BUILD and .bzl files of implicit dependencies.
+   bazel build --cache_computed_file_digests=100 $pkg/package:bar \
+       >>"${TEST_log}" 2>&1 || fail "Should build"
+   assert_cache_stats "hit count" 0
+-  assert_cache_stats "miss count" 4  # {stable,volatile}-status* {foo,bar}.out
+ 
+   # Run a non-build command, which should not interfere with the cache.
+   bazel info >>"${TEST_log}" 2>&1 || fail "Should run"
+   assert_cache_stats "hit count" 0  # Same as previous command; unmodified.
+-  assert_cache_stats "miss count" 4  # Same as previous command; unmodified.
+ 
+   # Rebuild without changes one more time with the new size of the cache to
+   # ensure the cache is not reset across runs with the flag override.
+@@ -144,6 +143,62 @@ EOF
+   assert_cache_stats "miss count" 1  # volatile-status.txt
+ }
+ 
++function test_cache_computed_file_digests_used_without_execution() {
++  # Module extensions compute the digests of the files they watch while loading.
++  # A server that never executes actions should cache these digests, too.
++  cat >> MODULE.bazel <<'EOF'
++ext = use_extension("//:ext.bzl", "ext")
++use_repo(ext, "repo")
++EOF
++  touch BUILD
++  cat > ext.bzl <<'EOF'
++def _repo_impl(rctx):
++    rctx.file("BUILD", "filegroup(name = 'repo')")
++
++_repo = repository_rule(_repo_impl)
++
++def _ext_impl(mctx):
++    mctx.read(Label("//:unchanged.txt"))
++    mctx.read(Label("//:touched.txt"))
++    _repo(name = "repo")
++
++ext = module_extension(_ext_impl)
++EOF
++  echo unchanged > unchanged.txt
++  echo touched > touched.txt
++
++  bazel query @repo//:repo >>"${TEST_log}" 2>&1 || fail "Should query"
++  # Touching a watched file without changing its contents makes Bazel compute
++  # the digests of all files watched by the extension again.
++  touch touched.txt
++  bazel query @repo//:repo >>"${TEST_log}" 2>&1 || fail "Should query"
++
++  local java_log
++  java_log="$(bazel info server_log 2>/dev/null)" || fail "bazel info failed"
++  grep "Cache stats for finished command" "${java_log}" >"${TEST_log}" || true
++  # The digest of unchanged.txt is reused.
++  expect_log "hit count=[1-9]"
++}
++
++function test_cache_computed_file_digests_resized_without_execution() {
++  echo 'filegroup(name = "fg")' > BUILD
++
++  bazel query //:fg >>"${TEST_log}" 2>&1 || fail "Should query"
++  # query loads but doesn't execute, so it resizes the cache before any
++  # execution phase.
++  bazel query --cache_computed_file_digests=100 //:fg >>"${TEST_log}" 2>&1 \
++      || fail "Should query"
++  # info doesn't load and thus doesn't resize the cache.
++  bazel info >>"${TEST_log}" 2>&1 || fail "Should run"
++
++  local java_log
++  java_log="$(bazel info server_log 2>/dev/null)" || fail "bazel info failed"
++  grep "Reconfiguring cache with size=" "${java_log}" >"${TEST_log}" || true
++  expect_log_n "Reconfiguring cache with size=100" 1
++  tail -n 1 "${TEST_log}" | grep -q "size=100" \
++      || fail "Cache should not have been resized after query"
++}
++
+ function DISABLED_test_cache_computed_file_digests_uncaught_changes() {
+   # Does not work on Windows, https://github.com/bazelbuild/bazel/issues/6098
+   local timestamp=201703151112.13  # Fixed timestamp to mark our file with.

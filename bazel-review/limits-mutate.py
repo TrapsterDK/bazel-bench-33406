@@ -45,9 +45,13 @@ DELETE_VALUES = """    evaluator.delete(
                 && toForget.contains(k.argument()));
 """
 
+UNMOVABLE = 'case UNMOVABLE -> undeletable += entry.size();'
+IN_USE = '        case IN_USE -> {\n'
+
 # Name: (file, [(old text, new text)]).
 MUTATIONS = {
-    'size-limit-deletes-linked': (CACHE, [('          || isLinked(entry.candidate())\n', '')]),
+    'size-limit-deletes-linked': (
+        CACHE, [('      if (isLinked(entry.candidate())) {\n        inUse', '      if (maxSize < 0) {\n        inUse')]),
     'free-space-deletes-linked': (
         CACHE, [(KEPT_BY_CHECK, KEPT_BY_CHECK.replace(' || isLinked(entry.candidate())', ''))]),
     'free-space-measures-leased': (
@@ -88,8 +92,25 @@ MUTATIONS = {
         CACHE, [('    deleteAllOrphans(leases, trashDir);\n    boolean limited', '    boolean limited')]),
     'unmoved-counts-as-freed': (CACHE, [('deletion == Deletion.MOVED ? size : 0', 'deletion == Deletion.IN_USE ? 0 : size')]),
     'unmovable-evicts-newer': (
-        CACHE, [('if (deletion == Deletion.IN_USE) {', 'if (deletion == Deletion.IN_USE || deletion == Deletion.UNMOVABLE) {')]),
-    'unmovable-counts-as-limited': (CACHE, [(' && !unmovable;', ';')]),
+        CACHE, [('        ' + UNMOVABLE + '\n' + IN_USE, '        case UNMOVABLE, IN_USE -> {\n')]),
+    'unmovable-evicts-older': (
+        CACHE, [(UNMOVABLE, UNMOVABLE.replace(
+            '-> undeletable += entry.size();',
+            '-> {\n          undeletable += entry.size();\n          newestDeleted = entry.mtimeNanos();\n        }'))]),
+    'unmovable-counts-as-limited': (
+        CACHE, [('return kept + undeletable <= maxSize;', 'return kept <= maxSize;')]),
+    'older-that-fit-are-kept': (CACHE, [('entry.mtimeNanos() >= newestDeleted && ', '')]),
+    'in-use-evicts-nothing': (CACHE, [('          next = 0;\n', '')]),
+    'old-layout-in-use-evicts-newer': (
+        CACHE, [('          entries.removeIf(SizedEntry::oldLayout);\n', '')]),
+    'unopened-lease-is-ending': (
+        CACHE, [('e instanceof FileNotFoundException && isGone(entriesFile)', 'e instanceof FileNotFoundException')]),
+    'ending-lease-stops-gc': (
+        CACHE, [('e instanceof FileNotFoundException && isGone(entriesFile)', 'isGone(entriesFile) && id == null')]),
+    'unlistable-leases-are-none': (
+        CACHE, [('        if (!isGone(leasesDir)) {\n          throw e;\n        }\n', '')]),
+    'inaccessible-contents-are-gone': (
+        CACHE, [('if (!isGone(candidate.contentsDir())) {', 'if (candidate.contentsDir().exists(Symlinks.NOFOLLOW)) {')]),
     'unreadable-lease-keeps-trash': (
         CACHE, [(FREE_ORPHANS, '      Set<String> unused = leases.read();\n' + FREE_ORPHANS)]),
     'unlistable-directory-stops-gc': (
@@ -98,7 +119,7 @@ MUTATIONS = {
         CACHE, [('        logger.atInfo().log("Could not read %s: %s", recordedInputsFile, e);\n        continue;\n',
                  '        throw new java.io.UncheckedIOException(e);\n')]),
     'missing-trash-deletes-entry': (
-        CACHE, [('if (candidate.contentsDir().exists(Symlinks.NOFOLLOW)) {', 'if (trashDir != null) {'),
+        CACHE, [('if (!isGone(candidate.contentsDir())) {', 'if (trashDir != null) {'),
                 (CONTENTS_NOT_MOVED, '    } catch (FileNotFoundException e) {\n      moved = false;\n' + CONTENTS_NOT_MOVED)]),
     'unknown-space-is-a-full-disk': (
         CACHE, [('    if (usable == 0 && file.getTotalSpace() == 0) {\n', '    if (usable < 0) {\n')]),
