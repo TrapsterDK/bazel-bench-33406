@@ -1,11 +1,11 @@
 [
  {
-  "name": "oci-930-testfix-without-image-fix",
-  "os": "ubuntu-latest",
+  "name": "oci-930-debug",
+  "os": "windows-2025",
   "repo": "TrapsterDK/rules_oci",
   "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "oci930-testfix-nofix.patch",
-  "commands": "bazel test //examples/copied_blobs:copied_blobs_test",
+  "patch": "oci930-debug.patch",
+  "commands": "bazel --windows_enable_symlinks build //examples/copied_blobs:derived //examples/copied_blobs:renamed\nbazel --windows_enable_symlinks test --enable_runfiles //examples/copied_blobs:copied_blobs_test",
   "dir": "",
   "bazel": ""
  }
