@@ -1,18 +1,26 @@
 [
  {
-  "name": "go-premature-2",
-  "ref": "upstream-test/queue-go-premature",
+  "name": "d-interface-compile-revert",
+  "ref": "upstream-test/queue-d-interface-only",
+  "os": "ubuntu-24.04",
+  "dir": ".",
+  "bazel": "",
+  "commands": "git fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private/rules/compile.bzl\nbazel test --lockfile_mode=update //d/tests/interface_only_library:all"
+ },
+ {
+  "name": "d-interface",
+  "ref": "upstream-test/queue-d-interface-only",
   "os": "windows-2025",
   "dir": ".",
   "bazel": "",
-  "commands": "PATH=/c/mingw64/bin:$PATH bazel test --enable_runfiles --action_env=PATH --test_env=PATH --test_env=LOCALAPPDATA -- //tests/core/go_test:all -//tests/core/go_test:data_test -//tests/core/go_test:pwd_test\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nPATH=/c/mingw64/bin:$PATH bazel test --enable_runfiles --action_env=PATH --test_env=PATH --test_env=LOCALAPPDATA //tests/core/go_test:premature_exit_test"
+  "commands": "bazel test --lockfile_mode=update //d/tests/interface_only_library:all"
  },
  {
-  "name": "js-cjs-hermetic",
-  "ref": "upstream-test/queue-js-cjs",
+  "name": "d-path-mapping-base",
+  "ref": "upstream-test/queue-d-path-mapping",
   "os": "ubuntu-24.04",
-  "dir": "e2e/bzlmod",
+  "dir": ".",
   "bazel": "",
-  "commands": "printf '\\njs_test(name = \"cov_cjs\", entry_point = \"cov.cjs\", data = [\"package.json\"])\\n' >> BUILD.bazel && echo 'console.log(1)' > cov.cjs && grep -n '\"type\"' package.json && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nbazel coverage --spawn_strategy=linux-sandbox --experimental_use_hermetic_linux_sandbox --sandbox_add_mount_pair=/usr --sandbox_add_mount_pair=/bin --sandbox_add_mount_pair=/lib --sandbox_add_mount_pair=/lib64 --sandbox_add_mount_pair=/etc --test_output=all //:cov_cjs\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_js 546b4dd6b2454c23382d7d8265e4991a3ae9382f && git checkout -q FETCH_HEAD -- ../../js/private/js_binary.bzl\nbazel coverage --spawn_strategy=linux-sandbox --experimental_use_hermetic_linux_sandbox --sandbox_add_mount_pair=/usr --sandbox_add_mount_pair=/bin --sandbox_add_mount_pair=/lib --sandbox_add_mount_pair=/lib64 --sandbox_add_mount_pair=/etc --test_output=all //:cov_cjs"
+  "commands": "git fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private\ngit status --short\nbazel test --lockfile_mode=update --experimental_output_paths=strip //d/tests/path_mapping/..."
  }
 ]
