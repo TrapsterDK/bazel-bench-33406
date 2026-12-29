@@ -38,7 +38,7 @@ timed() {
   local out
   out=$(bz info output_path 2>/dev/null | tr -d '\r')
   find "$out"/*/testlogs/"$(echo "${target#//}" | tr : /)" -name test.xml | sort | while read -r f; do
-    grep -oE '<testcase name="[^"]+"[^>]*time="[0-9.]+"' "$f" |
-      sed -E "s/<testcase name=\"([^\"]+)\".*time=\"([^\"]+)\"/METHOD $label \1 \2/"
+    grep -oE "<testcase name=[\"'][^\"']+[\"'][^>]*time=[\"'][0-9.]+[\"']" "$f" |
+      sed -E "s/<testcase name=.([^\"']+).*time=.([0-9.]+)./METHOD $label \1 \2/"
   done
 }
