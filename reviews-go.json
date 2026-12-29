@@ -1,0 +1,42 @@
+[
+ {
+  "name": "linux",
+  "os": "ubuntu-24.04",
+  "mingw": true,
+  "bazel": "9.3.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse --config=incompatible -- //tests/core/go_test/... //go/tools/bzltestutil/... //tests:buildifier_test\necho; gofmt -l go/tools/bzltestutil"
+ },
+ {
+  "name": "linux-bazel8",
+  "os": "ubuntu-24.04",
+  "mingw": true,
+  "bazel": "8.9.0",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse -- //tests/core/go_test:premature_exit_test //tests/core/go_test:wrapper_test //go/tools/bzltestutil:bzltestutil_test"
+ },
+ {
+  "name": "linux-bazel7",
+  "os": "ubuntu-24.04",
+  "mingw": true,
+  "bazel": "7.7.0",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse --per_file_copt=external/.*@-w --host_per_file_copt=external/.*@-w -- //tests/core/go_test:premature_exit_test //tests/core/go_test:wrapper_test //go/tools/bzltestutil:bzltestutil_test"
+ },
+ {
+  "name": "macos",
+  "os": "macos-15",
+  "mingw": true,
+  "bazel": "9.3.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse -- //tests/core/go_test/... //go/tools/bzltestutil/..."
+ },
+ {
+  "name": "windows",
+  "os": "windows-2025",
+  "mingw": true,
+  "bazel": "9.3.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse -- //tests/core/go_test/... //go/tools/bzltestutil/... -//tests/core/go_test:data_test -//tests/core/go_test:pwd_test"
+ }
+]
