@@ -1,0 +1,119 @@
+[
+ {
+  "name": "thrift",
+  "ref": "upstream-test/native-thrift",
+  "os": "ubuntu-24.04",
+  "script": "thrift.sh",
+  "args": "../scripts/native/thrift.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "ldc",
+  "ref": "upstream-test/native-ldc",
+  "os": "ubuntu-latest",
+  "script": "ldc.sh",
+  "args": "../scripts/native/ldc.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "ldc",
+  "ref": "upstream-test/native-ldc",
+  "os": "macos-latest",
+  "script": "ldc.sh",
+  "args": "../scripts/native/ldc.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "ldc",
+  "ref": "upstream-test/native-ldc",
+  "os": "windows-latest",
+  "script": "ldc.sh",
+  "args": "../scripts/native/ldc.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_fortran",
+  "ref": "upstream-test/native-rules_fortran",
+  "os": "ubuntu-latest",
+  "script": "fortran.sh",
+  "args": "../scripts/native/rules_fortran.patch before",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_fortran",
+  "ref": "upstream-test/native-rules_fortran",
+  "os": "macos-latest",
+  "script": "fortran.sh",
+  "args": "../scripts/native/rules_fortran.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_fortran",
+  "ref": "upstream-test/native-rules_fortran",
+  "os": "windows-latest",
+  "script": "fortran.sh",
+  "args": "../scripts/native/rules_fortran.patch",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_rust-hb",
+  "ref": "upstream-test/native-rules_rust-hb",
+  "os": "ubuntu-latest",
+  "script": "rust.sh",
+  "args": "../scripts/native/rules_rust-hb.patch //test/unit/...",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_rust-hb",
+  "ref": "upstream-test/native-rules_rust-hb",
+  "os": "macos-latest",
+  "script": "rust.sh",
+  "args": "../scripts/native/rules_rust-hb.patch //test/unit/apple_deployment_target/...",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_rust-hb",
+  "ref": "upstream-test/native-rules_rust-hb",
+  "os": "windows-latest",
+  "script": "rust.sh",
+  "args": "../scripts/native/rules_rust-hb.patch //test/unit/apple_deployment_target/...",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_rust-bb",
+  "ref": "upstream-test/native-rules_rust-bb",
+  "os": "ubuntu-latest",
+  "script": "rust.sh",
+  "args": "../scripts/native/rules_rust-bb.patch //test/unit/...",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_rust-bb",
+  "ref": "upstream-test/native-rules_rust-bb",
+  "os": "macos-latest",
+  "script": "rust.sh",
+  "args": "../scripts/native/rules_rust-bb.patch //test/unit/apple_deployment_target/...",
+  "bazel": "",
+  "xcode": ""
+ },
+ {
+  "name": "rules_rust-bb",
+  "ref": "upstream-test/native-rules_rust-bb",
+  "os": "windows-latest",
+  "script": "rust.sh",
+  "args": "../scripts/native/rules_rust-bb.patch //test/unit/apple_deployment_target/...",
+  "bazel": "",
+  "xcode": ""
+ }
+]
