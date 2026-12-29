@@ -1,0 +1,10 @@
+[
+ {
+  "name": "windows",
+  "os": "windows-2025",
+  "mingw": true,
+  "bazel": "9.3.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse -- //tests/core/nogo/bzlmod:all //tests/core/transition:all"
+ }
+]
