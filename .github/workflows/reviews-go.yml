@@ -1,0 +1,151 @@
+name: reviews-go
+
+on:
+  push:
+    branches: ["upstream-test/reviews-go-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: runs
+        run: echo "runs=$(jq -c . reviews-go.json)" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: setup
+    name: ${{ matrix.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.runs) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      MSYS_NO_PATHCONV: "1"
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - name: Keep line endings and long paths
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git config --global core.symlinks true
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up
+        env:
+          BAZEL: ${{ matrix.bazel }}
+          MINGW: ${{ matrix.mingw }}
+        run: |
+          mkdir -p "$HOME/bin"
+          case "$RUNNER_OS" in
+            Windows) file=windows-x86_64.exe out=bazel.exe ;;
+            macOS) file=darwin-arm64 out=bazel ;;
+            Linux) file=linux-x86_64 out=bazel ;;
+          esac
+          cd "$HOME/bin"
+          curl -fsSL --retry 5 -o "$out" "https://github.com/bazelbuild/bazel/releases/download/$BAZEL/bazel-$BAZEL-$file"
+          chmod +x "$out"
+          rm -f "$GITHUB_WORKSPACE/.bazelversion"
+          {
+            echo "common --color=no --curses=no --show_progress_rate_limit=60"
+            echo "common --noannounce_rc"
+            echo "test --test_output=errors"
+          } >> "$HOME/.bazelrc"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$HOME/bin" >> "$GITHUB_PATH"
+            echo "startup --output_user_root=C:/b" >> "$HOME/.bazelrc"
+          fi
+          if [ "$RUNNER_OS" = Windows ] && [ "$MINGW" = true ]; then
+            /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-gcc
+            /c/msys64/mingw64/bin/gcc.exe --version
+            echo 'export PATH="/c/msys64/mingw64/bin:$PATH"' > "$HOME/bashenv"
+            echo "BASH_ENV=$(cygpath -m "$HOME/bashenv")" >> "$GITHUB_ENV"
+            echo 'BAZEL_SH=C:\msys64\usr\bin\bash.exe' >> "$GITHUB_ENV"
+            path='C:/msys64/usr/bin;C:/msys64/bin;C:/msys64/mingw64/bin;C:/Windows/system32;C:/Windows;C:/Windows/System32/Wbem'
+            {
+              echo "build \"--action_env=PATH=$path\""
+              echo "test --test_env=LOCALAPPDATA"
+              echo "test --test_env=PATH"
+              echo "test --test_env=BAZEL_SH"
+              echo 'test "--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17"'
+            } >> "$HOME/.bazelrc"
+          fi
+          if [ "$RUNNER_OS" != Windows ]; then echo "$HOME/bin" >> "$GITHUB_PATH"; fi
+          if [ "$RUNNER_OS" = macOS ] && [ "$MINGW" = true ]; then
+            {
+              echo "build --apple_crosstool_top=@local_config_apple_cc//:toolchain"
+              echo "build --crosstool_top=@local_config_apple_cc//:toolchain"
+              echo "build --host_crosstool_top=@local_config_apple_cc//:toolchain"
+              echo "build --extra_toolchains=@local_config_apple_cc_toolchains//:all"
+            } >> "$HOME/.bazelrc"
+            sw_vers; xcodebuild -version
+          fi
+      - name: Take away the right to create symlinks, then run
+        if: matrix.nosymlink
+        shell: pwsh
+        env:
+          COMMANDS: ${{ matrix.commands }}
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Privilege {
+            [StructLayout(LayoutKind.Sequential, Pack = 4)]
+            struct TokenPrivileges { public int Count; public long Luid; public int Attributes; }
+            [DllImport("advapi32.dll", SetLastError = true)]
+            static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+            [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+            static extern bool LookupPrivilegeValue(string system, string name, out long luid);
+            [DllImport("advapi32.dll", SetLastError = true)]
+            static extern bool AdjustTokenPrivileges(IntPtr token, bool disableAll, ref TokenPrivileges state, int length, IntPtr previous, IntPtr returned);
+            [DllImport("kernel32.dll")]
+            static extern IntPtr GetCurrentProcess();
+            public static void Remove(string name) {
+              IntPtr token;
+              if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token)) throw new Exception("OpenProcessToken");
+              var state = new TokenPrivileges { Count = 1, Attributes = 4 };
+              if (!LookupPrivilegeValue(null, name, out state.Luid)) throw new Exception("LookupPrivilegeValue");
+              if (!AdjustTokenPrivileges(token, false, ref state, 0, IntPtr.Zero, IntPtr.Zero) || Marshal.GetLastWin32Error() != 0) throw new Exception("AdjustTokenPrivileges " + Marshal.GetLastWin32Error());
+            }
+          }
+          '@
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /f /t REG_DWORD /v AllowDevelopmentWithoutDevLicense /d 0
+          [Privilege]::Remove("SeCreateSymbolicLinkPrivilege")
+          whoami /priv
+          Set-Content -Path target.txt -Value x
+          cmd /c "mklink probe.txt target.txt"
+          if ($LASTEXITCODE -eq 0) { throw "symlinks can still be created" }
+          Remove-Item target.txt
+          Set-Content -NoNewline -Path "$env:RUNNER_TEMP\commands" -Value ($env:COMMANDS + "`n")
+          & "C:\Program Files\Git\bin\bash.exe" -c 'failed=0; summary=; while IFS= read -r c; do [ -n "$c" ] || continue; echo "::group::$c"; rc=0; bash -eo pipefail -c "$c" </dev/null || rc=$?; echo "::endgroup::"; summary+="RESULT exit $rc: $c"$''\n''; [ $rc = 0 ] || failed=1; done < "$(cygpath -u "$RUNNER_TEMP")/commands"; printf %s "$summary"; exit $failed'
+          exit $LASTEXITCODE
+      - name: Run
+        if: ${{ !matrix.nosymlink }}
+        env:
+          COMMANDS: ${{ matrix.commands }}
+        run: |
+          failed=0
+          summary=
+          command -v gcc || true
+          while IFS= read -r command; do
+            [ -n "$command" ] || continue
+            echo "::group::$command"
+            rc=0
+            bash -eo pipefail -c "$command" </dev/null || rc=$?
+            echo "::endgroup::"
+            summary+="RESULT exit $rc: $command"$'\n'
+            [ "$rc" = 0 ] || failed=1
+          done <<< "$COMMANDS"
+          printf '%s' "$summary"
+          exit "$failed"

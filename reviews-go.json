@@ -1,0 +1,10 @@
+[
+ {
+  "name": "windows",
+  "os": "windows-2025",
+  "mingw": true,
+  "bazel": "9.3.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse -- //go/tools/builders:all //tests/core/stdlib:all //tests/core/cgo:all //tests/core/race:all -//tests/core/cgo:generated_dylib_client -//tests/core/cgo:generated_dylib_test -//tests/core/cgo:generated_versioned_dylib_test -//go/tools/builders:stdliblist_test -//tests/core/stdlib:buildid_test -//tests/core/cross:proto_test -//tests/core/stdlib:ldflags_test\nbazel build --keep_going //tests/core/stdlib:all"
+ }
+]
