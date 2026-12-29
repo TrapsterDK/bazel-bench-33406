@@ -1,5 +1,5 @@
 diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
-index e13c2e4..1fee4d1 100755
+index e13c2e4..b73731f 100755
 --- a/examples/copied_blobs/copied_blobs_test.bash
 +++ b/examples/copied_blobs/copied_blobs_test.bash
 @@ -3,6 +3,8 @@
@@ -11,16 +11,30 @@ index e13c2e4..1fee4d1 100755
  
  readonly TEMPLATE="$1"
  readonly JQ="$PWD/${2/external\//../}"
-@@ -14,8 +16,10 @@ readonly LAYER="$6"
+@@ -14,9 +16,14 @@ readonly LAYER="$6"
  # This relies on Bazel outputs being read-only and the test not running as root:
  # with writable outputs the copy stays writable, and root can write to a
  # read-only file anyway, so the test would pass even without the fix.
 -readonly SHIM_DIR="$TEST_TMPDIR/shim"
 -mkdir -p "$SHIM_DIR"
+-# image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
 +mkdir -p "$TEST_TMPDIR/shim"
 +# Git Bash has TEST_TMPDIR as C:/..., and the colon would split the PATH of image.sh.
 +SHIM_DIR="$(cd "$TEST_TMPDIR/shim" && pwd)"
 +readonly SHIM_DIR
- # image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
++# image.sh replaces PATH, so the wrapper uses full paths. coreutils has no chmod on
++# Windows.
++CHMOD="$(command -v chmod)"
++readonly CHMOD
  cat >"$SHIM_DIR/coreutils" <<SHIM
  #!/bin/sh
+ set -e
+@@ -29,7 +36,7 @@ if [ "\$1" = cp ]; then
+         dest="\$arg"
+     done
+     case "\$dest" in
+-    */blobs/*) [ -w "\$src" ] || "$COREUTILS" chmod a-w "\$dest" ;;
++    */blobs/*) [ -w "\$src" ] || "$CHMOD" a-w "\$dest" ;;
+     esac
+ fi
+ SHIM
