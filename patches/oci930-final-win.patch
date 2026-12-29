@@ -339,54 +339,42 @@ index 0000000..7449013
 +        "//command_line_option:extra_execution_platforms": str(Label("//oci/tests:windows_exec")),
 +    },
 +)
-diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
-index e13c2e4..d02e65c 100755
---- a/examples/copied_blobs/copied_blobs_test.bash
-+++ b/examples/copied_blobs/copied_blobs_test.bash
-@@ -2,7 +2,9 @@
- # Runs image.sh in copy mode with a coreutils wrapper whose `cp` keeps a read-only
- # blob read-only, as cp does on Windows. Copying a layer a second time then fails,
- # and so does regctl when it replaces a blob of the base.
--set -o pipefail -o errexit -o nounset
-+set -o pipefail -o errexit -o nounset -o xtrace
-+# Git Bash would turn the /sha256/... paths of image.sh into Windows paths.
-+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
+diff --git a/examples/copied_blobs/BUILD.bazel b/examples/copied_blobs/BUILD.bazel
+index 29fe21c..bc08d76 100644
+--- a/examples/copied_blobs/BUILD.bazel
++++ b/examples/copied_blobs/BUILD.bazel
+@@ -22,7 +22,8 @@ oci_image(
  
- readonly TEMPLATE="$1"
- readonly JQ="$PWD/${2/external\//../}"
-@@ -14,9 +16,14 @@ readonly LAYER="$6"
- # This relies on Bazel outputs being read-only and the test not running as root:
- # with writable outputs the copy stays writable, and root can write to a
- # read-only file anyway, so the test would pass even without the fix.
--readonly SHIM_DIR="$TEST_TMPDIR/shim"
--mkdir -p "$SHIM_DIR"
--# image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
-+mkdir -p "$TEST_TMPDIR/shim"
-+# Git Bash has TEST_TMPDIR as C:/..., and the colon would split the PATH of image.sh.
-+SHIM_DIR="$(cd "$TEST_TMPDIR/shim" && pwd)"
-+readonly SHIM_DIR
-+# image.sh replaces PATH, so the wrapper uses full paths. coreutils has no chmod on
-+# Windows.
-+CHMOD="$(command -v chmod)"
-+readonly CHMOD
- cat >"$SHIM_DIR/coreutils" <<SHIM
- #!/bin/sh
- set -e
-@@ -29,7 +36,7 @@ if [ "\$1" = cp ]; then
-         dest="\$arg"
-     done
-     case "\$dest" in
--    */blobs/*) [ -w "\$src" ] || "$COREUTILS" chmod a-w "\$dest" ;;
-+    */blobs/*) [ -w "\$src" ] || "$CHMOD" a-w "\$dest" ;;
-     esac
- fi
- SHIM
-@@ -46,7 +53,7 @@ function build() {
-         -e "s#{{treeartifact_symlinks}}#0#" \
-         "$TEMPLATE" >"$script"
-     chmod +x "$script"
--    "$script" "$@"
-+    bash -x "$script" "$@"
- }
- 
- function manifest() {
+ # image.sh copies blobs on Windows, where cp keeps the read-only attribute of its
+ # Bazel input. It must not copy a layer twice, and the config and manifest of the
+-# base must stay writable for regctl.
++# base must stay writable for regctl. The test fakes that cp, and passes image.sh
++# paths that do not work on Windows itself.
+ sh_test(
+     name = "copied_blobs_test",
+     srcs = ["copied_blobs_test.bash"],
+@@ -42,9 +43,24 @@ sh_test(
+         "@jq_toolchains//:resolved_toolchain",
+         "@oci_regctl_toolchains//:current_toolchain",
+     ],
++    target_compatible_with = select({
++        "@platforms//os:windows": ["@platforms//:incompatible"],
++        "//conditions:default": [],
++    }),
+     toolchains = [
+         "@coreutils_toolchains//:resolved_toolchain",
+         "@jq_toolchains//:resolved_toolchain",
+         "@oci_regctl_toolchains//:current_toolchain",
+     ],
+ )
++
++oci_image(
++    name = "derived",
++    base = ":base",
++    tars = [":layer"],
++)
++
++oci_image(
++    name = "renamed",
++    base = ":base",
++)
