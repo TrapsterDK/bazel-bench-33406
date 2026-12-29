@@ -1,0 +1,104 @@
+"""Repository rules for downloading UV binaries."""
+
+def _detect_host_platform(rctx):
+    arch_map = {
+        "amd64": "x86_64",
+        "x86_64": "x86_64",
+        "aarch64": "aarch64",
+        "arm64": "aarch64",
+    }
+
+    os_name = rctx.os.name
+    if os_name == "mac os x":
+        os_suffix = "apple-darwin"
+    elif os_name == "linux":
+        os_suffix = "unknown-linux-musl"
+    elif os_name.startswith("windows"):
+        os_suffix = "pc-windows-msvc"
+    else:
+        fail("Unsupported OS: {}".format(os_name))
+
+    uv_arch = arch_map.get(rctx.os.arch)
+    if not uv_arch:
+        fail("Unsupported architecture: {}".format(rctx.os.arch))
+
+    return "{}-{}".format(uv_arch, os_suffix)
+
+def _uv_url(version, platform):
+    ext = "zip" if platform.endswith("-windows-msvc") else "tar.gz"
+    return "https://github.com/astral-sh/uv/releases/download/{}/uv-{}.{}".format(version, platform, ext)
+
+def _uv_repository_impl(ctx):
+    version = ctx.attr.version
+    platform = ctx.attr.platform
+
+    is_windows = platform.endswith("-windows-msvc")
+    uv_binary = "uv.exe" if is_windows else "uv"
+
+    if ctx.attr.strip_prefix:
+        strip_prefix = ctx.attr.strip_prefix
+    elif is_windows:
+        # Windows zips place `uv.exe` at the root.
+        strip_prefix = ""
+    else:
+        # Upstream Unix tarballs have a `uv-<platform>/` top-level directory.
+        strip_prefix = "uv-{}".format(platform)
+
+    ctx.download_and_extract(
+        url = ctx.attr.urls if ctx.attr.urls else [_uv_url(version, platform)],
+        sha256 = ctx.attr.sha256,
+        canonical_id = "uv-{}-{}".format(version, platform),
+        stripPrefix = strip_prefix,
+    )
+
+    ctx.file("BUILD.bazel", '''exports_files(["{uv_binary}"])
+'''.format(uv_binary = uv_binary))
+
+    return ctx.repo_metadata(reproducible = bool(ctx.attr.sha256))
+
+uv_repository = repository_rule(
+    implementation = _uv_repository_impl,
+    attrs = {
+        "version": attr.string(mandatory = True),
+        "platform": attr.string(mandatory = True),
+        "sha256": attr.string(),
+        "urls": attr.string_list(),
+        "strip_prefix": attr.string(),
+    },
+)
+
+def _uv_hub_repository_impl(rctx):
+    version = rctx.attr.version
+    repo_prefix = rctx.attr.repo_prefix
+
+    host_platform = _detect_host_platform(rctx)
+    if host_platform not in rctx.attr.platforms:
+        fail(
+            "uv_bin.toolchain(name = \"{}\", version = \"{}\") has no entry for host platform \"{}\". ".format(rctx.name, version, host_platform) +
+            "Add it to `sha256s` (value may be empty for a non-reproducible fetch).",
+        )
+
+    host_uv_binary = "uv.exe" if host_platform.endswith("-windows-msvc") else "uv"
+    host_repo = "{}{}".format(repo_prefix, host_platform.replace("-", "_"))
+
+    build = '''package(default_visibility = ["//visibility:public"])
+
+alias(
+    name = "uv",
+    actual = "@{host_repo}//:{host_uv_binary}",
+)
+'''.format(host_repo = host_repo, host_uv_binary = host_uv_binary)
+
+    rctx.file("BUILD.bazel", build)
+
+    return rctx.repo_metadata(reproducible = True)
+
+uv_hub_repository = repository_rule(
+    implementation = _uv_hub_repository_impl,
+    configure = True,
+    attrs = {
+        "repo_prefix": attr.string(mandatory = True),
+        "version": attr.string(mandatory = True),
+        "platforms": attr.string_list(mandatory = True),
+    },
+)

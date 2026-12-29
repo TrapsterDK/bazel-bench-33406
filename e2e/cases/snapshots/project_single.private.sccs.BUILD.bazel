@@ -1,0 +1,39 @@
+load("@rules_py//py:defs.bzl", "py_library")
+
+py_library(
+    name = "empty",
+    srcs = [],
+    deps = [],
+    imports = [],
+    visibility = ["//:__subpackages__"],
+)
+
+
+# scc: cowsay__6_1
+
+
+py_library(
+    name = "cowsay__6_1",
+    deps = [
+        "@whl_install__arch_alias_marker__cowsay__6_1//:install",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+
+# scc: single_project_hub__0_0_0
+
+
+py_library(
+    name = "single_project_hub__0_0_0",
+    deps = [
+        "//:cowsay",
+    ],
+    visibility = ["//:__subpackages__"],
+)
+
+
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//visibility:public"],
+)

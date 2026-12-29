@@ -1,0 +1,141 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load(":defs.bzl", "configurable_python_version", "configurable_string")
+
+# 'python_version'
+#   {major}.{minor}
+configurable_python_version(
+    name = "python_version",
+    rules_python = "@rules_python//python/config_settings:python_version_major_minor",
+    visibility = ["//visibility:public"],
+)
+
+# 'python_full_version'
+#   {major}.{minor}.{patch}[...]
+configurable_python_version(
+    name = "python_full_version",
+    full = True,
+    rules_python = "@rules_python//python/config_settings:python_version",
+    visibility = ["//visibility:public"],
+)
+
+# 'os_name'
+#   posix,
+#   java,
+configurable_string(
+    name = "os_name",
+    value = select({
+        "@platforms//os:windows": "nt",
+        "@platforms//os:macos": "posix",
+        "@platforms//os:linux": "posix",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# 'sys_platform'
+#   linux,
+#   darwin,
+#   java1.8.0_51
+#   win32         # even on win64 lol
+configurable_string(
+    name = "sys_platform",
+    value = select({
+        "@platforms//os:windows": "win32",
+        "@platforms//os:macos": "darwin",
+        "@platforms//os:linux": "linux",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# 'platform_release'
+#
+# TODO: We don't really have a concept of target OS platform version, so we
+# can't just do anything reasonable here. Mac versions sorta map to libsystem
+# versions, but there's no clear way to get windows version strings or linux
+# version strings. Likely need some new @platforms-like thing which would have
+# some relation to the libc constraints repo.
+#
+# Set a garbage default value and let users set this as a flag.
+string_flag(
+    name = "os_release",
+    build_setting_default = "<invalid>",
+    visibility = ["//visibility:public"],
+)
+
+# 'platform_system'
+configurable_string(
+    name = "platform_system",
+    value = select({
+        "@platforms//os:windows": "Windows",
+        "@platforms//os:macos": "Darwin",
+        "@platforms//os:linux": "Linux",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# 'platform_version'
+#
+# TODO: This is actually a superset of the os_release string, but we don't have
+# a good way to do this either for exactly the same reasons. Pretend they're the
+# same and let the user configure a string.
+alias(
+    name = "platform_version",
+    actual = ":os_release",
+    visibility = ["//visibility:public"],
+)
+
+# 'platform_machine'
+#   x86_64,
+configurable_string(
+    name = "platform_machine",
+    value = select({
+        "@platforms//cpu:x86_64": "x86_64",
+        "@platforms//cpu:aarch64": "aarch64",
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# 'platform_python_implementation'
+#   CPython, Jython, [PyPy, IronPython, ...]
+#
+# TODO: We don't actually support this. CPython only. This should probably be a
+# property of the Python toolchain.
+configurable_string(
+    name = "platform_python_implementation",
+    value = "CPython",
+    visibility = ["//visibility:public"],
+)
+
+# 'implementation_name'
+#   cpython
+#
+# TODO: Same problem(s) as the platform_python_implementation.
+configurable_string(
+    name = "implementation_name",
+    value = "cpython",
+    visibility = ["//visibility:public"],
+)
+
+# 'implementation_version'
+alias(
+    name = "implementation_version",
+    actual = ":python_full_version",
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+    visibility = ["//uv:__subpackages__"],
+    deps = [
+        ":pep508_evaluate",
+        "@bazel_skylib//rules:common_settings",
+    ],
+)
+
+bzl_library(
+    name = "pep508_evaluate",
+    srcs = ["pep508_evaluate.bzl"],
+    visibility = ["//uv:__subpackages__"],
+    deps = ["//uv/private/versions"],
+)

@@ -1,0 +1,50 @@
+load("//py:defs.bzl", "py_binary", "py_test")
+
+package(default_testonly = True)
+
+py_test(
+    name = "test_env_vars",
+    srcs = ["test_env_vars.py"],
+    data = [
+        "test_env_vars.py",
+    ],
+    env = {
+        "ONE": "un",
+        "TWO": "deux",
+        "RULEDIR": "$(RULEDIR)",
+        "LOCATION": "$(location :test_env_vars.py)",
+        "DEFINE": "$(SOME_VAR)",
+    },
+)
+
+# `expose_venv = True` counterpart of the VIRTUAL_ENV assertion in
+# :test_env_vars — exercises the public-venv path, where the venv's own
+# RunEnvironmentInfo also feeds the merged runtime env.
+py_test(
+    name = "test_virtual_env_exposed",
+    srcs = ["test_virtual_env_exposed.py"],
+    expose_venv = True,
+)
+
+py_binary(
+    name = "print_virtual_env_bin",
+    srcs = ["print_virtual_env.py"],
+    main = "print_virtual_env.py",
+)
+
+py_binary(
+    name = "print_virtual_env_exposed_bin",
+    srcs = ["print_virtual_env.py"],
+    expose_venv = True,
+    main = "print_virtual_env.py",
+)
+
+py_test(
+    name = "test_virtual_env_abs",
+    srcs = ["test_virtual_env_abs.py"],
+    data = [
+        ":print_virtual_env_bin",
+        ":print_virtual_env_exposed_bin",
+    ],
+    main = "test_virtual_env_abs.py",
+)

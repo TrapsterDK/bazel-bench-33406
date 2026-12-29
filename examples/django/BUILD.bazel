@@ -1,0 +1,17 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_py//py:defs.bzl", "py_binary")
+
+py_binary(
+    name = "django",
+    srcs = ["manage.py"],
+    deps = [
+        "//mysite",
+        "@pypi//django",
+    ],
+)
+
+# So `bazel test //...` has a target: verify the app builds.
+build_test(
+    name = "build_test",
+    targets = [":django"],
+)

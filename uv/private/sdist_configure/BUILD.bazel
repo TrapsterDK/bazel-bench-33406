@@ -1,0 +1,29 @@
+load("@bazel_lib//:bzl_library.bzl", "bzl_library")
+load("//py:defs.bzl", "py_test")
+
+package(default_visibility = [
+    "//uv/private:__subpackages__",
+])
+
+exports_files(
+    ["detect_native.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "detect_native_test",
+    srcs = [
+        "detect_native.py",
+        "detect_native_test.py",
+    ],
+    main = "detect_native_test.py",
+    # detect_native.py requires Python >= 3.11 (tomllib); at fetch time it
+    # runs under the PBS interpreter provisioned for sdist inspection.
+    python_version = "3.13",
+    tags = ["skip-on-windows"],
+)
+
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+)

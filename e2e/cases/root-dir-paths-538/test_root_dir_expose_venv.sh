@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Same regression shape as test_root_dir_venv.sh, but against a binary
+# declared with `py_binary(expose_venv = True, ...)` — exercises the
+# splitting codepath directly.
+BINARY="$(cd "$TEST_SRCDIR/_main/root-dir-paths-538" && pwd)/check_paths_expose_venv"
+
+cd /
+exec "$BINARY"

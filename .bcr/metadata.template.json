@@ -1,0 +1,33 @@
+{
+  "homepage": "https://github.com/aspect-build/rules_py",
+  "maintainers": [
+    {
+      "email": "thesayyn@gmail.com",
+      "github": "thesayyn",
+      "name": "Şahin Yort"
+    },
+    {
+      "email": "greg@aspect.build",
+      "github": "gregmagolan",
+      "name": "Greg Magolan"
+    },
+    {
+      "email": "cesar@aspect.build",
+      "github": "xangcastle",
+      "name": "César Abel"
+    },
+    {
+      "email": "jason@jbedard.ca",
+      "github": "jbedard",
+      "name": "Jason Bedard"
+    },
+    {
+      "email": "adamc@aspect.build",
+      "github": "acozzette",
+      "name": "Adam Cozzette"
+    }
+  ],
+  "repository": ["github:aspect-build/rules_py"],
+  "versions": [],
+  "yanked_versions": {}
+}

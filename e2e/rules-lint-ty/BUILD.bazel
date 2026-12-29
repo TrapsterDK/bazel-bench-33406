@@ -1,0 +1,4 @@
+exports_files([
+    "rules_lint_type_deps.patch",
+    "ty.toml",
+])
