@@ -1,0 +1,33 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "config",
+    srcs = [
+        "config.go",
+        "jsonc.go",
+        "validation.go",
+    ],
+    importpath = "github.com/bazel-contrib/buildtools/v10/buildifier/config",
+    visibility = ["//buildifier:__pkg__"],
+    deps = [
+        "//tables",
+        "//warn",
+        "//wspace",
+        "@com_github_tailscale_hujson//:hujson",
+    ],
+)
+
+go_test(
+    name = "config_test",
+    srcs = [
+        "config_test.go",
+        "jsonc_test.go",
+    ],
+    embed = [":config"],
+)
+
+alias(
+    name = "go_default_library",
+    actual = ":config",
+    visibility = ["//visibility:public"],
+)
