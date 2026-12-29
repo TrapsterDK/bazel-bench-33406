@@ -35,9 +35,9 @@ timed() {
   local summary
   summary=$(grep -E "^${target} +.*(PASSED|FAILED|TIMEOUT|FLAKY)|Stats over" out.log | tr -s ' ' | tr '\n' ' ')
   echo "RESULT $label exit=$code wall=$((SECONDS - start))s $summary"
-  local logs
-  logs=$(bz info bazel-testlogs 2>/dev/null | tr -d '\r')
-  find "$logs/$(echo "${target#//}" | tr : /)" -name test.xml | sort | while read -r f; do
+  local out
+  out=$(bz info output_path 2>/dev/null | tr -d '\r')
+  find "$out"/*/testlogs/"$(echo "${target#//}" | tr : /)" -name test.xml | sort | while read -r f; do
     grep -oE '<testcase name="[^"]+"[^>]*time="[0-9.]+"' "$f" |
       sed -E "s/<testcase name=\"([^\"]+)\".*time=\"([^\"]+)\"/METHOD $label \1 \2/"
   done
