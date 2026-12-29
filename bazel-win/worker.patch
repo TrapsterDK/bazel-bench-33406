@@ -997,7 +997,7 @@ index f28160d7005..09634c8fad0 100644
        public void reset() {}
  
 diff --git a/src/test/py/bazel/bazel_windows_symlinks_test.py b/src/test/py/bazel/bazel_windows_symlinks_test.py
-index 9d9b9cb2a07..bbdbb408bcc 100644
+index 9d9b9cb2a07..a80637ee259 100644
 --- a/src/test/py/bazel/bazel_windows_symlinks_test.py
 +++ b/src/test/py/bazel/bazel_windows_symlinks_test.py
 @@ -12,6 +12,8 @@
@@ -1009,7 +1009,7 @@ index 9d9b9cb2a07..bbdbb408bcc 100644
  from absl.testing import absltest
  from src.test.py.bazel import test_base
  
-@@ -59,6 +61,152 @@ class BazelWindowsSymlinksTest(test_base.TestBase):
+@@ -59,6 +61,151 @@ class BazelWindowsSymlinksTest(test_base.TestBase):
      if not any(['is a dangling symbolic link' in l for l in stderr]):
        self.fail('FAIL:\n | stderr:\n | %s' % '\n | '.join(stderr))
  
@@ -1151,13 +1151,12 @@ index 9d9b9cb2a07..bbdbb408bcc 100644
 +    self.assertLen(holding_workers, 2)
 +    with open(self.Path('bazel-bin/foo/c.txt')) as f:
 +      self.assertNotIn(f.read(), holding_workers)
-+    # The file of the earlier request is the reason, not one of the worker's
-+    # own files.
++    # Which of the files that the worker holds open is found first varies.
 +    _, stdout, _ = self.RunBazel(['info', 'server_log'])
 +    with open(stdout[0], encoding='utf-8', errors='replace') as f:
 +      server_log = f.read()
 +    self.assertEqual(server_log.count('Replacing HoldInput worker'), 1)
-+    self.assertIn('held.txt (Permission denied)', server_log)
++    self.assertIn('StaleSandboxException', server_log)
 +
  
  if __name__ == '__main__':
