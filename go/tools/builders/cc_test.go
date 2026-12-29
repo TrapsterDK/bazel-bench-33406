@@ -1,0 +1,91 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestOutputRoot(t *testing.T) {
+	for _, tc := range []struct {
+		path, want string
+	}{
+		{"bazel-out/k8-fastbuild/bin/external/rules_go+/stdlib_", "bazel-out/k8-fastbuild/"},
+		{"bazel-out/cfg/bin/stdlib_", "bazel-out/cfg/"},
+		{"external/go_sdk", ""},
+		{"", ""},
+	} {
+		if got := outputRoot(tc.path); got != tc.want {
+			t.Errorf("outputRoot(%q) = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestRestoreStdlibRoot(t *testing.T) {
+	// Longer than a file name can be.
+	operand := "@plugins:" + strings.Repeat("lib:", 100)
+	args := []string{"-Wl,-rpath," + stdlibRootPlaceholder + "bin/lib", "-rpath", "@loader_path/lib", "-Xlinker", operand}
+	if err := restoreStdlibRoot(args, "bazel-out/cfg/"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-Wl,-rpath,bazel-out/cfg/bin/lib", "-rpath", "@loader_path/lib", "-Xlinker", operand}
+	if !reflect.DeepEqual(args, want) {
+		t.Errorf("got %q, want %q", args, want)
+	}
+}
+
+func TestRestoreStdlibRootInResponseFile(t *testing.T) {
+	response := filepath.Join(t.TempDir(), "response")
+	content := `"-L` + stdlibRootPlaceholder + `bin/lib"` + "\n" + `"-pthread"` + "\n"
+	if err := os.WriteFile(response, []byte(content), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreStdlibRoot([]string{"@" + response}, "bazel-out/cfg/"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"-Lbazel-out/cfg/bin/lib"` + "\n" + `"-pthread"` + "\n"; string(got) != want {
+		t.Errorf("got response file %q, want %q", got, want)
+	}
+}
+
+func TestExpandArgFiles(t *testing.T) {
+	dir := t.TempDir()
+	outer, inner := filepath.Join(dir, "outer"), filepath.Join(dir, "inner")
+	if err := os.WriteFile(outer, []byte("-s\r\n@"+inner+"\r\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(inner, []byte(`-extld=C:\\cc`+"\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	got, err := expandArgFiles([]string{"-w", "@" + outer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"-w", "-s", `-extld=C:\cc`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestLastExtld(t *testing.T) {
+	for _, tc := range []struct {
+		args  []string
+		value string
+		found bool
+	}{
+		{[]string{"-s"}, "", false},
+		{[]string{"-extld", "cc"}, "cc", true},
+		{[]string{"-extld", "cc", "-extld=gcc", "-s"}, "gcc", true},
+		{[]string{"-extld=cc", "--extld", "gcc"}, "gcc", true},
+		{[]string{"-extld", "cc", "--extld=", "-extldflags", "-static"}, "", true},
+	} {
+		if value, found := lastExtld(tc.args); value != tc.value || found != tc.found {
+			t.Errorf("lastExtld(%q) = %q, %t; want %q, %t", tc.args, value, found, tc.value, tc.found)
+		}
+	}
+}
