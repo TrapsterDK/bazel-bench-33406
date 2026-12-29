@@ -1,0 +1,10 @@
+(data_only_dirs foo_dir)
+
+(library
+ (name dune_action_unit_tests)
+ (inline_tests
+  (deps
+   (source_tree some_dir)))
+ (libraries dune_rpc_lwt lwt lwt.unix)
+ (preprocess
+  (pps ppx_expect)))

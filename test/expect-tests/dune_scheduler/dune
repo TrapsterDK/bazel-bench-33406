@@ -1,0 +1,17 @@
+(library
+ (name dune_scheduler_tests)
+ (modules async_io_tests)
+ (inline_tests)
+ (preprocess
+  (pps ppx_expect))
+ (libraries stdune dune_scheduler lev unix threads.posix fiber))
+
+(test
+ (name signal_watcher_repro)
+ (modules signal_watcher_repro)
+ (enabled_if false)
+ (action
+  (with-accepted-exit-codes
+   2
+   (run %{test})))
+ (libraries stdune dune_scheduler unix fiber))

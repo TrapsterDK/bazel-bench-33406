@@ -1,0 +1,31 @@
+Test that link errors cause the build to fail.
+
+If the directory containing the symlink is made non-writable, unlinking the
+symlink before hardlinking will fail with EACCES.
+
+  $ make_lockdir
+
+  $ make_lockpkg foo <<EOF
+  > (version 0.0.1)
+  > (build
+  >  (system "\
+  >    mkdir -p %{lib}/%{pkg-self:name} \
+  >    && printf 'real content\n' > %{lib}/%{pkg-self:name}/real.txt \
+  >    && ln -s real.txt %{lib}/%{pkg-self:name}/link.txt \
+  >    && touch %{lib}/%{pkg-self:name}/META \
+  >    && chmod -w %{lib}/%{pkg-self:name}"))
+  > EOF
+
+  $ make_package_project 3.26 foo
+
+Build fails with a symlink resolution error:
+
+  $ build_pkg foo 2>&1 | censor
+  Error:
+  unlink(_build/.sandbox/$DIGEST/_private/default/.pkg/foo/target/lib/foo/link.txt): Permission denied
+  -> required by _build/_private/default/.pkg/foo/target
+  [1]
+
+Restore permissions for cleanup:
+
+  $ chmod -R +w _build 2>/dev/null; rm -rf _build

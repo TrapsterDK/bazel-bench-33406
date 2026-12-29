@@ -1,0 +1,33 @@
+(cram
+ (applies_to what-dune-watches.t)
+ (deps %{bin:strace}))
+
+(cram
+ (applies_to sync-overflow.t sync-timeout.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:strace} %{bin:od}))
+
+(cram
+ (applies_to sync-timeout.t)
+ ;; Its two five-second retry deadlines make this too slow for @runtest.
+ (enabled_if false))
+
+(cram
+ (applies_to
+  fsevents-flush.t
+  fsevents-dir-symlink.t
+  fsevents-symlinked-external-dir.t)
+ (enabled_if
+  (= "macosx" %{ocaml-config:system})))
+
+(cram
+ ;; see https://github.com/ocaml/dune/pull/4728
+ (enabled_if
+  (<> "macosx" %{ocaml-config:system}))
+ (applies_to
+  *
+  \
+  fsevents-flush.t
+  fsevents-dir-symlink.t
+  fsevents-symlinked-external-dir.t))

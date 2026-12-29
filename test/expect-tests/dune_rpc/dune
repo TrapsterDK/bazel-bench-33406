@@ -1,0 +1,24 @@
+(library
+ (name dune_rpc_tests)
+ (inline_tests)
+ (libraries
+  dune_util
+  dune_rpc
+  rpc
+  stdune
+  test_scheduler
+  csexp
+  fiber
+  unix
+  dune_scheduler)
+ (preprocess
+  (pps ppx_expect)))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules
+  empty-mli
+  digests
+  dune_rpc_tests
+  long_polling
+  finalization))

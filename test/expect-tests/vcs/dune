@@ -1,0 +1,18 @@
+(library
+ (name vcs_tests)
+ ;; Repeated Mercurial process startups make this test too slow.
+ (modules
+  (:standard \ vcs_hg_tests))
+ (inline_tests
+  (deps %{bin:git}))
+ (libraries
+  dune_tests_common
+  stdune
+  dune_util
+  dune_vcs
+  dune_engine
+  dune_scheduler
+  fiber
+  memo)
+ (preprocess
+  (pps ppx_expect)))

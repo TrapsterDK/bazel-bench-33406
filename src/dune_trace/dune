@@ -1,0 +1,44 @@
+(rule
+ (write-file runtime_events_support.enabled ""))
+
+(rule
+ (write-file runtime_events_support.disabled ""))
+
+;; ppx_optcomp doesn't know about OxCaml, but Dune does.
+
+(rule
+ (enabled_if %{ocaml-config:ox})
+ (action
+  (write-file
+   ppx-optcomp-flags
+   "-cookie\nppx_optcomp.env=env ~ocaml_version:(Defined(4,14,0)) ~oxcaml:(Defined())\n-inline-test-allow-let-test-module")))
+
+(rule
+ (enabled_if
+  (not %{ocaml-config:ox}))
+ (action
+  (write-file ppx-optcomp-flags "")))
+
+(library
+ (name dune_trace)
+ (inline_tests
+  (deps
+   (sandbox always)))
+ (preprocess
+  (pps ppx_optcomp ppx_expect -- %{read-lines:ppx-optcomp-flags}))
+ (foreign_stubs
+  (language c)
+  (names dune_trace_stubs))
+ (libraries
+  stdune
+  re
+  csexp
+  bigstringaf
+  (select
+   runtime_events_support
+   from
+   ;; CR-someday rgrinberg: remove once ox gains support for this
+   (runtime_events -> runtime_events_support.enabled)
+   (!runtime_events -> runtime_events_support.disabled))
+  threads.posix
+  unix))

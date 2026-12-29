@@ -1,0 +1,133 @@
+(library
+ (name stdune_unit_tests)
+ (modules
+  :standard
+  \
+  ansi_color_quick_tests
+  appendable_list_quick_tests
+  array_sorted_quick_tests
+  bin_tests
+  bytes_quick_tests
+  fd_tests
+  loc_quick_tests
+  path_external_build_tests
+  path_quick_tests
+  path_tests
+  proc_linux_tests
+  sendfile_tests
+  string_quick_tests
+  top_closure_quick_tests)
+ (inline_tests)
+ (libraries stdune dune_tests_common unix)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name appendable_list_quick_tests)
+ (modules appendable_list_quick_tests)
+ (optional)
+ (inline_tests)
+ (libraries stdune base ppx_inline_test.config)
+ (preprocess
+  (pps ppx_quick_test)))
+
+(library
+ (name bytes_quick_tests)
+ (modules bytes_quick_tests)
+ (optional)
+ (inline_tests)
+ (libraries stdune base ppx_inline_test.config)
+ (preprocess
+  (pps ppx_quick_test)))
+
+(library
+ (name top_closure_quick_tests)
+ (modules top_closure_quick_tests)
+ (optional)
+ (inline_tests)
+ (libraries stdune base ppx_inline_test.config)
+ (preprocess
+  (pps ppx_quick_test)))
+
+(library
+ (name stdune_quick_tests)
+ (modules
+  ansi_color_quick_tests
+  array_sorted_quick_tests
+  loc_quick_tests
+  path_quick_tests
+  string_quick_tests)
+ (optional)
+ (inline_tests)
+ (libraries stdune dyn dune_tests_common base ppx_inline_test.config)
+ (preprocess
+  (pps ppx_quick_test)))
+
+(library
+ (name stdune_path_tests)
+ (modules path_tests)
+ (inline_tests)
+ (libraries stdune dune_tests_common unix)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name stdune_external_build_tests)
+ (modules path_external_build_tests)
+ (inline_tests)
+ (libraries stdune unix)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name stdune_proc_linux_tests)
+ (modules proc_linux_tests)
+ (enabled_if
+  (= %{system} linux))
+ (inline_tests)
+ (libraries stdune unix)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name stdune_sendfile_tests)
+ (modules sendfile_tests)
+ (enabled_if
+  (= %{system} linux))
+ (inline_tests)
+ (libraries stdune unix)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name stdune_bin_tests)
+ (modules bin_tests)
+ (enabled_if
+  (= %{os_type} Win32))
+ (inline_tests)
+ (libraries stdune)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name stdune_fd_tests)
+ (modules fd_tests)
+ (inline_tests)
+ (libraries stdune unix)
+ (preprocess
+  (pps ppx_expect)))
+
+(alias
+ (name runtest-windows)
+ (enabled_if
+  (= %{os_type} Win32))
+ (deps
+  (alias runtest-stdune_bin_tests)
+  (alias runtest-stdune_fd_tests)))
+
+(alias
+ (name runtest-windows)
+ (deps
+  (alias runtest-stdune_path_tests)
+  (alias runtest-stdune_external_build_tests)
+  (alias spawn/runtest-stdune_spawn_tests)))

@@ -1,0 +1,6 @@
+(library
+ (name dune_config_file_test)
+ (inline_tests)
+ (libraries dune_tests_common dune_lang dune_config_file stdune)
+ (preprocess
+  (pps ppx_expect)))

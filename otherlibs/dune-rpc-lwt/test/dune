@@ -1,0 +1,8 @@
+(library
+ (name dune_rpc_lwt_tests)
+ (inline_tests
+  (deps
+   (package dune)))
+ (libraries dune_rpc unix csexp stdune lwt lwt.unix dune_rpc_lwt)
+ (preprocess
+  (pps ppx_expect)))

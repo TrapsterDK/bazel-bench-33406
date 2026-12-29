@@ -1,0 +1,6 @@
+(library
+ (name chrome_trace_tests)
+ (inline_tests)
+ (libraries stdune chrome_trace)
+ (preprocess
+  (pps ppx_expect)))

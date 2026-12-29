@@ -1,0 +1,19 @@
+(cram
+ (applies_to dedup.t mode-hardlink.t)
+ (alias runtest-windows))
+
+(cram
+ (applies_to partial-copy.t)
+ (enabled_if
+  (= %{system} linux)))
+
+(cram
+ (applies_to dir-target-no-exec.t trim-unreadable.t)
+ (enabled_if
+  (<> %{os_type} "Win32")))
+
+(cram
+ (applies_to overlinked.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:strace}))

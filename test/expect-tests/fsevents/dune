@@ -1,0 +1,12 @@
+(library
+ (name fsevents_tests)
+ (inline_tests
+  (enabled_if
+   (and
+    (<> %{env:CI=false} true)
+    (= %{system} macosx)))
+  (deps
+   (sandbox always)))
+ (libraries unix dune_scheduler stdune threads.posix)
+ (preprocess
+  (pps ppx_expect)))

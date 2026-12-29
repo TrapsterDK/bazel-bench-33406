@@ -1,0 +1,21 @@
+(include_subdirs unqualified)
+
+(library
+ (name dune_lang)
+ (synopsis "[Internal] S-expression library")
+ (libraries
+  stdune
+  dune_rpc
+  re
+  unix
+  ocaml
+  ;; temporarily here
+  dune_engine
+  memo
+  dune_util
+  predicate_lang
+  dune_section))
+
+(ocamllex
+ (modules dune_file_script)
+ (flags -ml))

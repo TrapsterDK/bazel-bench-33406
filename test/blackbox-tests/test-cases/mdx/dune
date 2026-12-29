@@ -1,0 +1,20 @@
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules check-sh))
+
+(cram
+ (applies_to :whole_subtree)
+ (setup_scripts helpers.sh)
+ (deps
+  (package mdx))
+ (alias all-mdx-tests)
+ (enabled_if
+  ; temporary workaround for #10874
+  (<> %{system} macosx)))
+
+(cram
+ (applies_to shared-libraries.t)
+ (deps
+  %{bin:gcc}
+  %{bin:ar}
+  (package mdx)))

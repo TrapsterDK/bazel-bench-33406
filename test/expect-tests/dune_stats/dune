@@ -1,0 +1,8 @@
+(library
+ (name dune_trace_tests)
+ (inline_tests
+  (deps
+   (sandbox always)))
+ (libraries dune_trace stdune unix)
+ (preprocess
+  (pps ppx_expect)))

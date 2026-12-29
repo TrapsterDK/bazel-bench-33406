@@ -1,0 +1,149 @@
+(cram
+ (alias pkg)
+ (applies_to :whole_subtree))
+
+(env
+ (_
+  (binaries ../../../utils/curl)
+  (env-vars
+   (DUNE_DEBUG_PACKAGE_LOGS 1))))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules check-sh))
+
+(cram
+ (deps %{bin:git})
+ (setup_scripts helpers.sh)
+ (applies_to :whole_subtree))
+
+(cram
+ (applies_to autolock-with-watch-server.t))
+
+(cram
+ (enabled_if
+  (<> "macosx" %{ocaml-config:system}))
+ (applies_to local-source-editor-temp-file-watch.t))
+
+(cram
+ (applies_to build-info-versions.t)
+ (deps
+  %{bin:ocamlfind}
+  (package dune-build-info)))
+
+(cram
+ (applies_to sites-plugin.t)
+ (deps
+  %{bin:curl}
+  (package dune-site)
+  (package dune-private-libs)))
+
+(cram
+ (applies_to instrumentation.t)
+ (setup_scripts ../instrumentation/setup.sh))
+
+(cram
+ (applies_to rev-store-lock-linux.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:strace}))
+
+(cram
+ (applies_to landlock.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:cmp}))
+
+(cram
+ (deps %{bin:awk} %{bin:cmp})
+ (applies_to git-repo.t))
+
+(cram
+ (deps %{bin:cmp})
+ (applies_to build-single-package.t bin-runtime-deps.t))
+
+(cram
+ (deps %{bin:diff})
+ (applies_to dependency-hash.t))
+
+(cram
+ (deps ../../../utils/fakegit.sh)
+ (applies_to opam-source-conversion.t))
+
+(cram
+ (deps %{bin:make})
+ (applies_to make.t))
+
+(cram
+ (deps %{bin:which})
+ (applies_to
+  curl-not-installed.t
+  default-exported-env.t
+  different-dune-in-path.t
+  openbsd-tar.t
+  opam-source-conversion.t
+  pkg-deps.t
+  withenv-path.t
+  zip-extract-fail.t))
+
+(cram
+ (deps %{bin:cmp} %{bin:ocamlfind})
+ (applies_to package-library-closure.t))
+
+(cram
+ (deps %{bin:curl})
+ (applies_to
+  unavailable-package-source.t
+  compute-checksums-when-missing.t
+  curl-failure-gh16465.t
+  e2e.t
+  e2e-autolock.t
+  ocamlformat-dev-tool.t
+  source-caching.t
+  source-with-directory-symlink.t
+  tarball.t
+  pin-depends.t
+  pin-zip-archive.t
+  extra-sources.t
+  fetch-cache.t
+  fetch-cache-symlink.t
+  broken-symlink-in-dependency.t))
+
+(cram
+ (deps %{bin:md5sum})
+ (applies_to
+  source-caching.t
+  extra-sources.t
+  ocamlformat-dev-tool.t
+  dev-tool-conflict-test.t
+  broken-symlink-in-dependency.t))
+
+(cram
+ (deps %{bin:tar})
+ (applies_to
+  source-caching.t
+  tarball.t
+  pin-depends.t
+  extra-sources.t
+  pkg-extract-fail.t
+  broken-symlink-in-dependency.t))
+
+(cram
+ (deps %{bin:unzip})
+ (applies_to pkg-extract-fail.t))
+
+(cram
+ (applies_to build-action-path.t build-with-executable-script.t)
+ (alias runtest-windows))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules
+  cram-windows
+  build-with-executable-script-on-windows.t
+  installed-binary-windows.t
+  install-entry-missing-exe-suffix.t))
+
+(cram
+ (deps %{bin:curl} %{bin:sha256sum} %{bin:tar})
+ (applies_to extra-source-mirror.t opam-source-subpath.t))

@@ -1,0 +1,10 @@
+(library
+ (name flock_tests)
+ (inline_tests
+  (enabled_if
+   (<> %{system} win))
+  (deps
+   (sandbox always)))
+ (libraries unix dyn stdune)
+ (preprocess
+  (pps ppx_expect)))

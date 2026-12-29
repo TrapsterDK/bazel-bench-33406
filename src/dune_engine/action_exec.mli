@@ -1,0 +1,16 @@
+open Import
+
+type input =
+  { targets : Targets.Validated.t
+  ; root : Path.t
+    (** [root] should be the root of the current build context, or the root
+      of the sandbox if the action is sandboxed. *)
+  ; env : Env.t
+  ; rule_loc : Loc.t
+  ; execution_parameters : Execution_parameters.t
+  ; sandbox : Process.Sandbox.t option
+  ; action : Action.t
+  ; job_slots : int
+  }
+
+val exec : input -> build_deps:(Dep.Set.t -> unit Fiber.t) -> unit Fiber.t

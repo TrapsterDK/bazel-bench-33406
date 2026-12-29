@@ -1,0 +1,15 @@
+(ocamllex
+ (modules extract_obj)
+ (flags -ml))
+
+(library
+ (name configurator)
+ (public_name dune-configurator)
+ (private_modules import dune_lang ocaml_config)
+ (libraries unix csexp)
+ (special_builtin_support
+  (configurator
+   (api_version 1))))
+
+(documentation
+ (package dune-configurator))

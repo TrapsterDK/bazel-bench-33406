@@ -1,0 +1,12 @@
+(rule
+ (targets dir)
+ (action (run dune_cmd make-dir-with-files dir)))
+
+(alias
+ (name default)
+ (deps dir))
+
+(alias
+ (name cat_dir)
+ (deps dir)
+ (action (run dune_cmd cat-dir dir)))

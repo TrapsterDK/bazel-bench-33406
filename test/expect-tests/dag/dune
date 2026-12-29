@@ -1,0 +1,6 @@
+(library
+ (name dune_dag_unit_tests)
+ (inline_tests)
+ (libraries dune_tests_common stdune dag)
+ (preprocess
+  (pps ppx_expect)))

@@ -1,0 +1,22 @@
+(rule
+ (alias runtest)
+ (deps
+  ./forbid-files.sh
+  (:md
+   (glob_files *.md)))
+ (action
+  (run bash ./forbid-files.sh %{md})))
+
+(rule
+ (alias runtest)
+ (deps
+  ./lint-change-fragments.sh
+  (source_tree added)
+  (source_tree changed)
+  (source_tree fixed))
+ (action
+  (run %{bin:bash} ./lint-change-fragments.sh)))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules check-sh))

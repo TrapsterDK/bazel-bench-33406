@@ -1,0 +1,17 @@
+(library
+ (name dune_rpc_impl_tests)
+ (inline_tests)
+ (libraries
+  ; ocaml_config
+  ; dune_util
+  dune_rpc
+  dune_rpc_impl
+  dune_engine
+  dune_scheduler
+  rpc
+  fiber
+  memo
+  re
+  stdune)
+ (preprocess
+  (pps ppx_expect)))

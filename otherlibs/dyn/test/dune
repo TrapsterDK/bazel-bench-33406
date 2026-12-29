@@ -1,0 +1,6 @@
+(library
+ (name dyn_tests)
+ (inline_tests)
+ (libraries dyn)
+ (preprocess
+  (pps ppx_expect)))

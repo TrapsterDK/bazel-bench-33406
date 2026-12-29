@@ -1,0 +1,34 @@
+(cram
+ (applies_to subprocess.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:ps}))
+
+(cram
+ (applies_to sandbox-cleanup-on-signal.t)
+ (enabled_if
+  (= %{system} linux)))
+
+(cram
+ (applies_to error.t subprocess.t)
+ (enabled_if false))
+
+;; mac has a different sh error message
+
+(cram
+ (applies_to error.t)
+ (enabled_if
+  (<> "macosx" %{ocaml-config:system})))
+
+(cram
+ (applies_to hg-access.t)
+ (runtest_alias false)
+ (enabled_if %{bin-available:hg}))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules cram-windows junction-cleanup.t windows-path-rewriting.t))
+
+(cram
+ (applies_to workspace-root-change.t)
+ (deps %{bin:cksum} %{bin:cut}))

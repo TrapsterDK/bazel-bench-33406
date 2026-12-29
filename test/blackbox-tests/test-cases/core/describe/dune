@@ -1,0 +1,13 @@
+(cram
+ (applies_to describe.t describe-workspace-pp.t)
+ (deps
+  (package ppxlib)))
+
+(cram
+ (applies_to describe.t)
+ (deps
+  (package csexp)))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules cram-windows describe-pp-windows.t))

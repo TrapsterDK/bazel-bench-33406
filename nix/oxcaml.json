@@ -1,0 +1,17 @@
+{
+  "opamRepository": {
+    "rev": "b66db7ae4ad21debd1b078635cc92e88d73610f8",
+    "narHash": "sha256-ntQoIxYUEeMJ5ERMUaR4FCigX68jBfAY/6I3qJZh/2E="
+  },
+  "release": {
+    "version": "5.4.0-ox9",
+    "tag": "5.4.0-ox9",
+    "rev": "c4aac9393f6763c9697206a972e112eb89bcc244",
+    "narHash": "sha256-9JcNBPHqfR4Ga+4G4cSH2unoeQaLYDtbMC4pSsGAAIM="
+  },
+  "odoc": {
+    "version": "3.3.0~dev+ox9",
+    "rev": "0e4eb02276443b545b70836e503cceee7b0b5958",
+    "narHash": "sha256-PQ5/er8YCbfqC5n5pJSWTAO9RrNYcYmctrEWxc7FLVo="
+  }
+}

@@ -1,0 +1,10 @@
+(library
+ (name inotify_tests)
+ (inline_tests
+  (enabled_if
+   (= %{system} linux))
+  (deps
+   (sandbox always)))
+ (libraries dune_scheduler threads stdune threads.posix unix)
+ (preprocess
+  (pps ppx_expect)))

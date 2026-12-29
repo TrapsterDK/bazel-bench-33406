@@ -1,0 +1,35 @@
+(env
+ (_
+  (env-vars
+   (DUNE_CONFIG__BACKGROUND_SANDBOXES disabled)
+   (DUNE_CONFIG__BACKGROUND_DIGESTS disabled)
+   (DUNE_CONFIG__FILE_EVENT_DEBOUNCE 0)
+   (DUNE_JOBS 1)
+   ;; We set ocaml to always be colored since it changes the output of
+   ;; ocamlc error messages. See https://github.com/ocaml/ocaml/issues/14144
+   (OCAML_COLOR always)
+   ;; Cmdliner 2.0 uses colors which don't render in our tests.
+   ;; This option disables them in favour of quotes.
+   (NO_COLOR 1))
+  (binaries
+   ../utils/dune_cmd.exe
+   ../utils/merlin_configurations.exe
+   ../utils/refmt.exe
+   ../utils/sherlodoc.exe)))
+
+(cram
+ (applies_to :whole_subtree)
+ (shell bash)
+ (deps
+  (env_var OCAML_COLOR)
+  (env_var NO_COLOR)
+  (env_var DUNE_JOBS)
+  ../dune.jq
+  %{bin:jq}
+  %{bin:dune_cmd}
+  (package dune))
+ ;; We don't allow conflict markers in tests
+ (conflict_markers error)
+ (setup_scripts ../setup-script.sh)
+ ;; Tests shouldn't take longer than 60s
+ (timeout 60))

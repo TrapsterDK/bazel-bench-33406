@@ -1,0 +1,28 @@
+Sources are traversed recursively (unlike pins)
+
+  $ mkrepo
+  $ add_mock_repo_if_needed
+
+  $ mkdir _foo
+  $ cat >_foo/dune-project <<EOF
+  > (lang dune 3.13)
+  > (pin
+  >  (url "file://$PWD/_bar")
+  >  (package (name bar)))
+  > (package
+  >  (name foo)
+  >  (depends bar))
+  > EOF
+
+  $ mkdir _bar
+  $ cat >_bar/dune-project <<EOF
+  > (lang dune 3.13)
+  > (package (name bar))
+  > EOF
+
+  $ make_project_pinned_to_foo
+
+  $ dune_pkg_lock_normalized
+  Solution for dune.lock:
+  - bar.dev
+  - foo.dev

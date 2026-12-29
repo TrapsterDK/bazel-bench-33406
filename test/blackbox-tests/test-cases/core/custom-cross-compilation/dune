@@ -1,0 +1,12 @@
+(cram
+ (enabled_if
+  (<> %{ocaml-config:system} win))
+ (applies_to configurator-c-test.t)
+ (deps
+  (package dune)
+  (package dune-configurator)))
+
+(cram
+ (applies_to ppx-cross-context-issue.t)
+ (deps
+  (package ppxlib)))

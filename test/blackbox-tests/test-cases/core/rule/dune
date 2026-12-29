@@ -1,0 +1,3 @@
+(cram
+ (applies_to digest.t)
+ (deps %{bin:sed} %{bin:mktemp}))
