@@ -1,18 +1,50 @@
 [
  {
-  "name": "js-cjs-bazel-9.x",
-  "ref": "upstream-test/queue-js-cjs",
-  "os": "windows-2025",
-  "dir": "e2e/bzlmod",
-  "bazel": "9.x",
-  "commands": "printf '\\njs_test(name = \"cov_cjs\", entry_point = \"cov.cjs\", data = [\"package.json\"])\\n' >> BUILD.bazel && echo 'console.log(1)' > cov.cjs\nbazel --nowindows_enable_symlinks coverage --enable_runfiles --lockfile_mode=off --instrument_test_targets --test_output=all //:cov_cjs\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_js 546b4dd6b2454c23382d7d8265e4991a3ae9382f && git checkout -q FETCH_HEAD -- ../../js/private/js_binary.bzl\nbazel --nowindows_enable_symlinks shutdown && bazel --nowindows_enable_symlinks clean && bazel --nowindows_enable_symlinks coverage --enable_runfiles --lockfile_mode=off --instrument_test_targets --test_output=all //:cov_cjs"
+  "name": "go-premature",
+  "ref": "upstream-test/queue-go-premature",
+  "os": "macos-15-intel",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //tests/core/go_test:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nbazel test //tests/core/go_test:premature_exit_test"
  },
  {
-  "name": "js-cjs-bazel-8.x",
-  "ref": "upstream-test/queue-js-cjs",
+  "name": "jest-chdir",
+  "ref": "upstream-test/queue-jest-chdir",
+  "os": "macos-15-intel",
+  "dir": "e2e/coverage",
+  "bazel": "",
+  "commands": "./test.sh\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_jest 0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d && git checkout -q FETCH_HEAD -- ../../jest/private/jest_config_template.mjs\n./test.sh"
+ },
+ {
+  "name": "zig-aquery",
+  "ref": "upstream-test/queue-zig-translate-c",
+  "os": "macos-26",
+  "dir": "e2e/workspace",
+  "bazel": "",
+  "commands": "bazel aquery 'mnemonic(\"ZigTranslateC\", //...)' > aq.txt && grep -c '^action ' aq.txt && if grep -o \"/Users/[^ ',]*\" aq.txt | sort | uniq -c; then false; fi\ngit fetch -q --depth 1 https://github.com/hermeticbuild/rules_zig b239ccb119272a7f0aaff9e4e14bdd7abed30095 && git checkout -q FETCH_HEAD -- ../../zig/private/common/translate_c.bzl\nbazel aquery 'mnemonic(\"ZigTranslateC\", //...)' > aq.txt && grep -c '^action ' aq.txt && if grep -o \"/Users/[^ ',]*\" aq.txt | sort | uniq -c; then false; fi"
+ },
+ {
+  "name": "apple-ui-2",
+  "ref": "upstream-test/queue-apple-python-init",
+  "os": "macos-26",
+  "dir": ".",
+  "bazel": "",
+  "commands": "xcodebuild -downloadComponent metalToolchain\nbazel test --config=ci --test_output=errors --nocache_test_results --runs_per_test=3 --local_test_jobs=1 //test/starlark_tests/targets_under_test/ios:ios_test_runner_ui_test_pass"
+ },
+ {
+  "name": "apple-ui-base-2",
+  "ref": "upstream-test/queue-apple-python-init",
+  "os": "macos-26",
+  "dir": ".",
+  "bazel": "",
+  "commands": "git fetch -q --depth 1 https://github.com/bazelbuild/rules_apple e391b00680ea3b32bc67dea6f2a521480c8e7e30 && git checkout -q FETCH_HEAD -- apple/testing/default_runner/BUILD tools/alticonstool/BUILD tools/app_intents_nl_training_tool/BUILD tools/bundletool/BUILD tools/clangrttool/BUILD tools/codesigningtool/BUILD tools/dossier_codesigningtool/BUILD tools/imported_dynamic_framework_processor/BUILD tools/json_tool/BUILD tools/local_provisioning_profile_finder/BUILD tools/plisttool/BUILD tools/provisioning_profile_tool/BUILD tools/swift_stdlib_tool/BUILD tools/versiontool/BUILD tools/xcarchivetool/BUILD tools/xcframework_processor_tool/BUILD tools/xctoolrunner/BUILD tools/xctrunnertool/BUILD.bazel\ngit status --short\nxcodebuild -downloadComponent metalToolchain\nbazel test --config=ci --test_output=errors --nocache_test_results --runs_per_test=3 --local_test_jobs=1 //test/starlark_tests/targets_under_test/ios:ios_test_runner_ui_test_pass"
+ },
+ {
+  "name": "go-premature-4",
+  "ref": "upstream-test/queue-go-premature",
   "os": "windows-2025",
-  "dir": "e2e/bzlmod",
-  "bazel": "8.x",
-  "commands": "printf '\\njs_test(name = \"cov_cjs\", entry_point = \"cov.cjs\", data = [\"package.json\"])\\n' >> BUILD.bazel && echo 'console.log(1)' > cov.cjs\nbazel --nowindows_enable_symlinks coverage --enable_runfiles --lockfile_mode=off --instrument_test_targets --test_output=all //:cov_cjs\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_js 546b4dd6b2454c23382d7d8265e4991a3ae9382f && git checkout -q FETCH_HEAD -- ../../js/private/js_binary.bzl\nbazel --nowindows_enable_symlinks shutdown && bazel --nowindows_enable_symlinks clean && bazel --nowindows_enable_symlinks coverage --enable_runfiles --lockfile_mode=off --instrument_test_targets --test_output=all //:cov_cjs"
+  "dir": ".",
+  "bazel": "",
+  "commands": "/c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-gcc\nBAZEL_SH=C:/msys64/usr/bin/bash.exe bazel test '--action_env=PATH=C:\\msys64\\mingw64\\bin;C:\\msys64\\usr\\bin;C:\\Windows\\system32;C:\\Windows' --test_env=PATH --test_env=LOCALAPPDATA --test_env=BAZEL_SH=C:/msys64/usr/bin/bash.exe '--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17' -- //tests/core/go_test:all -//tests/core/go_test:data_test -//tests/core/go_test:pwd_test\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nBAZEL_SH=C:/msys64/usr/bin/bash.exe bazel test '--action_env=PATH=C:\\msys64\\mingw64\\bin;C:\\msys64\\usr\\bin;C:\\Windows\\system32;C:\\Windows' --test_env=PATH --test_env=LOCALAPPDATA --test_env=BAZEL_SH=C:/msys64/usr/bin/bash.exe '--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17' //tests/core/go_test:premature_exit_test"
  }
 ]
