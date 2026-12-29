@@ -1,3 +1,3 @@
 [
-{"name": "rs-unwind", "repo": "rules_rs", "ref": "1b3967643feecd4cbbd7d90df35b8b9ab5da9719", "os": "macos-26", "commands": "perl -0pi -e 's/(    version = \"1.96.1\",\\n)/$1    extra_rustc_flags = {\"aarch64-apple-darwin\": [\"-Cforce-unwind-tables=no\"]},\\n    extra_exec_rustc_flags = {\"aarch64-apple-darwin\": [\"-Cforce-unwind-tables=no\"]},\\n/' MODULE.bazel && git diff MODULE.bazel\nbazel --host_jvm_args=-Xmx5g test --lockfile_mode=update --test_env=PATH=$PATH //:all", "dir": "test", "bazel": "", "xcode": ""}
+{"name": "ruby-cxx-mac", "repo": "rules_ruby", "ref": "1c39f779f9e6030efaa613e18812e6a3a5325666", "os": "macos-15", "commands": "cat .ruby-version\nbazel build //:ext_c", "dir": "examples/native_ext", "bazel": "", "xcode": ""}
 ]
