@@ -1,0 +1,30 @@
+{
+  "homepage": "https://github.com/bazelbuild/rules_cc",
+  "maintainers": [
+    {
+      "email": "trybka@google.com",
+      "github": "trybka",
+      "name": "Tom Rybka"
+    },
+    {
+      "email": "pzembrod@google.com",
+      "github": "pzembrod",
+      "name": "Philip Zembrod"
+    },
+    {
+      "email": "bgorshenev@google.com",
+      "github": "lilygorsheneva",
+      "name": "Lily Gorsheneva"
+    },
+    {
+      "email": "joseantoniohg@google.com",
+      "github": "HernandezJosze",
+      "name": "Jose Hernandez"
+    }
+  ],
+  "versions": [],
+  "yanked_versions": {},
+  "repository": [
+    "github:bazelbuild/rules_cc"
+  ]
+}
