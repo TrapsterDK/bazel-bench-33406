@@ -1,16 +1,18 @@
 [
  {
-  "name": "scala-8.4.2-fixed",
-  "os": "windows-2022",
-  "ref": "upstream-test/managed-scala-coverage-fixed",
-  "bazel": "8.4.2",
-  "commands": "bash probe-2063.sh bundled --enable_runfiles"
+  "name": "go4862-unit",
+  "os": "windows-2025",
+  "ref": "upstream-test/managed-go4862r3",
+  "dir": ".",
+  "bazel": "",
+  "commands": "cd go/tools/builders && go version && go test -v -run 'AbsCCLinker|Extld|Linker' env.go flags.go cc.go env_test.go && go test env.go flags.go cc.go env_test.go cc_test.go"
  },
  {
-  "name": "scala-8.5.0-fixed",
-  "os": "windows-2022",
-  "ref": "upstream-test/managed-scala-coverage-fixed",
-  "bazel": "8.5.0",
-  "commands": "bash probe-2063.sh bundled --enable_runfiles"
+  "name": "go4862-unit",
+  "os": "macos-15",
+  "ref": "upstream-test/managed-go4862r3",
+  "dir": ".",
+  "bazel": "",
+  "commands": "cd go/tools/builders && go version && go test -v -run 'AbsCCLinker|Extld|Linker' env.go flags.go cc.go env_test.go && go test env.go flags.go cc.go env_test.go cc_test.go"
  }
 ]
