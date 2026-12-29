@@ -17,7 +17,10 @@ if [ "$RUNNER_OS" = macOS ]; then
   mkdir zz_cc; echo 'int zz_cc(void) { return 1; }' > zz_cc/cc.c
   printf 'load("@rules_cc//cc:cc_library.bzl", "cc_library")\ncc_library(name = "cc", srcs = ["cc.c"])\n' > zz_cc/BUILD.bazel
   look after; look after --macos_minimum_os=13.0
-  patch -R -p1 < "$patch"
+  patch -R -p1 < "$patch"; reverted=1
   look before; look before --macos_minimum_os=13.0
 fi
+[ -n "${reverted:-}" ] || patch -R -p1 < "$patch"
+if bazel test --noannounce_rc //test/unit/apple_deployment_target/... > before.log 2>&1; then echo "RESULT before the change: the tests pass"; else echo "RESULT before the change: the tests fail"; fi
+grep -E '^//test/unit/apple.*(PASSED|FAILED)|^ERROR' before.log | cut -c1-250 | head -20
 echo "RESULT failed=$failed"; exit $failed

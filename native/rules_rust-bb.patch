@@ -1,8 +1,16 @@
 diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
-index 771320174..86ca384d7 100644
+index 771320174..954f35614 100644
 --- a/rust/private/rustc.bzl
 +++ b/rust/private/rustc.bzl
-@@ -1831,6 +1831,26 @@ def construct_arguments(
+@@ -21,6 +21,7 @@ load(
+     "CPP_LINK_DYNAMIC_LIBRARY_ACTION_NAME",
+     "CPP_LINK_EXECUTABLE_ACTION_NAME",
+     "CPP_LINK_STATIC_LIBRARY_ACTION_NAME",
++    "C_COMPILE_ACTION_NAME",
+     "LINKSTAMP_COMPILE_ACTION_NAME",
+ )
+ load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+@@ -1831,6 +1832,26 @@ def construct_arguments(
          if crate_info.type == "dylib" and toolchain.target_os in ["macos", "darwin"]:
              rustc_flags.add("--codegen=link-arg=-Wl,-install_name,@rpath/" + crate_info.output.basename)
  
@@ -15,7 +23,7 @@ index 771320174..86ca384d7 100644
 +        if toolchain.target_os in _APPLE_DEPLOYMENT_TARGET_ENV or apple_deployment_target_env(user_compile_flags):
 +            compile_args = cc_common.get_memory_inefficient_command_line(
 +                feature_configuration = feature_configuration,
-+                action_name = ACTION_NAMES.c_compile,
++                action_name = C_COMPILE_ACTION_NAME,
 +                variables = cc_common.create_compile_variables(
 +                    feature_configuration = feature_configuration,
 +                    cc_toolchain = cc_toolchain,

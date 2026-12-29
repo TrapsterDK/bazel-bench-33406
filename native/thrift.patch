@@ -1,5 +1,5 @@
 diff --git a/compiler/cpp/src/thrift/generate/t_rs_generator.cc b/compiler/cpp/src/thrift/generate/t_rs_generator.cc
-index 79bd1ec79..fc62eab2e 100644
+index 79bd1ec79..b895647dc 100644
 --- a/compiler/cpp/src/thrift/generate/t_rs_generator.cc
 +++ b/compiler/cpp/src/thrift/generate/t_rs_generator.cc
 @@ -286,6 +286,10 @@ private:
@@ -59,7 +59,7 @@ index 79bd1ec79..fc62eab2e 100644
      f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => { continue; }," << '\n';
      f_gen_ << indent() << "Err(e) => return Err(e)," << '\n';
      indent_down();
-@@ -2132,10 +2149,11 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
+@@ -2132,14 +2149,15 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
      // Read key
      string key_elem_var = tmp("map_key_");
      if (key_is_union) {
@@ -72,6 +72,11 @@ index 79bd1ec79..fc62eab2e 100644
        f_gen_ << indent() << "Err(thrift::Error::Protocol(ref e)) if e.kind == ProtocolErrorKind::UnknownUnionVariant => {" << '\n';
        indent_up();
        // Skip the value and continue to next entry
+-      render_type_sync_read(tmp("discard_"), val_type);
++      render_type_sync_read(tmp("_discard_"), val_type);
+       f_gen_ << indent() << "continue;" << '\n';
+       indent_down();
+       f_gen_ << indent() << "}," << '\n';
 @@ -2152,10 +2170,11 @@ void t_rs_generator::render_map_sync_read(t_map* tmap, const string& map_var) {
      // Read value
      string val_elem_var = tmp("map_val_");

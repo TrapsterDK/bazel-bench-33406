@@ -17,11 +17,27 @@ di="${home}import/ldc/libfuzzer.di"
 git diff --no-index --stat "$di" runtime/druntime/src/ldc/libfuzzer.di || true
 exe=; [ "$RUNNER_OS" = Windows ] && exe=.exe
 ls "${home}"lib* | grep -i fuzz || true
+link=()
+if [ "$RUNNER_OS" = Windows ]; then
+  # LDC's Windows package has nothing that defines the bounds of the coverage sections. This is what
+  # compiler-rt's sanitizer_coverage_win_sections.cpp defines.
+  cat > sections.c <<'C'
+#pragma section(".SCOV$CA", read, write)
+#pragma section(".SCOV$CZ", read, write)
+#pragma section(".SCOVP$A", read)
+#pragma section(".SCOVP$Z", read)
+__declspec(allocate(".SCOV$CA")) unsigned long long __start___sancov_cntrs = 0;
+__declspec(allocate(".SCOV$CZ")) unsigned char __stop___sancov_cntrs = 0;
+__declspec(allocate(".SCOVP$A")) const unsigned long long __start___sancov_pcs = 0;
+__declspec(allocate(".SCOVP$Z")) const unsigned long long __stop___sancov_pcs = 0;
+C
+  "/c/Program Files/LLVM/bin/clang.exe" -c sections.c -o sections.obj; link=(sections.obj)
+fi
 sed 's/allocated = new int;//' tests/sanitizers/fuzz_mixin.d > plain.d
 failed=0
 one() { # one <what> <expected: ok|bad> <source> <flags...>
   local what=$1 want=$2 src=$3 out rc=0 got; shift 3
-  if ! "$ldc" -g -fsanitize=fuzzer "$@" "$src" "-of=t$exe" > build.log 2>&1; then echo "RESULT $what: does not build"; head -20 build.log; failed=1; return; fi
+  if ! "$ldc" -g -fsanitize=fuzzer "$@" "$src" ${link[@]+"${link[@]}"} "-of=t$exe" > build.log 2>&1; then echo "RESULT $what: does not build"; head -20 build.log; failed=1; return; fi
   "./t$exe" -runs=2000000 > out.log 2>&1 || rc=$?
   if [ "$rc" != 0 ] && grep -q 'Assertion failure' out.log && grep -q 'deadly signal' out.log && ! grep -q 'No GC was initialized' out.log; then got=ok; else got=bad; fi
   echo "RESULT $what: exit $rc, $got (expected $want)"; grep -m4 -iE 'No GC|Assertion failure|deadly|ERROR' out.log || tail -5 out.log
