@@ -1,0 +1,59 @@
+# Runs a script of bazel-win/ against a Bazel commit on a Windows runner, one job per row of bazel-runs.json.
+# A push that changes bazel-runs.json starts a run.
+name: bazel-windows
+
+on:
+  push:
+    branches: [platform-runs]
+    paths: [bazel-runs.json]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: runs
+        run: echo "runs=$(jq -c . bazel-runs.json)" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: setup
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.runs) }}
+    env:
+      BAZEL_SH: C:\msys64\usr\bin\bash.exe
+      BAZEL_VC: C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC
+      MSYS_NO_PATHCONV: "1"
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: bench
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.base }}
+          path: bazel
+          persist-credentials: false
+      - name: Install MSYS2 tools
+        run: C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed zip unzip patch diffutils
+      - name: Use JDK 21 for local_jdk
+        run: |
+          if (-not $env:JAVA_HOME_21_X64) { throw "JAVA_HOME_21_X64 is not set on this image" }
+          "JAVA_HOME=$env:JAVA_HOME_21_X64" >> $env:GITHUB_ENV
+      - uses: bazelbuild/setup-bazelisk@v3
+      - name: Run
+        shell: bash
+        working-directory: bazel
+        run: bash "../bench/bazel-win/${{ matrix.script }}.sh"

@@ -1,0 +1,12 @@
+diff --git a/src/test/py/bazel/BUILD b/src/test/py/bazel/BUILD
+index 873994eac3f..6cdc7a197c8 100644
+--- a/src/test/py/bazel/BUILD
++++ b/src/test/py/bazel/BUILD
+@@ -152,6 +152,7 @@ py_test(
+     name = "launcher_test",
+     size = "large",
+     srcs = ["launcher_test.py"],
++    shard_count = 4,
+     deps = [":test_base"],
+ )
+ 

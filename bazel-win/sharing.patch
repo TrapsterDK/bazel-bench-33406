@@ -1,0 +1,55 @@
+diff --git a/src/test/py/bazel/bazel_windows_symlinks_test.py b/src/test/py/bazel/bazel_windows_symlinks_test.py
+index 9d9b9cb2a07..117ecf3e331 100644
+--- a/src/test/py/bazel/bazel_windows_symlinks_test.py
++++ b/src/test/py/bazel/bazel_windows_symlinks_test.py
+@@ -18,6 +18,10 @@ from src.test.py.bazel import test_base
+ 
+ class BazelWindowsSymlinksTest(test_base.TestBase):
+ 
++  def setUp(self):
++    test_base.TestBase.setUp(self)
++    self.UsePrivateRepoContentsCache()
++
+   def createProjectFiles(self):
+     self.ScratchFile(
+         'foo/BUILD',
+diff --git a/src/test/py/bazel/launcher_test.py b/src/test/py/bazel/launcher_test.py
+index 6a3f4596614..fd294069167 100644
+--- a/src/test/py/bazel/launcher_test.py
++++ b/src/test/py/bazel/launcher_test.py
+@@ -95,6 +95,10 @@ if os.name == 'nt':
+ 
+ class LauncherTest(test_base.TestBase):
+ 
++  def setUp(self):
++    test_base.TestBase.setUp(self)
++    self.UsePrivateRepoContentsCache()
++
+   def _buildJavaTargets(self, bazel_bin, binary_suffix):
+     self.RunBazel(['build', '//foo'])
+     main_binary = os.path.join(bazel_bin, 'foo/foo%s' % binary_suffix)
+diff --git a/src/test/py/bazel/test_base.py b/src/test/py/bazel/test_base.py
+index 40bd10b9701..304d3980d54 100644
+--- a/src/test/py/bazel/test_base.py
++++ b/src/test/py/bazel/test_base.py
+@@ -142,6 +142,20 @@ class TestBase(absltest.TestCase):
+     )
+     os.chdir(self._test_cwd)
+ 
++  def UsePrivateRepoContentsCache(self):
++    """Shares fetched repos between the methods of this test, but no others.
++
++    Each method has its own output base. Without a repo contents cache, each one
++    that builds Java code extracts the JDKs and Java tools again, which are
++    thousands of files. Don't use this for tests that check whether a repo is
++    fetched.
++    """
++    with open(self._test_bazelrc, 'at') as f:
++      f.write(
++          'common --repo_contents_cache=%s\n'
++          % os.path.join(self._temp, 'repo_contents_cache').replace('\\', '/')
++      )
++
+   def GetModuleVersionFromDefaultLockFile(self, module):
+     """Extracts the version of a module from the default MODULE.bazel.lock file.
+ 
