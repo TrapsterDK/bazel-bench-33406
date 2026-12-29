@@ -104,7 +104,7 @@ MUTATIONS = {
     'old-layout-in-use-evicts-newer': (
         CACHE, [('          entries.removeIf(SizedEntry::oldLayout);\n', '')]),
     'unopened-lease-is-ending': (
-        CACHE, [('e instanceof FileNotFoundException && isGone(entriesFile)', 'e instanceof FileNotFoundException')]),
+        CACHE, [('e instanceof FileNotFoundException && isGone(entriesFile)', 'e instanceof FileNotFoundException && (isGone(entriesFile) || id != null)')]),
     'ending-lease-stops-gc': (
         CACHE, [('e instanceof FileNotFoundException && isGone(entriesFile)', 'isGone(entriesFile) && id == null')]),
     'unlistable-leases-are-none': (
