@@ -1,0 +1,10 @@
+[
+ {
+  "name": "linux-rest",
+  "os": "ubuntu-24.04",
+  "mingw": true,
+  "bazel": "9.3.1",
+  "nosymlink": false,
+  "commands": "bazel test --keep_going --test_summary=terse --test_timeout=1800 -- //tests/core/cross:proto_test\necho head:; gofmt -l go/tools/builders; git checkout -q HEAD~2 -- go/tools/builders; echo base:; gofmt -l go/tools/builders"
+ }
+]
