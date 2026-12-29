@@ -12,7 +12,9 @@ toolchain version, or the latest if no default is set. Set the `{env}`
 environment variable to a registered version to override.
 
 Generates a `toolchain.bzl` file with a `zig_path(ctx)` function that resolves
-the host platform's Zig binary from a repository_ctx or module_ctx.
+the host platform's Zig binary from a repository_ctx or module_ctx, and the
+`ZIG` label and `ZIG_PLATFORM` it resolves, which a repository rule takes as
+attributes rather than loading this file.
 """.format(env = _VERSION_ENV)
 
 def host_platform(os_name, arch):
@@ -109,14 +111,14 @@ bzl_library(
 
 load("@rules_zig//zig/private/common:zig_cache.bzl", "env_zig_cache_prefix")
 
-_ZIG = Label({zig})
-_PLATFORM = {platform}
+ZIG = Label({zig})
+ZIG_PLATFORM = {platform}
 
 def zig_path(ctx):
-    return ctx.path(_ZIG)
+    return ctx.path(ZIG)
 
 def zig_cache(ctx):
-    return env_zig_cache_prefix(ctx.os.environ, _PLATFORM)
+    return env_zig_cache_prefix(ctx.os.environ, ZIG_PLATFORM)
 """.format(zig = repr(str(zig)), platform = repr(platform)))
 
 zig_host_toolchain = repository_rule(

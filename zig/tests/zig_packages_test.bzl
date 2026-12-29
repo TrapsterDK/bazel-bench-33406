@@ -1,7 +1,8 @@
 """Unit tests for the `zig_packages` module extension helpers."""
 
+load("@bazel_skylib//:bzl_library.bzl", "StarlarkLibraryInfo")
 load("@bazel_skylib//lib:partial.bzl", "partial")
-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts", "unittest")
 load("//zig/private/bzlmod:zig_packages.bzl", "package_name_version")
 load("//zig/private/repo:zig_deps_index.bzl", "index_packages", "resolve_version")
 
@@ -77,6 +78,22 @@ def _resolve_version_test_impl(ctx):
 
 _resolve_version_test = unittest.make(_resolve_version_test_impl)
 
+def _zig_package_loads_test_impl(ctx):
+    env = analysistest.begin(ctx)
+
+    # A package is fetched again when a file that its repository rule loads
+    # changes, so the rule must not load a generated repository.
+    loaded = analysistest.target_under_test(env)[StarlarkLibraryInfo].transitive_srcs.to_list()
+    asserts.equals(env, [], [
+        file.path
+        for file in loaded
+        if "zig_host_toolchain" in file.owner.repo_name
+    ])
+
+    return analysistest.end(env)
+
+_zig_package_loads_test = analysistest.make(_zig_package_loads_test_impl)
+
 def zig_packages_test_suite(name):
     """Instantiate the zig_packages test suite.
 
@@ -88,4 +105,8 @@ def zig_packages_test_suite(name):
         partial.make(_package_name_version_test),
         partial.make(_index_packages_test),
         partial.make(_resolve_version_test),
+        partial.make(
+            _zig_package_loads_test,
+            target_under_test = "//zig/private/repo:zig_package",
+        ),
     )

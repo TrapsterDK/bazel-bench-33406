@@ -31,7 +31,7 @@ bzl_library(
     name = "zig_package",
     srcs = ["zig_package.bzl"],
     visibility = ["//zig:__subpackages__"],
-    deps = ["@zig_host_toolchain//:toolchain"],
+    deps = ["//zig/private/common:zig_cache"],
 )
 
 bzl_library(

@@ -1,6 +1,6 @@
 """Implementation of the `zig_packages` module extension."""
 
-load("@zig_host_toolchain//:toolchain.bzl", "zig_cache", "zig_path")
+load("@zig_host_toolchain//:toolchain.bzl", "ZIG", "ZIG_PLATFORM", "zig_cache", "zig_path")
 load("//zig/private/repo:zig_deps_hub.bzl", "zig_deps_hub")
 load("//zig/private/repo:zig_package.bzl", "ZIG_FETCH_TIMEOUT", "zig_package")
 
@@ -109,6 +109,8 @@ def _zig_packages_impl(module_ctx):
                 },
             }),
             dep_build_files = {dep: "@{}//:build.zig".format(dep) for dep in reached},
+            zig = ZIG,
+            zig_platform = ZIG_PLATFORM,
         )
 
     manifests = [

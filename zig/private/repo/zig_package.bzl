@@ -1,6 +1,6 @@
 """Implementation of the `zig_package` repository rule."""
 
-load("@zig_host_toolchain//:toolchain.bzl", "zig_cache", "zig_path")
+load("//zig/private/common:zig_cache.bzl", "env_zig_cache_prefix")
 
 # Seconds to allow a `zig fetch`. Zig 0.17.0 runs `zig fetch` through
 # `lib/compiler/Maker.zig`, which is compiled into the global cache on first
@@ -23,6 +23,8 @@ the fetched hash so a fetch cycle surfaces the value to pin.
 """
 
 ATTRS = {
+    "zig": attr.label(mandatory = True, doc = "The host Zig SDK binary that fetches and configures the package."),
+    "zig_platform": attr.string(mandatory = True, doc = "The exec platform of `zig`, e.g. `x86_64-linux`, which selects its cache prefix."),
     "url": attr.string(mandatory = True, doc = "The package URL, e.g. `https://...` or `git+https://...`."),
     "zig_hash": attr.string(doc = "The expected Zig package hash. May be omitted to obtain the hash to pin from a fetch cycle."),
     "deps": attr.string(
@@ -285,8 +287,8 @@ def _configure(repository_ctx, zig, build_zig, cache):
     ))
 
 def _zig_package_impl(repository_ctx):
-    zig = zig_path(repository_ctx)
-    cache = zig_cache(repository_ctx)
+    zig = repository_ctx.path(repository_ctx.attr.zig)
+    cache = env_zig_cache_prefix(repository_ctx.os.environ, repository_ctx.attr.zig_platform)
 
     fetched_hash = _fetch(repository_ctx, zig, cache)
     if repository_ctx.attr.zig_hash and fetched_hash != repository_ctx.attr.zig_hash:
