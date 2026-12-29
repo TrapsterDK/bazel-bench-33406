@@ -1,59 +1,11 @@
 [
  {
-  "name": "lc-922",
-  "ref": "upstream-test/lc-922",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --noannounce_rc //tests/aarch64_builtins:lse_members_test\nbazel run --noannounce_rc //internal_tools:buildifier.check\nbazel run --noannounce_rc //gazelle:gazelle -- -mode=diff"
- },
- {
-  "name": "lc-922-windows",
-  "ref": "upstream-test/lc-922",
-  "os": "windows-2025",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel build --noannounce_rc --platforms=//platforms:linux_aarch64 @llvm-project//compiler-rt:clang_rt.builtins.static"
- },
- {
-  "name": "lc-1066",
-  "ref": "upstream-test/lc-1066",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --noannounce_rc //tests/root_versions/... //tests/kernel_headers/...\nbazel run --noannounce_rc //internal_tools:buildifier.check\nbazel run --noannounce_rc //gazelle:gazelle -- -mode=diff"
- },
- {
-  "name": "lc-1066-size",
-  "ref": "upstream-test/lc-1066",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "df -h /; for i in 1 2 3; do bazel query --noannounce_rc --repo_contents_cache= 'deps(@glibc//:all, 3) + deps(@kernel_headers//:all, 3) + deps(@gcc//:all, 2)' > $HOME/q.txt && ok=1 && break; ok=0; done; wc -l < $HOME/q.txt; ext=$(bazel info --noannounce_rc output_base)/external; for r in glibc+glibc_ kernel_headers+linux_kernel_headers_ gcc+gcc_; do echo \"SIZE $r $(ls -d $ext/+$r* | grep -vc marker) repositories, $(du -cm --max-depth=0 $ext/+$r* | tail -1)\"; done; bazel clean --noannounce_rc --expunge; test $ok = 1\nprintf '%s\\n' 'glibc.versions(versions = [\"2.28\", \"2.31\", \"2.33\", \"2.39\"])' 'kernel_headers.versions(versions = [\"4.19\", \"5.7\", \"5.12\", \"6.9\", \"6.16\"])' 'gcc.versions(versions = [\"17.0.0\", \"14.3.0\", \"12.5.0\"])' >> MODULE.bazel\ndf -h /; for i in 1 2 3; do bazel query --noannounce_rc --repo_contents_cache= 'deps(@glibc//:all, 3) + deps(@kernel_headers//:all, 3) + deps(@gcc//:all, 2)' > $HOME/q.txt && ok=1 && break; ok=0; done; wc -l < $HOME/q.txt; ext=$(bazel info --noannounce_rc output_base)/external; for r in glibc+glibc_ kernel_headers+linux_kernel_headers_ gcc+gcc_; do echo \"SIZE $r $(ls -d $ext/+$r* | grep -vc marker) repositories, $(du -cm --max-depth=0 $ext/+$r* | tail -1)\"; done; bazel clean --noannounce_rc --expunge; test $ok = 1\nbazel build --noannounce_rc //tests/linux_linking:hello_x86_64_gnu //tests/linux_linking:hello_x86_64_musl\nbazel build --noannounce_rc --platforms=//platforms:linux_x86_64_gnu.2.39 //tests/linux_linking:hello\nfor t in 'glibc.versions(versions = [\"2.31\"])' 'glibc.versions(versions = [\"2.28\", \"9.9\"])'; do cp MODULE.bazel $HOME/M; sed -i '/^glibc.versions/d' MODULE.bazel; echo \"$t\" >> MODULE.bazel; if bazel query --noannounce_rc @glibc//:all > /dev/null 2> $HOME/e.txt; then echo unexpected success; exit 1; fi; grep -E 'must include|Unknown' $HOME/e.txt; cp $HOME/M MODULE.bazel; done"
- },
- {
-  "name": "lc-1074",
-  "ref": "upstream-test/lc-1074",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --noannounce_rc //tests/glibc_include_order/...\nbazel run --noannounce_rc //internal_tools:buildifier.check\nbazel run --noannounce_rc //gazelle:gazelle -- -mode=diff\nbad=; for p in x86_64_gnu.2.17 x86_64_gnu.2.18 x86_64_gnu.2.19 x86_64_gnu.2.20 x86_64_gnu.2.21 x86_64_gnu.2.22 x86_64_gnu.2.23 x86_64_gnu.2.24 x86_64_gnu.2.25 x86_64_gnu.2.26 x86_64_gnu.2.27 x86_64_gnu.2.28 x86_64_gnu.2.31 x86_64_gnu.2.34 x86_64_gnu.2.35 x86_64_gnu.2.39 x86_64_gnu.2.44 aarch64_gnu.2.17 aarch64_gnu.2.27 aarch64_gnu.2.28 armv7_gnu.2.17 armv7_gnu.2.27 s390x_gnu.2.17 s390x_gnu.2.27 riscv64_gnu.2.27 riscv64_gnu.2.33; do for f in '' --features=external_include_paths; do if bazel build --noannounce_rc  --platforms=//platforms:linux_$p $f @glibc//:glibc_Scrt1.object @glibc//:glibc_crt1.object @glibc//:glibc_c_nonshared.static > $HOME/o.txt 2>&1; then echo \"OK $p $f\"; else echo \"FAIL $p $f\"; bad=1; grep -E 'error:|ERROR' $HOME/o.txt | head -5; fi; done; done; test -z \"$bad\"\nbad=; for p in x86_64_gnu.2.17 x86_64_gnu.2.18 x86_64_gnu.2.19 x86_64_gnu.2.20 x86_64_gnu.2.21 x86_64_gnu.2.22 x86_64_gnu.2.23 x86_64_gnu.2.24 x86_64_gnu.2.25 x86_64_gnu.2.26 x86_64_gnu.2.27 x86_64_gnu.2.28 x86_64_gnu.2.31 x86_64_gnu.2.34 x86_64_gnu.2.35 x86_64_gnu.2.39 x86_64_gnu.2.44 aarch64_gnu.2.17 aarch64_gnu.2.27 aarch64_gnu.2.28 armv7_gnu.2.17 armv7_gnu.2.27 s390x_gnu.2.17 s390x_gnu.2.27 riscv64_gnu.2.27 riscv64_gnu.2.33; do for f in '' --features=external_include_paths; do if bazel build --noannounce_rc --spawn_strategy=local --platforms=//platforms:linux_$p $f @glibc//:glibc_Scrt1.object @glibc//:glibc_crt1.object @glibc//:glibc_c_nonshared.static > $HOME/o.txt 2>&1; then echo \"OK $p $f\"; else echo \"FAIL $p $f\"; bad=1; grep -E 'error:|ERROR' $HOME/o.txt | head -5; fi; done; done; test -z \"$bad\""
- },
- {
-  "name": "lc-1074-base",
-  "ref": "upstream-test/lc-1074",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "git fetch -q --depth 2 origin upstream-test/lc-1074 && git checkout -q FETCH_HEAD~1 -- 3rd_party runtimes && git status -s\nbazel test --noannounce_rc //tests/glibc_include_order/...\nbad=; for p in x86_64_gnu.2.17 x86_64_gnu.2.27 x86_64_gnu.2.28 aarch64_gnu.2.28; do for f in '' --features=external_include_paths; do if bazel build --noannounce_rc --spawn_strategy=local --platforms=//platforms:linux_$p $f @glibc//:glibc_Scrt1.object @glibc//:glibc_crt1.object @glibc//:glibc_c_nonshared.static > $HOME/o.txt 2>&1; then echo \"OK $p $f\"; else echo \"FAIL $p $f\"; bad=1; grep -E 'error:|ERROR' $HOME/o.txt | head -5; fi; done; done; test -z \"$bad\""
- },
- {
   "name": "lc-1164",
   "ref": "upstream-test/lc-1164",
   "os": "ubuntu-24.04",
   "dir": "e2e/rules_cc",
   "bazel": "",
-  "commands": "bazel test --noannounce_rc //:asan_glibc_2_35_x86_64_output_test //:asan_output_test //:asan_libcxx_container_overflow_test //:internal_symbolizer_glibc_x86_64_test //:internal_symbolizer_glibc_riscv64_test\ncd ../.. && bazel run --noannounce_rc //internal_tools:buildifier.check"
+  "commands": "bazel test --noannounce_rc //:asan_glibc_2_35_x86_64_output_test //:asan_output_test //:asan_libcxx_container_overflow_test //:internal_symbolizer_glibc_x86_64_test //:internal_symbolizer_glibc_riscv64_test\ncd ../.. && bazel run --noannounce_rc //internal_tools:buildifier.check\ncd ../.. && bazel run --noannounce_rc //gazelle:gazelle -- -mode=diff"
  },
  {
   "name": "lc-1164-arm64",
@@ -70,13 +22,5 @@
   "dir": "e2e/rules_cc",
   "bazel": "",
   "commands": "cd ../.. && git fetch -q --depth 2 origin upstream-test/lc-1164 && git checkout -q FETCH_HEAD~1 -- 3rd_party && git status -s\nbazel test --noannounce_rc //:internal_symbolizer_glibc_x86_64_test //:internal_symbolizer_glibc_riscv64_test"
- },
- {
-  "name": "lc-1164-bazel8",
-  "ref": "upstream-test/lc-1164",
-  "os": "ubuntu-24.04",
-  "dir": "e2e/rules_cc",
-  "bazel": "8.x",
-  "commands": "bazel build --noannounce_rc --nobuild //:all"
  }
 ]
