@@ -1,0 +1,192 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//js/private/test/js_run_devserver:jasmine/package_json.bzl", jasmine_bin = "bin")
+load("@rules_js//js:defs.bzl", "js_binary", "js_run_devserver", "js_test")
+load(":js_run_devserver_test.bzl", "js_run_devserver_test")
+
+package(default_testonly = True)
+
+npm_link_all_packages()
+
+# Checks node_modules symlinks that they refer to exec root (instead of runfiles)
+# in order to make sure bundlers see exactly one node_modules tree. Checks:
+#     - https://github.com/aspect-build/rules_js/pull/1043
+#     - https://github.com/aspect-build/rules_js/issues/1204
+js_run_devserver_test(
+    name = "node_modules_symlink_to_execroot_test",
+    args = ["node_modules_symlink_to_execroot.test.mjs"],
+    chdir = "js/private/test/js_run_devserver",
+    data = [
+        "node_modules_symlink_to_execroot.test.mjs",
+
+        # Some packages to link back to the exec root for the tests for
+        # https://github.com/aspect-build/rules_js/issues/1204 (and need jasmine
+        # anyway for the runner)
+        ":node_modules/@types/node",
+        ":node_modules/jasmine",
+    ],
+    tags = [
+        # devserver is meant to be `bazel run` locally.
+        # See https://github.com/aspect-build/rules_js/pull/1233
+        "no-remote-exec",
+    ],
+    tool = ":jasmine",
+)
+
+# Checks that with package_store_mode = "sandbox" the package store is materialized in the custom
+# sandbox so that realpath() of every node_modules entry stays under the sandbox root, which
+# bundlers such as Turbopack require.
+js_run_devserver_test(
+    name = "node_modules_in_sandbox_test",
+    args = ["node_modules_in_sandbox.test.mjs"],
+    chdir = "js/private/test/js_run_devserver",
+    data = [
+        "node_modules_in_sandbox.test.mjs",
+        "sandbox_test_utils.mjs",
+        ":node_modules/@types/node",
+        ":node_modules/jasmine",
+    ],
+    package_store_mode = "sandbox",
+    tags = [
+        # devserver is meant to be `bazel run` locally.
+        # See https://github.com/aspect-build/rules_js/pull/1233
+        "no-remote-exec",
+    ],
+    tool = ":jasmine",
+)
+
+# Checks that granting write permissions in the sandbox never mutates the permissions of the
+# original files in the execroot.
+js_run_devserver_test(
+    name = "sandbox_write_permissions_test",
+    args = ["sandbox_write_permissions.test.mjs"],
+    chdir = "js/private/test/js_run_devserver",
+    data = [
+        "sandbox_write_permissions.test.mjs",
+        ":node_modules/@types/node",
+        ":node_modules/jasmine",
+    ],
+    grant_sandbox_write_permissions = True,
+    package_store_mode = "sandbox",
+    tags = [
+        # devserver is meant to be `bazel run` locally.
+        # See https://github.com/aspect-build/rules_js/pull/1233
+        "no-remote-exec",
+    ],
+    tool = ":jasmine",
+)
+
+# A devserver runs as the owner of read-only Bazel outputs and can chmod them before writing. Check
+# that package-store files are independent copies even when write permissions are not pre-granted.
+js_run_devserver_test(
+    name = "sandbox_write_isolation_test",
+    args = ["sandbox_write_isolation.test.mjs"],
+    chdir = "js/private/test/js_run_devserver",
+    data = [
+        "sandbox_write_isolation.test.mjs",
+        ":node_modules/jasmine",
+    ],
+    package_store_mode = "sandbox",
+    tags = [
+        # devserver is meant to be `bazel run` locally.
+        # See https://github.com/aspect-build/rules_js/pull/1233
+        "no-remote-exec",
+    ],
+    tool = ":jasmine",
+)
+
+# Checks first-party packages in both modes: a dependency of a first-party package must resolve to
+# the same real path as the package itself, and the package must be linked to its synced source
+# directory rather than copied.
+[
+    js_run_devserver_test(
+        name = "first_party_packages_{}_test".format(mode),
+        args = ["first_party_packages.test.mjs"],
+        chdir = "js/private/test/js_run_devserver",
+        data = [
+            "first_party_packages.test.mjs",
+            "sandbox_test_utils.mjs",
+            ":node_modules/jasmine",
+            "//js/private/test/image:node_modules/@image-test/d",
+        ],
+        env = {"PACKAGE_STORE_MODE": mode},
+        package_store_mode = mode,
+        tags = [
+            # devserver is meant to be `bazel run` locally.
+            # See https://github.com/aspect-build/rules_js/pull/1233
+            "no-remote-exec",
+        ],
+        tool = ":jasmine",
+    )
+    for mode in [
+        "execroot",
+        "sandbox",
+    ]
+]
+
+jasmine_bin.jasmine_binary(
+    name = "jasmine",
+)
+
+js_test(
+    name = "js_run_devserver_test",
+    data = ["//js/private/devserver:js_devserver_entrypoint"],
+    entry_point = "js_run_devserver.spec.mjs",
+    env = {
+        "__RULES_JS_UNIT_TEST__": "1",
+    },
+)
+
+js_test(
+    name = "js_run_devserver_sync_test",
+    data = ["//js/private/devserver:js_devserver_entrypoint"],
+    entry_point = "js_run_devserver_sync.spec.mjs",
+    env = {
+        "__RULES_JS_UNIT_TEST__": "1",
+    },
+)
+
+# signal_cleanup_test counts the signals the tool gets and takes the tool's
+# parent to be the devserver. On Node 22.15 and later, the launcher of each
+# replaces itself with node; before that it runs node as a child and passes on
+# every signal it gets, which gives the tool extra ones.
+_NODE22_TOOLCHAIN = select({
+    "@bazel_tools//src/conditions:darwin_arm64": "@node22_darwin_arm64//:node_toolchain",
+    "@bazel_tools//src/conditions:darwin_x86_64": "@node22_darwin_amd64//:node_toolchain",
+    "@bazel_tools//src/conditions:linux_aarch64": "@node22_linux_arm64//:node_toolchain",
+    "@bazel_tools//src/conditions:windows": "@node22_windows_amd64//:node_toolchain",
+    "//conditions:default": "@node22_linux_amd64//:node_toolchain",
+})
+
+js_binary(
+    name = "signal_cleanup_tool",
+    entry_point = "signal_cleanup_tool.mjs",
+    node_toolchain = _NODE22_TOOLCHAIN,
+)
+
+js_run_devserver(
+    name = "signal_cleanup_devserver",
+    node_toolchain = _NODE22_TOOLCHAIN,
+    tool = ":signal_cleanup_tool",
+)
+
+# Checks that SIGINT, SIGTERM or SIGHUP stops the devserver's tool and the
+# tool's descendants, removes its sandbox and ends the devserver, and that the
+# devserver ends when its tool does.
+js_test(
+    name = "signal_cleanup_test",
+    data = [":signal_cleanup_devserver"],
+    entry_point = "signal_cleanup.test.mjs",
+    tags = [
+        # devserver is meant to be `bazel run` locally.
+        # See https://github.com/aspect-build/rules_js/pull/1233
+        "no-remote-exec",
+        # The tool's execroot entry point is only there outside the sandbox, as
+        # under `bazel run`.
+        "no-sandbox",
+    ],
+    # POSIX signals.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

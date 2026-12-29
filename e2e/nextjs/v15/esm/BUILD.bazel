@@ -1,0 +1,36 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//v15/esm:next/package_json.bzl", next_bin = "bin")
+load("@rules_js//contrib/nextjs:defs.bzl", "nextjs_standalone_build")
+load("@rules_js//js:defs.bzl", "js_library")
+
+npm_link_all_packages()
+
+next_bin.next_binary(
+    name = "next_js_binary",
+)
+
+js_library(
+    name = "lib",
+    srcs = ["pages/index.js"],
+    deps = [
+        ":node_modules/next",
+        ":node_modules/react",
+        ":node_modules/react-dom",
+    ],
+)
+
+# Also covers passing additional `next build` arguments. `--webpack` (the motivating
+# use case) is a Next.js 16 flag, so a v15-supported flag is used here instead.
+nextjs_standalone_build(
+    name = "standalone",
+    srcs = [":lib"],
+    args = ["--no-lint"],
+    config = "next.config.js",
+    next_js_binary = ":next_js_binary",
+)
+
+build_test(
+    name = "test",
+    targets = [":standalone"],
+)

@@ -1,0 +1,89 @@
+"JsInfo provider"
+
+JsInfo = provider(
+    doc = "Encapsulates information provided by rules in rules_js and derivative rule sets",
+    fields = {
+        "target": "The label of target that created this JsInfo",
+        "sources": "A depset of source files produced by the target",
+        "types": "A depset of typings files produced by the target",
+        "transitive_sources": "A depset of source files produced by the target and the target's transitive deps",
+        "transitive_types": "A depset of declaration files produced by the target and the target's transitive deps",
+        "npm_sources": "A depset of files in npm package dependencies of the target and the target's transitive deps",
+        "npm_package_store_infos": "A depset of NpmPackageStoreInfo providers from non-dev npm dependencies of the target and the target's transitive dependencies to use as direct dependencies when linking downstream npm_package targets with npm_link_package",
+    },
+)
+
+def js_info(
+        target,
+        sources = None,
+        types = None,
+        transitive_sources = None,
+        transitive_types = None,
+        npm_sources = None,
+        npm_package_store_infos = None):
+    """Construct a JsInfo.
+
+    Args:
+        target: See JsInfo documentation
+        sources: See JsInfo documentation
+        types: See JsInfo documentation
+        transitive_sources: See JsInfo documentation
+        transitive_types: See JsInfo documentation
+        npm_sources: See JsInfo documentation
+        npm_package_store_infos: See JsInfo documentation
+
+    Returns:
+        A JsInfo provider
+    """
+
+    # Default to depset()
+
+    if type(target) != "Label":
+        msg = "Expected target to be a Label but got {}".format(type(target))
+        fail(msg)
+
+    if sources == None:
+        sources = depset()
+    elif type(sources) != "depset":
+        msg = "Expected sources to be a depset but got {}".format(type(sources))
+        fail(msg)
+
+    if types == None:
+        types = depset()
+    elif type(types) != "depset":
+        msg = "Expected types to be a depset but got {}".format(type(types))
+        fail(msg)
+
+    if transitive_sources == None:
+        transitive_sources = depset()
+    elif type(transitive_sources) != "depset":
+        msg = "Expected transitive_sources to be a depset but got {}".format(type(transitive_sources))
+        fail(msg)
+
+    if transitive_types == None:
+        transitive_types = depset()
+    elif type(transitive_types) != "depset":
+        msg = "Expected transitive_types to be a depset but got {}".format(type(transitive_types))
+        fail(msg)
+
+    if npm_sources == None:
+        npm_sources = depset()
+    elif type(npm_sources) != "depset":
+        msg = "Expected npm_sources to be a depset but got {}".format(type(npm_sources))
+        fail(msg)
+
+    if npm_package_store_infos == None:
+        npm_package_store_infos = depset()
+    elif type(npm_package_store_infos) != "depset":
+        msg = "Expected npm_package_store_infos to be a depset but got {}".format(type(npm_package_store_infos))
+        fail(msg)
+
+    return JsInfo(
+        target = target,
+        sources = sources,
+        types = types,
+        transitive_sources = transitive_sources,
+        transitive_types = transitive_types,
+        npm_sources = npm_sources,
+        npm_package_store_infos = npm_package_store_infos,
+    )

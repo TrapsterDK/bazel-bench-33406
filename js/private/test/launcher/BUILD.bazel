@@ -1,0 +1,550 @@
+load("@bazel_lib//lib:diff_test.bzl", "diff_test")
+load("@bazel_lib//lib:testing.bzl", "assert_contains")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("//js:defs.bzl", "js_binary", "js_run_binary", "js_test")
+load("//js/private/test:launcher_flags.bzl", "HERMETIC_LAUNCHER_ONLY")
+
+package(default_testonly = True)
+
+# POSIX directed per-PID signal delivery; SIGTERM/SIGINT semantics differ on Windows.
+_POSIX_ONLY = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+# ==================================================================================================
+# Case 1: a directed termination signal reaches node's own handler.
+#
+# signal_driver spawns signal_target and sends the signal to the launcher PID. On the exec path the
+# launcher has replaced itself with node, so the signal is delivered straight to node and its handler
+# runs and prints HANDLED. SIGTERM and SIGINT are both exercised.
+
+js_binary(
+    name = "signal_target_sigterm",
+    entry_point = "signal_target.mjs",
+    fixed_args = ["SIGTERM"],
+)
+
+js_test(
+    name = "signal_forwarding_sigterm_test",
+    size = "small",
+    data = [
+        ":signal_target_sigterm",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_driver.mjs",
+    fixed_args = [
+        "$(rlocationpath :signal_target_sigterm)",
+        "SIGTERM",
+    ],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+js_binary(
+    name = "signal_target_sigint",
+    entry_point = "signal_target.mjs",
+    fixed_args = ["SIGINT"],
+)
+
+js_test(
+    name = "signal_forwarding_sigint_test",
+    size = "small",
+    data = [
+        ":signal_target_sigint",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_driver.mjs",
+    fixed_args = [
+        "$(rlocationpath :signal_target_sigint)",
+        "SIGINT",
+    ],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+# ==================================================================================================
+# Case 1b: a directed termination signal reaches node's own handler on the expected_exit_code path.
+#
+# With expected_exit_code set the launcher cannot exec (it must observe node's exit code to remap
+# it), so it must forward a directed signal to node itself. node's handler must still run and print
+# HANDLED. SIGTERM and SIGINT are both exercised.
+
+js_binary(
+    name = "signal_target_remap_sigterm",
+    entry_point = "signal_target.mjs",
+    expected_exit_code = 42,
+    fixed_args = ["SIGTERM"],
+)
+
+js_test(
+    name = "signal_forwarding_remap_sigterm_test",
+    size = "small",
+    data = [
+        ":signal_target_remap_sigterm",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_driver.mjs",
+    fixed_args = [
+        "$(rlocationpath :signal_target_remap_sigterm)",
+        "SIGTERM",
+    ],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+js_binary(
+    name = "signal_target_remap_sigint",
+    entry_point = "signal_target.mjs",
+    expected_exit_code = 42,
+    fixed_args = ["SIGINT"],
+)
+
+js_test(
+    name = "signal_forwarding_remap_sigint_test",
+    size = "small",
+    data = [
+        ":signal_target_remap_sigint",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_driver.mjs",
+    fixed_args = [
+        "$(rlocationpath :signal_target_remap_sigint)",
+        "SIGINT",
+    ],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+# ==================================================================================================
+# Case 1c: a second, different signal is still forwarded.
+#
+# The launcher stops trapping a signal once it has forwarded it, so that a repeat terminates the
+# launcher instead of being swallowed. It stops trapping only that signal: a caller escalating from
+# SIGINT to SIGTERM must still reach node. This requires the expected_exit_code path, since that is
+# the only one where a launcher process is still around to do the forwarding.
+
+js_binary(
+    name = "signal_sequence_target_bin",
+    entry_point = "signal_sequence_target.mjs",
+    expected_exit_code = 42,
+)
+
+js_test(
+    name = "signal_sequence_test",
+    size = "small",
+    data = [
+        ":signal_sequence_target_bin",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_sequence_driver.mjs",
+    fixed_args = ["$(rlocationpath :signal_sequence_target_bin)"],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+# ==================================================================================================
+# Case 2: node killed by an unhandled signal is terminated by that signal.
+#
+# stay_alive installs no signal handlers. On the exec path the launcher has replaced itself with
+# node, so the signal kills node directly and the process is reported as signal-terminated
+# (code=null, signal=<name>) rather than exiting with a 128+N code.
+
+js_binary(
+    name = "stay_alive_bin",
+    entry_point = "stay_alive.mjs",
+)
+
+js_test(
+    name = "signal_exit_code_sigterm_test",
+    size = "small",
+    data = [
+        ":stay_alive_bin",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_exit_driver.mjs",
+    fixed_args = [
+        "$(rlocationpath :stay_alive_bin)",
+        "SIGTERM",
+    ],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+js_test(
+    name = "signal_exit_code_sigint_test",
+    size = "small",
+    data = [
+        ":stay_alive_bin",
+        "//:node_modules/@bazel/runfiles",
+    ],
+    entry_point = "signal_exit_driver.mjs",
+    fixed_args = [
+        "$(rlocationpath :stay_alive_bin)",
+        "SIGINT",
+    ],
+    target_compatible_with = _POSIX_ONLY,
+)
+
+# ==================================================================================================
+# Case 3: expected_exit_code remapping in the launcher.
+#
+# When node exits 0 but a non-zero code was expected, the launcher must report Bazel's "tests
+# failed" sentinel (exit 3). When node exits a different non-zero code, that code is propagated.
+# When node exits exactly the expected code, the launcher reports success (exit 0).
+
+js_binary(
+    name = "exit_zero_bin",
+    entry_point = "exit_with.mjs",
+    expected_exit_code = 42,
+    fixed_args = ["0"],
+)
+
+js_run_binary(
+    name = "exit_zero_run",
+    chdir = package_name(),
+    exit_code_out = "exit_zero_code.txt",
+    stderr = "exit_zero_stderr.txt",
+    stdout = "exit_zero_stdout.txt",
+    tool = ":exit_zero_bin",
+)
+
+write_file(
+    name = "exit_zero_expected",
+    out = "exit_zero_expected.txt",
+    content = ["3"],
+)
+
+diff_test(
+    name = "remap_unexpected_success_test",
+    file1 = ":exit_zero_expected.txt",
+    file2 = ":exit_zero_code.txt",
+)
+
+js_binary(
+    name = "exit_seven_bin",
+    entry_point = "exit_with.mjs",
+    expected_exit_code = 42,
+    fixed_args = ["7"],
+)
+
+js_run_binary(
+    name = "exit_seven_run",
+    chdir = package_name(),
+    exit_code_out = "exit_seven_code.txt",
+    stderr = "exit_seven_stderr.txt",
+    stdout = "exit_seven_stdout.txt",
+    tool = ":exit_seven_bin",
+)
+
+write_file(
+    name = "exit_seven_expected",
+    out = "exit_seven_expected.txt",
+    content = ["7"],
+)
+
+diff_test(
+    name = "remap_mismatch_test",
+    file1 = ":exit_seven_expected.txt",
+    file2 = ":exit_seven_code.txt",
+)
+
+js_binary(
+    name = "exit_expected_bin",
+    entry_point = "exit_with.mjs",
+    expected_exit_code = 42,
+    fixed_args = ["42"],
+)
+
+js_run_binary(
+    name = "exit_expected_run",
+    chdir = package_name(),
+    exit_code_out = "exit_expected_code.txt",
+    stderr = "exit_expected_stderr.txt",
+    stdout = "exit_expected_stdout.txt",
+    tool = ":exit_expected_bin",
+)
+
+write_file(
+    name = "exit_expected_expected",
+    out = "exit_expected_expected.txt",
+    content = ["0"],
+)
+
+diff_test(
+    name = "remap_expected_match_test",
+    file1 = ":exit_expected_expected.txt",
+    file2 = ":exit_expected_code.txt",
+)
+
+# ==================================================================================================
+# Case 4: with no expected_exit_code the launcher propagates node's exit code verbatim.
+
+js_binary(
+    name = "exit_plain_bin",
+    entry_point = "exit_with.mjs",
+    fixed_args = ["7"],
+)
+
+js_run_binary(
+    name = "exit_plain_run",
+    chdir = package_name(),
+    exit_code_out = "exit_plain_code.txt",
+    silent_on_success = False,
+    stderr = "exit_plain_stderr.txt",
+    stdout = "exit_plain_stdout.txt",
+    tool = ":exit_plain_bin",
+)
+
+write_file(
+    name = "exit_plain_expected",
+    out = "exit_plain_expected.txt",
+    content = ["7"],
+)
+
+diff_test(
+    name = "propagate_exit_code_test",
+    file1 = ":exit_plain_expected.txt",
+    file2 = ":exit_plain_code.txt",
+)
+
+# ==================================================================================================
+# Case 5: the launcher passes stdin through to node.
+
+js_binary(
+    name = "stdin_cat_bin",
+    entry_point = "stdin_cat.mjs",
+)
+
+genrule(
+    name = "stdin_run",
+    outs = ["stdin_out.txt"],
+    cmd = "printf 'hello stdin' | BAZEL_BINDIR=$(BINDIR) $(execpath :stdin_cat_bin) > $@",
+    tools = [":stdin_cat_bin"],
+)
+
+assert_contains(
+    name = "stdin_passthrough_test",
+    actual = ":stdin_out.txt",
+    expected = "hello stdin",
+)
+
+# ==================================================================================================
+# Case 6: the launcher passes node's stdout and stderr through on separate streams.
+
+js_binary(
+    name = "stdout_stderr_bin",
+    entry_point = "stdout_stderr.mjs",
+)
+
+js_run_binary(
+    name = "stdout_stderr_run",
+    chdir = package_name(),
+    silent_on_success = False,
+    stderr = "stdout_stderr_stderr.txt",
+    stdout = "stdout_stderr_stdout.txt",
+    tool = ":stdout_stderr_bin",
+)
+
+assert_contains(
+    name = "stdout_passthrough_test",
+    actual = ":stdout_stderr_stdout.txt",
+    expected = "ON_STDOUT",
+)
+
+assert_contains(
+    name = "stderr_passthrough_test",
+    actual = ":stdout_stderr_stderr.txt",
+    expected = "ON_STDERR",
+)
+
+# ==================================================================================================
+# Case 7: without env or user-provided node options, the hermetic launcher runs the
+# program in its own node process instead of starting a second one.
+
+js_binary(
+    name = "in_process_probe_bin",
+    entry_point = "in_process_probe.cjs",
+)
+
+genrule(
+    name = "in_process_run",
+    outs = ["in_process_out.txt"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath :in_process_probe_bin) > $@",
+    tools = [":in_process_probe_bin"],
+)
+
+assert_contains(
+    name = "runs_in_launcher_process_test",
+    actual = ":in_process_out.txt",
+    expected = "IN_LAUNCHER_PROCESS=yes",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+# Both launchers must ensure that the entry point file is the main module. A CommonJS entry
+# point guarded by `require.main === module` would otherwise run nothing.
+assert_contains(
+    name = "entry_point_is_main_module_test",
+    actual = ":in_process_out.txt",
+    expected = "IS_MAIN_MODULE=yes",
+)
+
+# node_options cannot be applied to a node that is already running, so a target carrying one has to
+# fall back to starting node again.
+
+js_binary(
+    name = "in_process_probe_opts_bin",
+    entry_point = "in_process_probe.cjs",
+    node_options = ["--title=probe"],
+)
+
+genrule(
+    name = "in_process_opts_run",
+    outs = ["in_process_opts_out.txt"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath :in_process_probe_opts_bin) > $@",
+    tools = [":in_process_probe_opts_bin"],
+)
+
+assert_contains(
+    name = "node_options_start_a_second_node_test",
+    actual = ":in_process_opts_out.txt",
+    expected = "IN_LAUNCHER_PROCESS=no",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+# A variable that node only reads as it starts, such as NODE_OPTIONS, likewise requires
+# re-launching node.
+
+js_binary(
+    name = "in_process_probe_env_bin",
+    entry_point = "in_process_probe.cjs",
+    env = {"NODE_OPTIONS": "--title=probe-env"},
+)
+
+genrule(
+    name = "in_process_env_run",
+    outs = ["in_process_env_out.txt"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath :in_process_probe_env_bin) > $@",
+    tools = [":in_process_probe_env_bin"],
+)
+
+assert_contains(
+    name = "node_env_starts_a_second_node_test",
+    actual = ":in_process_env_out.txt",
+    expected = "IN_LAUNCHER_PROCESS=no",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+# The NODE_ENV variable is commonly used but does not influence node's behavior. It should
+# therefore not necessitate re-launching node.
+
+js_binary(
+    name = "in_process_probe_node_env_bin",
+    entry_point = "in_process_probe.cjs",
+    env = {"NODE_ENV": "production"},
+)
+
+genrule(
+    name = "in_process_node_env_run",
+    outs = ["in_process_node_env_out.txt"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath :in_process_probe_node_env_bin) > $@",
+    tools = [":in_process_probe_node_env_bin"],
+)
+
+assert_contains(
+    name = "node_env_keeps_one_process_test",
+    actual = ":in_process_node_env_out.txt",
+    expected = "IN_LAUNCHER_PROCESS=yes",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+# Setting NODE_COMPILE_CACHE after node starts is not a problem, because we explicitly handle
+# that situation at runtime.
+js_binary(
+    name = "compile_cache_env_bin",
+    entry_point = "in_process_probe.cjs",
+    env = {"NODE_COMPILE_CACHE": "node-compile-cache"},
+)
+
+filegroup(
+    name = "compile_cache_env_launcher_js",
+    srcs = [":compile_cache_env_bin"],
+    output_group = "launcher_js",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "compile_cache_keeps_startup_unconfigured_test",
+    actual = ":compile_cache_env_launcher_js",
+    expected = "const ENV_CONFIGURES_NODE_STARTUP = false",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+# ==================================================================================================
+# Case 8: a user node_options preload runs after the launcher has done its setup.
+#
+# launcher.cjs is node's first --require and bootstrap.cjs is loaded by it, so a preload from
+# node_options must see the bindir as cwd, the JS_BINARY__ environment complete, the fs patches
+# applied once, and an execArgv that hands children bootstrap.cjs rather than launcher.cjs.
+
+js_binary(
+    name = "preload_probe_bin",
+    data = ["preload_probe.cjs"],
+    entry_point = "exit_with.mjs",
+    fixed_args = ["0"],
+    node_options = [
+        "--require",
+        "$$RUNFILES_DIR/$(rlocationpath :preload_probe.cjs)",
+    ],
+)
+
+js_run_binary(
+    name = "preload_probe_run",
+    silent_on_success = False,
+    stdout = "preload_probe_stdout.txt",
+    tool = ":preload_probe_bin",
+)
+
+[
+    assert_contains(
+        name = "preload_probe_{}_test".format(invariant.replace(" ", "_")),
+        actual = ":preload_probe_stdout.txt",
+        expected = "{}: true".format(invariant),
+    )
+    for invariant in [
+        "preload cwd is bindir",
+        "preload sees node wrapper",
+        "preload sees node patches",
+        "preload runs after bootstrap",
+        "preload execArgv[1] is bootstrap",
+        "preload execArgv has no launcher",
+        "child depth is two",
+        "child execArgv has no launcher",
+    ]
+]
+
+# ==================================================================================================
+# Case 9: a child spawned from a worker thread gets the bootstrap, not the launcher.
+#
+# A worker runs launcher.cjs too, but with node's original exec arguments, so it is the one
+# place the launcher could leak into a child and run a second launch there.
+
+js_binary(
+    name = "worker_fork_probe_bin",
+    entry_point = "worker_fork_probe.mjs",
+)
+
+js_run_binary(
+    name = "worker_fork_probe_run",
+    silent_on_success = False,
+    stdout = "worker_fork_probe_stdout.txt",
+    tool = ":worker_fork_probe_bin",
+)
+
+[
+    assert_contains(
+        name = "worker_fork_probe_{}_test".format(invariant.replace(" ", "_")),
+        actual = ":worker_fork_probe_stdout.txt",
+        expected = "{}: true".format(invariant),
+    )
+    for invariant in [
+        "worker execArgv is bootstrap",
+        "worker keeps node options",
+        "worker ran the bootstrap",
+        "worker child path not doubled",
+    ]
+]

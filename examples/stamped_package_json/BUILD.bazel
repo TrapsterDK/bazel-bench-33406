@@ -1,0 +1,19 @@
+load("@jq.bzl//jq:jq.bzl", "jq", "jq_test")
+load("@rules_js//npm:defs.bzl", "stamped_package_json")
+
+stamped_package_json(
+    name = "package",
+    stamp_var = "STABLE_SCM_TAG",
+)
+
+jq(
+    name = "expected",
+    srcs = [],
+    filter = "{private: true, version: \"0.0.0\"}",
+)
+
+jq_test(
+    name = "stamp_test",
+    file1 = ":package",
+    file2 = ":expected",
+)
