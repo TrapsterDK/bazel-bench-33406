@@ -1,0 +1,146 @@
+[
+ {
+  "name": "bake",
+  "ref": "upstream-test/scripting-bake",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.9 --extra dev pytest -q\nuv run --python 3.12 --extra dev pytest -q\nuv run --python 3.11 --extra dev black --check mbake tests\nuv run --python 3.11 --extra dev ruff check mbake tests\nuv run --python 3.11 --extra dev mypy mbake\npython3 -c \"print('a:'); [print('\\techo %d' % i if i % 3 else 'V%d = %d' % (i, i)) for i in range(5999)]\" > /tmp/big.mk\ncp /tmp/big.mk /tmp/out.mk; time uv run --python 3.12 bake format /tmp/out.mk; md5sum /tmp/out.mk\ncp /tmp/big.mk /tmp/out.mk; time uv run --python 3.12 bake format /tmp/out.mk; md5sum /tmp/out.mk"
+ },
+ {
+  "name": "docstrfmt",
+  "ref": "upstream-test/scripting-docstrfmt",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.13 --group test coverage run --source docstrfmt --module pytest -q\nuv run --python 3.13 --group test coverage report -m\nuv run --python 3.13 --group lint ruff check docstrfmt\nuv run --python 3.13 --group lint ruff format --check docstrfmt"
+ },
+ {
+  "name": "rules_jest",
+  "ref": "upstream-test/scripting-jest",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //...\ncurl -fsSLo /tmp/buildifier https://github.com/bazelbuild/buildtools/releases/download/v8.2.1/buildifier-linux-amd64 && chmod +x /tmp/buildifier && /tmp/buildifier -mode=check -lint=off $(git ls-files '*.bzl' '*.bazel')"
+ },
+ {
+  "name": "bake",
+  "ref": "upstream-test/scripting-bake",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.9 --extra dev pytest -q\nuv run --python 3.12 --extra dev pytest -q"
+ },
+ {
+  "name": "docstrfmt",
+  "ref": "upstream-test/scripting-docstrfmt",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.13 --group test coverage run --source docstrfmt --module pytest -q\nuv run --python 3.13 --group test coverage report -m"
+ },
+ {
+  "name": "rules_jest",
+  "ref": "upstream-test/scripting-jest",
+  "os": "windows-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //..."
+ },
+ {
+  "name": "bake",
+  "ref": "upstream-test/scripting-bake",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.9 --extra dev pytest -q\nuv run --python 3.12 --extra dev pytest -q"
+ },
+ {
+  "name": "docstrfmt",
+  "ref": "upstream-test/scripting-docstrfmt",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.13 --group test coverage run --source docstrfmt --module pytest -q\nuv run --python 3.13 --group test coverage report -m"
+ },
+ {
+  "name": "rules_jest",
+  "ref": "upstream-test/scripting-jest",
+  "os": "macos-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //..."
+ },
+ {
+  "name": "bake without the change",
+  "ref": "upstream-test/scripting-bake-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.12 --extra dev pytest -q\npython3 -c \"print('a:'); [print('\\techo %d' % i if i % 3 else 'V%d = %d' % (i, i)) for i in range(5999)]\" > /tmp/big.mk\ncp /tmp/big.mk /tmp/out.mk; time uv run --python 3.12 bake format /tmp/out.mk; md5sum /tmp/out.mk\ncp /tmp/big.mk /tmp/out.mk; time uv run --python 3.12 bake format /tmp/out.mk; md5sum /tmp/out.mk"
+ },
+ {
+  "name": "docstrfmt without the change",
+  "ref": "upstream-test/scripting-docstrfmt-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\nuv run --python 3.13 --group test pytest -q"
+ },
+ {
+  "name": "rules_jest without the change",
+  "ref": "upstream-test/scripting-jest-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "bazel test //jest/tests/case17:all\npython3 -c \"p='jest/tests/case17/BUILD.bazel'; s=open(p).read(); a=s.index('# Case 17a'); b=s.index('# Case 17b'); open(p,'w').write(s[:a]+s[b:])\" && bazel test //jest/tests/case17:all"
+ },
+ {
+  "name": "ansible-lint config",
+  "ref": "upstream-test/scripting-al-config",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e py313"
+ },
+ {
+  "name": "ansible-lint become",
+  "ref": "upstream-test/scripting-al-become",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e py313"
+ },
+ {
+  "name": "ansible-lint syntax",
+  "ref": "upstream-test/scripting-al-syntax",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e py313"
+ },
+ {
+  "name": "ansible-lint config without the change",
+  "ref": "upstream-test/scripting-al-config-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e py313"
+ },
+ {
+  "name": "ansible-lint syntax without the change",
+  "ref": "upstream-test/scripting-al-syntax-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\nuvx --python 3.13 --with tox-uv tox -e py313 -- -q test/rules/test_syntax_check.py"
+ },
+ {
+  "name": "ansible-lint become without the change",
+  "ref": "upstream-test/scripting-al-become",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "pipx install uv\ngit config user.name t && git config user.email t@example.com && git tag -a v26.12.0 -m v26.12.0\npython3 -c \"p='src/ansiblelint/rules/schema.py'; s=open(p).read(); a='        if \\\"become_method\\\" not in data:\\n            return results\\n'; assert a in s; open(p,'w').write(s.replace(a,''))\" && git diff --stat\nuvx --python 3.13 --with tox-uv tox -e py313 -- -q src/ansiblelint/rules/schema.py"
+ }
+]
