@@ -29,6 +29,7 @@ func stdlib(args []string) error {
 	// process the args
 	flags := flag.NewFlagSet("stdlib", flag.ExitOnError)
 	goenv := envFlags(flags)
+	ccenv := ccEnvFlags(flags)
 	var srcs multiFlag
 	flags.Var(&srcs, "src", "Go SDK source file")
 	out := flags.String("out", "", "Path to output go root")
@@ -47,6 +48,9 @@ func stdlib(args []string) error {
 		return err
 	}
 	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+		return err
+	}
+	if err := ccenv.set(); err != nil {
 		return err
 	}
 	goroot := os.Getenv("GOROOT")

@@ -106,6 +106,11 @@ type goListPackage struct {
 	DepsErrors []*flatPackagesError // errors loading dependencies
 }
 
+// stdlibCachePlaceholder stands for the path of the cache directory in the
+// output, since the path seen by this action may be a mapped one. Keep in sync
+// with _CACHE_PLACEHOLDER in go/private/actions/stdlib.bzl.
+const stdlibCachePlaceholder = "__GO_BAZEL_STDLIB_CACHE__"
+
 var rulesGoStdlibPrefix string
 
 func init() {
@@ -202,6 +207,7 @@ func stdliblist(args []string) error {
 	// process the args
 	flags := flag.NewFlagSet("stdliblist", flag.ExitOnError)
 	goenv := envFlags(flags)
+	ccenv := ccEnvFlags(flags)
 	var srcs multiFlag
 	flags.Var(&srcs, "src", "Go SDK source file")
 	out := flags.String("out", "", "Path to output go list json")
@@ -212,6 +218,9 @@ func stdliblist(args []string) error {
 		return err
 	}
 	if err := goenv.checkFlagsAndSetGoroot(); err != nil {
+		return err
+	}
+	if err := ccenv.set(); err != nil {
 		return err
 	}
 
@@ -296,7 +305,7 @@ func stdliblist(args []string) error {
 	decoder := json.NewDecoder(jsonData)
 	pathReplaceFn := func(s string) string {
 		if strings.HasPrefix(s, absCachePath) {
-			return strings.Replace(s, absCachePath, filepath.Join("__BAZEL_EXECROOT__", *cachePath), 1)
+			return strings.Replace(s, absCachePath, stdlibCachePlaceholder, 1)
 		}
 
 		return s

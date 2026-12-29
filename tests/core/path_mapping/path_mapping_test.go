@@ -17,8 +17,12 @@ package pathmapping_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bazelbuild/rules_go/go/tools/bazel_testing"
@@ -29,6 +33,9 @@ func TestMain(m *testing.M) {
 		Main: `
 -- BUILD.bazel --
 load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+load(":stdlib_list.bzl", "stdlib_list")
+
+stdlib_list(name = "stdlib_list")
 
 go_library(
     name = "hello_lib",
@@ -39,6 +46,23 @@ go_library(
 go_binary(
     name = "hello",
     embed = [":hello_lib"],
+)
+
+-- stdlib_list.bzl --
+load("@io_bazel_rules_go//go/private:providers.bzl", "GoStdLib")
+
+def _stdlib_list_impl(ctx):
+    stdlib = ctx.attr._stdlib[GoStdLib]
+    return [DefaultInfo(files = depset([stdlib._list_json], transitive = [stdlib.cache_dir]))]
+
+stdlib_list = rule(
+    implementation = _stdlib_list_impl,
+    attrs = {
+        "_stdlib": attr.label(
+            default = "@io_bazel_rules_go//:stdlib",
+            providers = [GoStdLib],
+        ),
+    },
 )
 
 -- hello.go --
@@ -62,30 +86,116 @@ func TestSdkArgIsPathMapped(t *testing.T) {
 	cases := []struct {
 		mnemonic string
 		target   string
+		// generated is a flag with the path of a generated file, if any.
+		generated string
 	}{
-		{"GoCompilePkg", "//:hello_lib"},
-		{"GoInfo", "@io_bazel_rules_go//:go_info"},
+		{"GoCompilePkg", "//:hello_lib", "-goroot"},
+		{"GoInfo", "@io_bazel_rules_go//:go_info", ""},
+		{"GoStdlib", "@io_bazel_rules_go//:stdlib", "-out"},
+		{"GoStdlibList", "@io_bazel_rules_go//:stdlib", "-out"},
 	}
 	for _, c := range cases {
 		t.Run(c.mnemonic, func(t *testing.T) {
 			stripped := aqueryArgs(t, c.mnemonic, c.target, "--experimental_output_paths=strip")
 			assertPathMapped(t, stripped, "-sdk")
-			// GoInfo does not pass -goroot; only assert it for actions that do.
-			if _, ok := flagValue(stripped, "-goroot"); ok {
-				assertPathMapped(t, stripped, "-goroot")
-				// Sanity check: without path mapping, -goroot points to a
+			if c.generated != "" {
+				assertPathMapped(t, stripped, c.generated)
+				// Sanity check: without path mapping, the flag points to a
 				// bazel-out path with a real config segment. This makes sure
 				// the regex used by assertPathMapped would actually catch a
-				// regression if -goroot (or -sdk) stopped being path mapped.
+				// regression if the flag (or -sdk) stopped being path mapped.
 				unstripped := aqueryArgs(t, c.mnemonic, c.target)
-				assertMatchesConfigSegment(t, unstripped, "-goroot")
+				assertMatchesConfigSegment(t, unstripped, c.generated)
 			}
 		})
 	}
 }
 
+// TestStdlibCCEnvIsPathMapped checks that output directories in the flags of the
+// C toolchain are passed to the standard library's actions in a way that doesn't
+// depend on the configuration.
+func TestStdlibCCEnvIsPathMapped(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the standard library may be built without cgo")
+	}
+	for _, mnemonic := range []string{"GoStdlib", "GoStdlibList"} {
+		t.Run(mnemonic, func(t *testing.T) {
+			stdlib := "@io_bazel_rules_go//:stdlib"
+			out, ok := flagValue(aqueryArgs(t, mnemonic, stdlib), "-out")
+			if !ok {
+				t.Fatal("flag -out not found")
+			}
+			outputDir := strings.Join(strings.SplitN(out, "/", 3)[:2], "/")
+			args := aqueryArgs(t, mnemonic, stdlib,
+				"--experimental_output_paths=strip",
+				"--linkopt=-L"+outputDir+"/bin/libs",
+				"--linkopt=-Lbazel-out/without_inputs/bin/libs")
+			val, ok := flagValue(args, "-cc_env")
+			if !ok {
+				t.Fatalf("flag -cc_env not found in args %v", args)
+			}
+			if !strings.HasPrefix(val, "CGO_LDFLAGS=") {
+				t.Fatalf("got -cc_env %q, want CGO_LDFLAGS", val)
+			}
+			for _, want := range []string{
+				"-L__GO_BAZEL_OUTPUT_DIR_0__/bin/libs",
+				"-Lbazel-out/without_inputs/bin/libs",
+			} {
+				if !strings.Contains(val, want) {
+					t.Errorf("got -cc_env %q, want %s in it", val, want)
+				}
+			}
+			assertPathMapped(t, args, "-output_dir_file")
+		})
+	}
+}
+
+// TestStdlibListNamesExistingFiles checks that the package list for
+// gopackagesdriver has the real paths of the files in the cache directory, not
+// the mapped ones that only exist while the action runs.
+func TestStdlibListNamesExistingFiles(t *testing.T) {
+	flag := "--experimental_output_paths=strip"
+	if err := bazel_testing.RunBazel("build", flag, "//:stdlib_list"); err != nil {
+		t.Fatal(err)
+	}
+	execRoot, err := bazel_testing.BazelOutput("info", flag, "execution_root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := bazel_testing.BazelOutput("cquery", flag, "--output=files", "//:stdlib_list")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := strings.TrimSpace(string(execRoot))
+	var list []byte
+	for _, file := range strings.Fields(string(files)) {
+		if strings.HasSuffix(file, "/stdlib.pkg.json") {
+			if list, err = os.ReadFile(filepath.Join(root, file)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if list == nil {
+		t.Fatalf("no stdlib.pkg.json in %s", files)
+	}
+	if strings.Contains(string(list), "__GO_BAZEL_") {
+		t.Error("the package list contains a placeholder of the builder")
+	}
+	named := regexp.MustCompile(`"__BAZEL_EXECROOT__/([^"]*)"`).FindAllStringSubmatch(string(list), -1)
+	if len(named) == 0 && runtime.GOOS != "windows" {
+		t.Error("the package list names no file generated by cgo")
+	}
+	for _, match := range named {
+		path := strings.ReplaceAll(match[1], `\\`, "/")
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 // aqueryArgs runs bazel aquery --output=jsonproto and returns the arguments
-// of the (single) matching action.
+// of the (single) matching action in the target configuration. The target may also
+// be in the exec configuration if an earlier command analyzed it there.
 func aqueryArgs(t *testing.T, mnemonic, target string, extraFlags ...string) []string {
 	t.Helper()
 	cmd := []string{
@@ -102,16 +212,31 @@ func aqueryArgs(t *testing.T, mnemonic, target string, extraFlags ...string) []s
 	}
 	var parsed struct {
 		Actions []struct {
-			Arguments []string `json:"arguments"`
+			Arguments       []string `json:"arguments"`
+			ConfigurationID int      `json:"configurationId"`
 		} `json:"actions"`
+		Configurations []struct {
+			ID     int  `json:"id"`
+			IsTool bool `json:"isTool"`
+		} `json:"configuration"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		t.Fatalf("failed to decode aquery output: %v\n%s", err, out)
 	}
-	if len(parsed.Actions) != 1 {
-		t.Fatalf("expected 1 %s action for %s, got %d", mnemonic, target, len(parsed.Actions))
+	isTool := map[int]bool{}
+	for _, c := range parsed.Configurations {
+		isTool[c.ID] = c.IsTool
 	}
-	return parsed.Actions[0].Arguments
+	var matching [][]string
+	for _, action := range parsed.Actions {
+		if !isTool[action.ConfigurationID] {
+			matching = append(matching, action.Arguments)
+		}
+	}
+	if len(matching) != 1 {
+		t.Fatalf("expected 1 %s action for %s, got %d", mnemonic, target, len(matching))
+	}
+	return matching[0]
 }
 
 // assertPathMapped verifies that the value following the given flag does not

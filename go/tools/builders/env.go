@@ -40,6 +40,50 @@ var (
 	cgoAbsPlaceholder = "__GO_BAZEL_CC_PLACEHOLDER__"
 )
 
+// outputDirPlaceholder stands for the output directory, such as
+// "bazel-out/<configuration>", of the n-th file in ccEnv.files in the variables
+// of ccEnv. Keep in sync with _OUTPUT_DIR_PLACEHOLDER in
+// go/private/actions/stdlib.bzl.
+const outputDirPlaceholder = "__GO_BAZEL_OUTPUT_DIR_%d__"
+
+// ccEnv holds the environment variables for the C toolchain that name output
+// directories. They are passed as flags since Bazel can't map the paths in the
+// values of environment variables.
+type ccEnv struct {
+	vars, files multiFlag
+}
+
+// ccEnvFlags registers the flags of ccEnv. Call set after parsing them.
+func ccEnvFlags(flags *flag.FlagSet) *ccEnv {
+	env := &ccEnv{}
+	flags.Var(&env.vars, "cc_env", "NAME=value of an environment variable for the C toolchain, with placeholders for output directories")
+	flags.Var(&env.files, "output_dir_file", "Path to a file in the output directory that the next placeholder stands for")
+	return env
+}
+
+// set sets the environment variables of e with the actual output directories.
+func (e *ccEnv) set() error {
+	var replacements []string
+	for i, file := range e.files {
+		segments := strings.SplitN(file, "/", 3)
+		if len(segments) != 3 {
+			return fmt.Errorf("-output_dir_file %s is not in an output directory", file)
+		}
+		replacements = append(replacements, fmt.Sprintf(outputDirPlaceholder, i), segments[0]+"/"+segments[1])
+	}
+	replacer := strings.NewReplacer(replacements...)
+	for _, v := range e.vars {
+		name, value, ok := strings.Cut(v, "=")
+		if !ok {
+			return fmt.Errorf("-cc_env %q is not of the form NAME=value", v)
+		}
+		if err := os.Setenv(name, replacer.Replace(value)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // env holds a small amount of Go environment and toolchain information
 // which is common to multiple builders. Most Bazel-agnostic build information
 // is collected in go/build.Default though.

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -97,6 +98,27 @@ func TestTransformArgs(t *testing.T) {
 				t.Errorf("got %v, want %v", args, tc.expected)
 			}
 		})
+	}
+}
+
+func TestCCEnv(t *testing.T) {
+	t.Setenv("CC", "")
+	t.Setenv("CGO_LDFLAGS", "")
+	env := &ccEnv{
+		vars: multiFlag{
+			"CC=__GO_BAZEL_OUTPUT_DIR_1__/bin/clang",
+			"CGO_LDFLAGS=-L__GO_BAZEL_OUTPUT_DIR_0__/bin/libs -Wl,-rpath,__GO_BAZEL_OUTPUT_DIR_1__/bin/crt,-z,now -Lbazel-out/other/bin -Lexternal/libs",
+		},
+		files: multiFlag{"bazel-out/target/bin/libs/libc.so", "bazel-out/exec/bin/clang"},
+	}
+	if err := env.set(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := os.Getenv("CC"), "bazel-out/exec/bin/clang"; got != want {
+		t.Errorf("got CC %s, want %s", got, want)
+	}
+	if got, want := os.Getenv("CGO_LDFLAGS"), "-Lbazel-out/target/bin/libs -Wl,-rpath,bazel-out/exec/bin/crt,-z,now -Lbazel-out/other/bin -Lexternal/libs"; got != want {
+		t.Errorf("got CGO_LDFLAGS %s, want %s", got, want)
 	}
 }
 

@@ -33,6 +33,18 @@ load(
 )
 load("//go/private/actions:utils.bzl", "quote_opts")
 
+# Stands for an output directory, "bazel-out/<configuration>", in the
+# environment variables passed to the builder. Keep in sync with
+# outputDirPlaceholder in go/tools/builders/env.go.
+_OUTPUT_DIR_PLACEHOLDER = "__GO_BAZEL_OUTPUT_DIR_{}__"
+
+# Stands for the cache directory in the package list written by the builder.
+# Keep in sync with stdlibCachePlaceholder in go/tools/builders/stdliblist.go.
+_CACHE_PLACEHOLDER = "__GO_BAZEL_STDLIB_CACHE__"
+
+# Characters that end the name of an output directory in a flag.
+_OUTPUT_DIR_DELIMITERS = "/ \t\n,:;=\"'"
+
 def emit_stdlib(go):
     """Returns a standard library for the target configuration.
 
@@ -50,10 +62,12 @@ def _build_stdlib_list_json(go):
     sdk = go.sdk
 
     out = go.declare_file(go, "stdlib.pkg.json")
+    template = go.declare_file(go, "stdlib.pkg.json.tpl")
     cache_dir = go.declare_directory(go, "gocache")
     args = go.builder_args(go, "stdliblist")
+    env = _build_env(go, args, cache_dir)
     args.add_all(sdk.srcs, before_each = "-src")
-    args.add("-out", out)
+    args.add("-out", template)
     args.add_all("-cache", [cache_dir], expand_directories = False)
     if go.export_stdlib:
         args.add("-export", go.export_stdlib)
@@ -65,23 +79,68 @@ def _build_stdlib_list_json(go):
 
     go.actions.run(
         inputs = depset(inputs_direct, transitive = inputs_transitive),
-        outputs = [out, cache_dir],
+        outputs = [template, cache_dir],
         mnemonic = "GoStdlibList",
         executable = go.toolchain._builder,
         arguments = [args],
-        env = _build_env(go),
+        env = env,
         toolchain = GO_TOOLCHAIN_LABEL,
-        execution_requirements = _stdlib_execution_requirements(go),
+        execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
+    )
+
+    # The builder only sees the mapped path of the cache directory, but the
+    # package list is read outside of actions and has to name the real one.
+    go.actions.expand_template(
+        template = template,
+        output = out,
+        substitutions = {_CACHE_PLACEHOLDER: "__BAZEL_EXECROOT__/" + cache_dir.path},
     )
     return out, cache_dir
 
-def _stdlib_execution_requirements(go):
-    # Non-pure stdlib actions run cgo and pass C toolchain paths through
-    # CGO_CFLAGS/CGO_LDFLAGS. Bazel does not path-map environment values.
-    return SUPPORTS_PATH_MAPPING_REQUIREMENT if go.mode.pure else {}
+def _output_dir_placeholder(go, args, placeholders, dir, output):
+    """Returns the placeholder for dir and tells the builder what it stands for."""
+    if dir not in placeholders:
+        # Without a file there, the action has no input in the directory. The
+        # builder doesn't need the mapped path then.
+        placeholders[dir] = dir
+        for file in [output] + go.cc_toolchain_files.to_list():
+            if file.path.startswith(dir + "/"):
+                index = len([p for d, p in placeholders.items() if d != p])
+                placeholders[dir] = _OUTPUT_DIR_PLACEHOLDER.format(index)
+                args.add_all("-output_dir_file", [file], expand_directories = False)
+                break
+    return placeholders[dir]
 
-def _build_env(go):
-    env = go.env
+def _map_output_dirs(go, args, env, output):
+    """Moves the variables that name output directories from env to args.
+
+    Path mapping can't map the values of environment variables. The values get a
+    placeholder for each output directory, which the builder replaces with the
+    output directory of a file that is passed as an argument.
+    """
+    output_root = output.path.partition("/")[0] + "/"
+    placeholders = {}
+    for name, value in env.items():
+        if output_root not in value:
+            continue
+        parts = value.split(output_root)
+        mapped = parts[0]
+        for part in parts[1:]:
+            end = min([
+                index
+                for index in [part.find(c) for c in _OUTPUT_DIR_DELIMITERS.elems()]
+                if index >= 0
+            ] + [len(part)])
+            mapped += _output_dir_placeholder(go, args, placeholders, output_root + part[:end], output) + part[end:]
+        args.add("-cc_env", "{}={}".format(name, mapped))
+        env.pop(name)
+
+def _build_env(go, args, output):
+    """Returns the environment of a builder action that writes output.
+
+    Variables that name output directories are added to args instead.
+    """
+    env = dict(go.env_for_path_mapping)
 
     if go.mode.pure:
         env.update({"CGO_ENABLED": "0"})
@@ -104,6 +163,7 @@ def _build_env(go):
         "CGO_LDFLAGS": " ".join(ldflags),
     })
 
+    _map_output_dirs(go, args, env, output)
     return env
 
 def _dirname(file):
@@ -112,6 +172,7 @@ def _dirname(file):
 def _build_stdlib(go):
     pkg = go.declare_directory(go, path = "pkg")
     args = go.builder_args(go, "stdlib")
+    env = _build_env(go, args, pkg)
 
     # Use a file rather than pkg.dirname as the latter is just a string and thus
     # not subject to path mapping.
@@ -154,9 +215,9 @@ def _build_stdlib(go):
         mnemonic = "GoStdlib",
         executable = go.toolchain._builder,
         arguments = [args],
-        env = _build_env(go),
+        env = env,
         toolchain = GO_TOOLCHAIN_LABEL,
-        execution_requirements = _stdlib_execution_requirements(go),
+        execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT,
     )
     list_json, cache_dir = _build_stdlib_list_json(go)
     return GoStdLib(
