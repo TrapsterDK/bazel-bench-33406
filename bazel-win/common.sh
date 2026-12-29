@@ -1,14 +1,22 @@
-P=$(cygpath -m "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")
+P=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ "$RUNNER_OS" = Windows ]; then
+  P=$(cygpath -m "$P")
+  startup=(--output_user_root=C:/b)
+  shared=C:/b
+else
+  startup=()
+  shared=$HOME/shared
+fi
 bz() {
   local cmd=$1
   shift
-  bazel --output_user_root=C:/b "$cmd" --color=no --curses=no --noannounce_rc \
+  bazel ${startup[@]+"${startup[@]}"} "$cmd" --color=no --curses=no --noannounce_rc \
     --show_progress_rate_limit=60 --verbose_failures --copt=-w --host_copt=-w \
-    --repository_cache=C:/b/repo_cache "$@"
+    --repository_cache="$shared/repo_cache" "$@"
 }
 tests() {
   bz test --test_output=errors --keep_going \
-    --test_env=REPOSITORY_CACHE=C:/b/repo_cache --test_env=TEST_INSTALL_BASE=C:/b/install_base \
+    --test_env=REPOSITORY_CACHE="$shared/repo_cache" --test_env=TEST_INSTALL_BASE="$shared/install_base" \
     --test_env=BAZEL_SH --test_env=BAZEL_VC --test_env=JAVA_HOME "$@"
 }
 variant() {

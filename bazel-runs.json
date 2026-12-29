@@ -1,32 +1,16 @@
 [
  {
-  "name": "launcher A",
+  "name": "cheaper windows-2022",
   "repo": "bazelbuild/bazel",
   "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "launcher"
+  "script": "cheaper",
+  "os": "windows-2022"
  },
  {
-  "name": "launcher B",
+  "name": "cheaper macos-15",
   "repo": "bazelbuild/bazel",
   "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "launcher"
- },
- {
-  "name": "symlinks",
-  "repo": "bazelbuild/bazel",
-  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "symlinks"
- },
- {
-  "name": "worker",
-  "repo": "bazelbuild/bazel",
-  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "worker"
- },
- {
-  "name": "share",
-  "repo": "bazelbuild/bazel",
-  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "share"
+  "script": "cheaper",
+  "os": "macos-15"
  }
 ]

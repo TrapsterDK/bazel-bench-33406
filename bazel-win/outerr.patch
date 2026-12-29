@@ -1,0 +1,147 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/util/io/FileOutErr.java b/src/main/java/com/google/devtools/build/lib/util/io/FileOutErr.java
+index 506956f444d..f411f5d7671 100644
+--- a/src/main/java/com/google/devtools/build/lib/util/io/FileOutErr.java
++++ b/src/main/java/com/google/devtools/build/lib/util/io/FileOutErr.java
+@@ -374,6 +374,13 @@ public class FileOutErr extends OutErr {
+     private String error;
+     private Long cachedSize;
+ 
++    /**
++     * Whether the file may have been created by this stream or by a caller that got its path. If
++     * not, a file at that path is left over from elsewhere and is neither read nor deleted. This is
++     * never reset, as a caller can keep the path and write to it again after {@link #clear}.
++     */
++    private boolean mayHaveBeenCreated;
++
+     protected FileRecordingOutputStream(Path outputFile) {
+       this.outputFile = outputFile;
+       this.cachedSize = 0L;
+@@ -399,6 +406,7 @@ public class FileOutErr extends OutErr {
+ 
+     private synchronized void markDirty() {
+       cachedSize = null;
++      mayHaveBeenCreated = true;
+     }
+ 
+     private OutputStream getOutputStream() throws IOException {
+@@ -417,7 +425,10 @@ public class FileOutErr extends OutErr {
+     public synchronized void clear() throws IOException {
+       close();
+       outputStream = null;
+-      outputFile.delete();
++      // Most actions write no output, so avoid a file system operation for them.
++      if (mayHaveBeenCreated) {
++        outputFile.delete();
++      }
+       cachedSize = 0L;
+     }
+ 
+@@ -444,8 +455,10 @@ public class FileOutErr extends OutErr {
+       byte[] bytes = null;
+       synchronized (this) {
+         try {
+-          bytes = FileSystemUtils.readContent(outputFile);
+-          cachedSize = (long) bytes.length;
++          if (mayHaveBeenCreated) {
++            bytes = FileSystemUtils.readContent(outputFile);
++            cachedSize = (long) bytes.length;
++          }
+         } catch (FileNotFoundException e) {
+           cachedSize = 0L;
+         } catch (IOException ex) {
+@@ -485,13 +498,15 @@ public class FileOutErr extends OutErr {
+     @Override
+     void dumpOut(OutputStream out) {
+       synchronized (this) {
+-        try (InputStream in = outputFile.getInputStream()) {
+-          ByteStreams.copy(in, out);
+-          out.flush();
+-        } catch (FileNotFoundException e) {
+-          cachedSize = 0L;
+-        } catch (IOException ex) {
+-          recordError(ex);
++        if (mayHaveBeenCreated) {
++          try (InputStream in = outputFile.getInputStream()) {
++            ByteStreams.copy(in, out);
++            out.flush();
++          } catch (FileNotFoundException e) {
++            cachedSize = 0L;
++          } catch (IOException ex) {
++            recordError(ex);
++          }
+         }
+       }
+ 
+diff --git a/src/test/java/com/google/devtools/build/lib/util/io/FileOutErrTest.java b/src/test/java/com/google/devtools/build/lib/util/io/FileOutErrTest.java
+index 2aec0e1a014..304e3cd6afc 100644
+--- a/src/test/java/com/google/devtools/build/lib/util/io/FileOutErrTest.java
++++ b/src/test/java/com/google/devtools/build/lib/util/io/FileOutErrTest.java
+@@ -165,6 +165,68 @@ public class FileOutErrTest {
+     assertThat(os.hadError()).isFalse();
+   }
+ 
++  @Test
++  public void clear_unusedOutput_doesNotDeleteFiles() throws Exception {
++    FileSystem fs =
++        new InMemoryFileSystem(DigestHashFunction.SHA256) {
++          @Override
++          public boolean delete(PathFragment path) throws IOException {
++            throw new AssertionError("Unexpected deletion: " + path);
++          }
++        };
++    FileOutErr outErr = new FileOutErr(fs.getPath("/stdout"), fs.getPath("/stderr"));
++
++    assertThat(outErr.hasRecordedOutput()).isFalse();
++    outErr.clearOut();
++    outErr.clearErr();
++
++    assertThat(outErr.hasRecordedOutput()).isFalse();
++  }
++
++  @Test
++  public void clear_emptyFileCreatedOutOfBand_deletesFile() throws Exception {
++    FileRecordingOutputStream os = newFileRecordingOutputStream("/some-file.txt");
++    Path path = os.getFile();
++    path.getOutputStream().close();
++    // Caches the size 0, although the file exists.
++    assertThat(os.hasRecordedOutput()).isFalse();
++
++    os.clear();
++
++    assertThat(path.exists()).isFalse();
++  }
++
++  @Test
++  public void clear_fileCreatedAgainThroughSamePath_deletesFile() throws Exception {
++    FileRecordingOutputStream os = newFileRecordingOutputStream("/some-file.txt");
++    Path path = os.getFile();
++    os.clear();
++    path.getOutputStream().close();
++
++    os.clear();
++
++    assertThat(path.exists()).isFalse();
++  }
++
++  @Test
++  public void clear_unusedOutputWithFileFromEarlierRun_isNotRead() throws Exception {
++    // Left behind, for example by a server that was killed while it downloaded stderr.
++    Path staleFile = fs.getPath("/stderr");
++    try (OutputStream writer = staleFile.getOutputStream()) {
++      writer.write("stale".getBytes(StandardCharsets.ISO_8859_1));
++    }
++    FileOutErr outErr = new FileOutErr(fs.getPath("/stdout"), staleFile);
++    outErr.clearErr();
++    outErr.getOutputStream().write("fresh".getBytes(StandardCharsets.ISO_8859_1));
++    FileOutErr target = new FileOutErr(fs.getPath("/target-out"), fs.getPath("/target-err"));
++
++    FileOutErr.dump(outErr, target);
++
++    assertThat(target.outAsLatin1()).isEqualTo("fresh");
++    assertThat(target.errAsLatin1()).isEmpty();
++    assertThat(outErr.errAsLatin1()).isEmpty();
++  }
++
+   @Test
+   public void testFileRecordingOutputStream_errorDuringSizeCheck() throws Exception {
+     fs.getPath("/dir").createDirectory();
