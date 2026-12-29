@@ -1,0 +1,33 @@
+load("@rules_fortran//fortran:defs.bzl", "fortran_library", "fortran_test")
+
+fortran_library(
+    name = "arithmetic",
+    srcs = ["arithmetic.f90"],
+)
+
+fortran_library(
+    name = "calculator",
+    srcs = ["calculator.f90"],
+    deps = [":arithmetic"],
+)
+
+# Scenario: a library uses the module of another library
+# Given a fortran_library whose module adds two integers
+# And a second fortran_library that calls that module
+# When a test here depends only on the second library
+# Then both libraries compile and the test gets 42 from the second library
+fortran_test(
+    name = "calculator_test",
+    srcs = ["calculator_test.f90"],
+    deps = [":calculator"],
+)
+
+# Scenario: a library in another repo uses includes
+# Given a fortran_library in @smoke_dep with includes and an INCLUDE file
+# When a test here depends on it
+# Then the library compiles and the test reads the included constant
+fortran_test(
+    name = "physics_test",
+    srcs = ["physics_test.f90"],
+    deps = ["@smoke_dep//physics"],
+)

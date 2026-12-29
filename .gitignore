@@ -1,0 +1,37 @@
+# Bazel
+/bazel-*
+.bazelrc.local
+MODULE.bazel.lock
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+*.o
+*.mod
+*.a
+*.so
+*.dylib
+*.dll
+
+# Temporary files
+*.tmp
+*.bak
+.*.sw[op]
+
+# VitePress
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/reference/api.md
+docs/package-lock.json
+# nested workspace convenience symlinks
+e2e/smoke/bazel-*

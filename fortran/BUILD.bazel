@@ -1,0 +1,78 @@
+"""Fortran rules for Bazel."""
+
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# Toolchain type for Fortran compilation
+toolchain_type(name = "toolchain_type")
+
+# Public API
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+    deps = ["//fortran/private:rules"],
+)
+
+# one load file per symbol, same symbols as defs.bzl
+bzl_library(
+    name = "per_symbol",
+    srcs = [
+        "fortran_binary.bzl",
+        "fortran_import.bzl",
+        "fortran_info.bzl",
+        "fortran_library.bzl",
+        "fortran_test.bzl",
+    ],
+    deps = ["//fortran/private:rules"],
+)
+
+bzl_library(
+    name = "repositories",
+    srcs = ["repositories.bzl"],
+    deps = ["//fortran/private:release_tag"],
+)
+
+bzl_library(
+    name = "extensions",
+    srcs = ["extensions.bzl"],
+    deps = [":repositories"],
+)
+
+bzl_library(
+    name = "toolchain",
+    srcs = ["toolchain.bzl"],
+    deps = [
+        "//fortran/private:macos",
+        "//fortran/private:providers",
+        "@rules_cc//cc/common:cc_common",  # for stardoc
+        "@rules_cc//cc/common:cc_info",  # for stardoc
+    ],
+)
+
+# For distribution
+filegroup(
+    name = "bzl_srcs",
+    srcs = glob(["**/*.bzl"]),
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["*"]) + [
+        "//fortran/private:srcs",
+        "//fortran/private/tools:srcs",
+        "//fortran/toolchains:srcs",
+    ],
+)
+
+exports_files([
+    "defs.bzl",
+    "fortran_binary.bzl",
+    "fortran_import.bzl",
+    "fortran_info.bzl",
+    "fortran_library.bzl",
+    "fortran_test.bzl",
+    "repositories.bzl",
+    "extensions.bzl",
+    "toolchain.bzl",
+])

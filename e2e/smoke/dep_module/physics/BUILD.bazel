@@ -1,0 +1,10 @@
+# per-rule load file on purpose; the main smoke module loads from defs.bzl
+load("@rules_fortran//fortran:fortran_library.bzl", "fortran_library")
+
+fortran_library(
+    name = "physics",
+    srcs = ["physics.f90"],
+    hdrs = ["include/constants.inc"],
+    includes = ["include"],
+    visibility = ["//visibility:public"],
+)

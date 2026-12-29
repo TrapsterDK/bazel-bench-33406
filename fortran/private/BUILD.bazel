@@ -1,0 +1,55 @@
+"""Private implementation for rules_fortran."""
+
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
+package(default_visibility = ["//fortran:__subpackages__"])
+
+bzl_library(
+    name = "macos",
+    srcs = ["macos.bzl"],
+)
+
+bzl_library(
+    name = "release_tag",
+    srcs = ["release_tag.bzl"],
+)
+
+bzl_library(
+    name = "providers",
+    srcs = ["providers.bzl"],
+)
+
+bzl_library(
+    name = "compile",
+    srcs = ["compile.bzl"],
+    deps = [
+        ":providers",
+        "@rules_cc//cc:find_cc_toolchain_bzl",  # for stardoc
+        "@rules_cc//cc/common:cc_info",  # for stardoc
+    ],
+)
+
+bzl_library(
+    name = "rules",
+    srcs = [
+        "cc_info.bzl",
+        "executable.bzl",
+        "fortran_binary.bzl",
+        "fortran_import.bzl",
+        "fortran_library.bzl",
+        "fortran_test.bzl",
+    ],
+    deps = [
+        ":compile",
+        ":providers",
+        "@rules_cc//cc:find_cc_toolchain_bzl",  # for stardoc
+        "@rules_cc//cc/common:cc_common",  # for stardoc
+        "@rules_cc//cc/common:cc_info",  # for stardoc
+    ],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["**/*"]),
+    visibility = ["//visibility:public"],
+)

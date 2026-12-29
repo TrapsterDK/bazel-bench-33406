@@ -1,0 +1,261 @@
+"""Fortran toolchain definitions using prebuilt LLVM/Flang binaries."""
+
+load("@flang_macos_sdk//:sdk.bzl", "MACOS_SDK")
+load("//fortran:toolchain.bzl", "fortran_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+# flang finds libSystem, the sdk version and -syslibroot from -isysroot; the
+# minimum macos version comes from the cc toolchain (see fortran_toolchain)
+_MACOS_SDK_FLAGS = ["-isysroot", MACOS_SDK] if MACOS_SDK else []
+
+# ===== Linux x86_64 Toolchain =====
+
+fortran_toolchain(
+    name = "linux_x86_64_toolchain_impl",
+    archiver = "@flang_linux_x86_64//:llvm-ar",
+    compiler = "@flang_linux_x86_64//:flang-new",
+    compiler_flags = [
+        # "-Wall",
+        # "-Wextra",
+        "-pedantic",
+    ],
+    linker = "@flang_linux_x86_64//:flang-new",
+    linker_flags = [
+        "-lm",
+        "-lpthread",
+    ],
+    module_flag_format = "-J{}",
+    runtime_libraries = ["@flang_linux_x86_64//:runtime_libraries"],
+    tool_deps = ["@flang_linux_x86_64//:compiler_files"],
+)
+
+toolchain(
+    name = "linux_x86_64_toolchain",
+    exec_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":linux_x86_64_toolchain_impl",
+    toolchain_type = "//fortran:toolchain_type",
+)
+
+# ===== Linux aarch64 Toolchain =====
+
+fortran_toolchain(
+    name = "linux_aarch64_toolchain_impl",
+    archiver = "@flang_linux_aarch64//:llvm-ar",
+    compiler = "@flang_linux_aarch64//:flang-new",
+    compiler_flags = [
+        # "-Wall",
+        # "-Wextra",
+        "-pedantic",
+    ],
+    linker = "@flang_linux_aarch64//:flang-new",
+    linker_flags = [
+        "-lm",
+        "-lpthread",
+    ],
+    module_flag_format = "-J{}",
+    runtime_libraries = ["@flang_linux_aarch64//:runtime_libraries"],
+    tool_deps = ["@flang_linux_aarch64//:compiler_files"],
+)
+
+toolchain(
+    name = "linux_aarch64_toolchain",
+    exec_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    toolchain = ":linux_aarch64_toolchain_impl",
+    toolchain_type = "//fortran:toolchain_type",
+)
+
+# ===== macOS x86_64 Toolchain =====
+
+fortran_toolchain(
+    name = "macos_x86_64_toolchain_impl",
+    archiver = "@flang_macos_x86_64//:llvm-ar",
+    compiler = "@flang_macos_x86_64//:flang-new",
+    compiler_flags = [
+        # "-Wall",
+        # "-Wextra",
+        "-pedantic",
+    ] + _MACOS_SDK_FLAGS,
+    linker = "@flang_macos_x86_64//:flang-new",
+    linker_flags = _MACOS_SDK_FLAGS + [
+        "-lm",
+        "-lpthread",
+    ],
+    module_flag_format = "-J{}",
+    runtime_libraries = ["@flang_macos_x86_64//:runtime_libraries"],
+    tool_deps = ["@flang_macos_x86_64//:compiler_files"],
+)
+
+toolchain(
+    name = "macos_x86_64_toolchain",
+    exec_compatible_with = [
+        "@platforms//os:macos",
+        "@platforms//cpu:x86_64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:macos",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":macos_x86_64_toolchain_impl",
+    toolchain_type = "//fortran:toolchain_type",
+)
+
+# ===== macOS aarch64 (Apple Silicon) Toolchain =====
+
+fortran_toolchain(
+    name = "macos_aarch64_toolchain_impl",
+    archiver = "@flang_macos_aarch64//:llvm-ar",
+    compiler = "@flang_macos_aarch64//:flang-new",
+    compiler_flags = [
+        # "-Wall",
+        # "-Wextra",
+        "-pedantic",
+    ] + _MACOS_SDK_FLAGS,
+    linker = "@flang_macos_aarch64//:flang-new",
+    linker_flags = _MACOS_SDK_FLAGS + [
+        "-lm",
+        "-lpthread",
+    ],
+    module_flag_format = "-J{}",
+    runtime_libraries = ["@flang_macos_aarch64//:runtime_libraries"],
+    tool_deps = ["@flang_macos_aarch64//:compiler_files"],
+)
+
+toolchain(
+    name = "macos_aarch64_toolchain",
+    exec_compatible_with = [
+        "@platforms//os:macos",
+        "@platforms//cpu:aarch64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:macos",
+        "@platforms//cpu:aarch64",
+    ],
+    toolchain = ":macos_aarch64_toolchain_impl",
+    toolchain_type = "//fortran:toolchain_type",
+)
+
+# ===== Windows x86_64 Toolchain =====
+
+# the msvc c runtime of the build, read the way the cc toolchain reads it:
+# --features=static_link_msvcrt picks the static one, -c dbg its debug build
+config_setting(
+    name = "msvc_static_crt",
+    values = {"features": "static_link_msvcrt"},
+)
+
+config_setting(
+    name = "msvc_debug_crt",
+    values = {"compilation_mode": "dbg"},
+)
+
+# static and debug at once. it has the most conditions, so bazel picks it over
+# either setting above when all three match
+config_setting(
+    name = "msvc_static_debug_crt",
+    values = {
+        "compilation_mode": "dbg",
+        "features": "static_link_msvcrt",
+    },
+)
+
+_MSVC_RUNTIME_FLAG = select({
+    ":msvc_static_debug_crt": ["-fms-runtime-lib=static_dbg"],
+    ":msvc_static_crt": ["-fms-runtime-lib=static"],
+    ":msvc_debug_crt": ["-fms-runtime-lib=dll_dbg"],
+    "//conditions:default": ["-fms-runtime-lib=dll"],
+})
+
+fortran_toolchain(
+    name = "windows_x86_64_toolchain_impl",
+    archiver = "@flang_windows_x86_64//:llvm-ar",
+    compiler = "@flang_windows_x86_64//:flang-new",
+    compiler_flags = _MSVC_RUNTIME_FLAG,
+    linker = "@flang_windows_x86_64//:flang-new",
+    linker_flags = _MSVC_RUNTIME_FLAG,
+    module_flag_format = "-J{}",
+    runtime_libraries = ["@flang_windows_x86_64//:runtime_libraries"] + select({
+        ":msvc_static_debug_crt": ["@flang_windows_x86_64//:msvc_runtime_static_dbg"],
+        ":msvc_static_crt": ["@flang_windows_x86_64//:msvc_runtime_static"],
+        ":msvc_debug_crt": ["@flang_windows_x86_64//:msvc_runtime_dll_dbg"],
+        "//conditions:default": ["@flang_windows_x86_64//:msvc_runtime_dll"],
+    }),
+    tool_deps = ["@flang_windows_x86_64//:compiler_files"],
+)
+
+toolchain(
+    name = "windows_x86_64_toolchain",
+    exec_compatible_with = [
+        "@platforms//os:windows",
+        "@platforms//cpu:x86_64",
+    ],
+    target_compatible_with = [
+        "@platforms//os:windows",
+        "@platforms//cpu:x86_64",
+    ],
+    toolchain = ":windows_x86_64_toolchain_impl",
+    toolchain_type = "//fortran:toolchain_type",
+)
+
+# ===== Emscripten WebAssembly Toolchain =====
+# Cross-compilation toolchain for wasm32-unknown-emscripten target
+# Uses @flang host alias (resolves to host platform's flang at repo fetch time)
+
+fortran_toolchain(
+    name = "emscripten_wasm32_toolchain_impl",
+    archiver = "@flang//:llvm-ar",
+    compiler = "@flang//:flang-new",
+    compiler_flags = [
+        "--target=wasm32-unknown-emscripten",
+        "-O2",
+    ],
+    linker = "@flang//:flang-new",
+    linker_flags = [],
+    module_flag_format = "-J{}",
+    runtime_libraries = ["@flang//:wasm32_runtime_libraries"],
+)
+
+toolchain(
+    name = "emscripten_wasm32_toolchain",
+    exec_compatible_with = [],
+    target_compatible_with = [
+        "@platforms//cpu:wasm32",
+    ],
+    toolchain = ":emscripten_wasm32_toolchain_impl",
+    toolchain_type = "//fortran:toolchain_type",
+)
+
+# ===== Toolchain Group =====
+# Note: Individual toolchains should be registered directly in MODULE.bazel
+# This filegroup is for reference only
+
+filegroup(
+    name = "all_toolchains",
+    srcs = [
+        ":emscripten_wasm32_toolchain",
+        ":linux_aarch64_toolchain",
+        ":linux_x86_64_toolchain",
+        ":macos_aarch64_toolchain",
+        ":macos_x86_64_toolchain",
+        ":windows_x86_64_toolchain",
+    ],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["**/*"]),
+)

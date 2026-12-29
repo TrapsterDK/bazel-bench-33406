@@ -1,0 +1,32 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Tools the Fortran rules run during a build."""
+
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+# orders the module-defining sources of a target
+alias(
+    name = "module_order",
+    actual = ":module_order_c",
+    visibility = ["//visibility:public"],
+)
+
+cc_binary(
+    name = "module_order_c",
+    srcs = ["module_order.c"],
+    visibility = ["//visibility:public"],
+)
+
+# runs the compiler over them, several at once
+cc_binary(
+    name = "module_pass",
+    srcs = ["module_pass.c"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "srcs",
+    srcs = glob(["**/*"]),
+    visibility = ["//fortran:__subpackages__"],
+)

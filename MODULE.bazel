@@ -1,0 +1,46 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""rules_fortran - Bazel rules for Fortran with LLVM Flang."""
+
+module(
+    name = "rules_fortran",
+    version = "0.1.0",
+    bazel_compatibility = [">=8.0.0"],
+)
+
+bazel_dep(name = "bazel_skylib", version = "1.9.0")
+bazel_dep(name = "platforms", version = "1.0.0")
+bazel_dep(name = "rules_cc", version = "0.2.30")
+
+bazel_dep(name = "rules_testing", version = "0.7.0", dev_dependency = True)
+bazel_dep(name = "rules_shell", version = "0.6.1", dev_dependency = True)
+bazel_dep(name = "stardoc", version = "0.8.1", dev_dependency = True)
+
+local_bazel_import = use_repo_rule("//:local_bazel.bzl", "local_bazel_import")
+
+local_bazel_import(
+    name = "local_bazel",
+    dev_dependency = True,
+)
+
+flang = use_extension("//fortran:extensions.bzl", "flang")
+use_repo(
+    flang,
+    "flang",
+    "flang_linux_aarch64",
+    "flang_linux_x86_64",
+    "flang_macos_aarch64",
+    "flang_macos_sdk",
+    "flang_macos_x86_64",
+    "flang_windows_x86_64",
+)
+
+register_toolchains(
+    "//fortran/toolchains:linux_x86_64_toolchain",
+    "//fortran/toolchains:linux_aarch64_toolchain",
+    "//fortran/toolchains:macos_x86_64_toolchain",
+    "//fortran/toolchains:macos_aarch64_toolchain",
+    "//fortran/toolchains:windows_x86_64_toolchain",
+    "//fortran/toolchains:emscripten_wasm32_toolchain",
+)

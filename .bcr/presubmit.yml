@@ -1,0 +1,22 @@
+# Copyright 2025-2026 Minseo Park and contributors
+# SPDX-License-Identifier: Apache-2.0
+
+bcr_test_module:
+  module_path: "e2e/smoke"
+  matrix:
+    platform:
+      - ubuntu2404
+      - ubuntu2404_arm64
+      - debian13
+      - fedora43
+      - macos
+      - macos_arm64
+      - windows
+    bazel: [8.x, 9.x, 10.*]
+  tasks:
+    run_smoke:
+      name: "Run smoke module"
+      platform: ${{ platform }}
+      bazel: ${{ bazel }}
+      test_targets:
+        - "//..."
