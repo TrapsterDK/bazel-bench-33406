@@ -1,0 +1,13 @@
+#
+# PHASE: write manifest
+#
+# Writes the jar manifest, with `Main-Class` when `main_class` is set.
+#
+load(
+    "//scala/private:common.bzl",
+    _write_manifest_file = "write_manifest_file",
+)
+
+def phase_write_manifest(ctx, p):
+    main_class = getattr(ctx.attr, "main_class", None)
+    _write_manifest_file(ctx.actions, ctx.outputs.manifest, main_class)

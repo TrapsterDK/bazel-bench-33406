@@ -1,0 +1,19 @@
+package scalarules.test.resources
+
+import org.specs2.mutable.SpecificationWithJUnit
+
+class ScalaLibResourcesFromExternalDepTest extends SpecificationWithJUnit {
+
+  "Scala library depending on resources from external resource-only jar" >> {
+    "allow to load resources" >> {
+
+      val expectedString = String.format("A resource\n");
+      get("/resource.txt") must beEqualTo(expectedString)
+  
+    }
+  }
+
+  private def get(s: String): String ={
+    scala.io.Source.fromInputStream(getClass.getResourceAsStream(s)).mkString
+  }
+}

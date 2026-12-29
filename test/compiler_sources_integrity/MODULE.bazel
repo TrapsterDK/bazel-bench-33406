@@ -1,0 +1,64 @@
+"""Bazel module for compiler source integrity tests.
+
+Its own module, since `scala_config`/`scala_deps` extension settings only
+apply from the root module's tags: this module's own bogus Scala versions and
+disabled version validation stay scoped to it, separate from the root
+rules_scala module's real repositories. See
+test/compiler_sources_integrity_test/BUILD for the second, independent reason
+this test suite needs a separate module.
+"""
+
+module(name = "test_compiler_sources_integrity")
+
+bazel_dep(name = "rules_scala")
+local_path_override(
+    module_name = "rules_scala",
+    path = "../..",
+)
+
+bazel_dep(name = "latest_dependencies", dev_dependency = True)
+local_path_override(
+    module_name = "latest_dependencies",
+    path = "../../deps/latest",
+)
+
+scala_config = use_extension(
+    "@rules_scala//scala/extensions:config.bzl",
+    "scala_config",
+)
+scala_config.settings(
+    # Most of the time, this will trigger compiler source downloads, not a
+    # direct dependency on @scala_compiler_sources. The `alias` from //:src to
+    # @scala_compiler_sources//:src isn't common, but makes the test very fast.
+    enable_compiler_dependency_tracking = True,
+)
+
+scala_deps = use_extension(
+    "@rules_scala//scala/extensions:deps.bzl",
+    "scala_deps",
+)
+scala_deps.settings(
+    # Since we're using a bogus Scala version in the compiler_srcjar.
+    validate_scala_version = False,
+)
+
+# 3.1.999 has no entry in compiler_sources_integrity.bzl. This gives it a real
+# compiler_srcjar (real integrity data, to keep the build fast) so a build
+# under this version succeeds.
+scala_deps.compiler_srcjar(
+    integrity = "sha256-7UE3FPJ6UvJTUpinSCTquNbZmzLO0aEnMLp6FUw1H2Q=",
+    url = (
+        "https://repo1.maven.org/maven2/org/scala-lang/" +
+        "scala3-compiler_3/3.1.3/scala3-compiler_3-3.1.3-sources.jar"
+    ),
+    version = "3.1.999",
+)
+
+# An intentionally empty compiler_srcjar.
+scala_deps.compiler_srcjar(
+    version = "3.1.1000",
+)
+use_repo(
+    scala_deps,
+    "scala_compiler_sources",
+)

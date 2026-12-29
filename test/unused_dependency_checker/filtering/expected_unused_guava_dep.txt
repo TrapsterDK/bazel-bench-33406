@@ -1,0 +1,1 @@
+buildozer 'remove deps @rules_scala_test_maven//:com_google_guava_guava' //test/unused_dependency_checker/filtering:b

@@ -1,0 +1,68 @@
+"""Bazel module ./test/shell/test_examples.sh tests"""
+
+module(name = "scala3_example")
+
+bazel_dep(name = "rules_scala")
+local_path_override(
+    module_name = "rules_scala",
+    path = "../..",
+)
+
+bazel_dep(name = "latest_dependencies", dev_dependency = True)
+local_path_override(
+    module_name = "latest_dependencies",
+    path = "../../deps/latest",
+)
+
+scala_config = use_extension(
+    "@rules_scala//scala/extensions:config.bzl",
+    "scala_config",
+)
+scala_config.settings(
+    enable_compiler_dependency_tracking = True,
+)
+
+bazel_dep(name = "compiler_sources")
+local_path_override(
+    module_name = "compiler_sources",
+    path = "../compiler_sources",
+)
+
+source_repos = use_extension(
+    "@compiler_sources//:extensions.bzl",
+    "compiler_source_repos",
+)
+use_repo(
+    source_repos,
+    # Configured for the current Scala version
+    "scala_compiler",
+    "scala_library",
+    # Scala 2 specific
+    "scala_reflect",
+    # Scala 3 specific
+    "scala3_interfaces",
+    "scala3_library",
+    "tasty_core",
+    # Hardcoded versions. Alphabetical: bazel mod tidy rewrites this list.
+    "asm",
+    "asm_analysis",
+    "asm_commons",
+    "asm_tree",
+    "asm_util",
+    "sbt_compiler_interface",
+    "scala_asm",
+)
+
+scala_deps = use_extension(
+    "@rules_scala//scala/extensions:deps.bzl",
+    "scala_deps",
+)
+scala_deps.settings(
+    fetch_sources = True,
+    validate_scala_version = False,
+)
+
+register_toolchains(
+    "//:dt_scala_toolchain",
+    dev_dependency = True,
+)

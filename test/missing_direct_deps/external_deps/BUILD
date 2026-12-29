@@ -1,0 +1,44 @@
+load("@rules_java//java:defs.bzl", "java_library")
+load("//scala:scala.bzl", "scala_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# Targets below tagged "manual" use a missing direct dep on purpose (that's
+# what test/missing_direct_deps and test/strict_dependency assert on) and fail
+# to build under the default toolchain; verified individually with a
+# --keep_going default build, not tagged as a group.
+
+scala_library(
+    name = "transitive_external_dependency_user",
+    testonly = True,
+    srcs = [
+        "A.scala",
+    ],
+    tags = ["manual"],
+    deps = ["external_dependency_user"],
+)
+
+scala_library(
+    name = "external_dependency_user",
+    testonly = True,
+    srcs = [
+        "B.scala",
+    ],
+    deps = ["@rules_scala_test_maven//:com_google_guava_guava"],
+)
+
+# tests if external jars are stamped with a correct label
+java_library(
+    name = "java_lib_with_unused_external_dep",
+    testonly = True,
+    srcs = ["Empty.java"],
+    deps = ["@io_bazel_rules_scala_guava"],
+)
+
+java_library(
+    name = "java_lib_with_a_transitive_external_dep",
+    testonly = True,
+    srcs = ["UsesExternalDep.java"],
+    tags = ["manual"],
+    deps = [":java_lib_with_unused_external_dep"],
+)
