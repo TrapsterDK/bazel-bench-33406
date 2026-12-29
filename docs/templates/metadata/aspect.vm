@@ -1,0 +1,4 @@
+  - name: ${aspectName}
+    type: aspect
+    summary: ${aspectInfo.getDocString().replaceFirst("(?s)
+.*", "")}

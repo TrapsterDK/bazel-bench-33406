@@ -1,0 +1,352 @@
+workspace(name = "rules_haskell_tests")
+
+local_repository(
+    name = "rules_haskell",
+    path = "..",
+)
+
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+load("@rules_haskell//haskell:private/ghc_ci.bzl", "ghc_version")
+load("@rules_haskell//haskell:private/versions.bzl", "is_at_least")
+
+ghc_version(name = "rules_haskell_ghc_version")
+
+# we require rules_java >= 7.5.0, since we need @rules_java//java:java_import.bzl
+# (can be removed once rules_java in haskell/repositories.bzl is updated)
+http_archive(
+    name = "rules_java",
+    sha256 = "4da3761f6855ad916568e2bfe86213ba6d2637f56b8360538a7fb6125abf6518",
+    urls = [
+        "https://github.com/bazelbuild/rules_java/releases/download/7.5.0/rules_java-7.5.0.tar.gz",
+    ],
+)
+
+load("@rules_haskell//haskell:repositories.bzl", "rules_haskell_dependencies")
+
+rules_haskell_dependencies()
+
+# work around build problem for vendored zlib 1.3 on macOS
+# see https://github.com/bazelbuild/bazel/issues/25124
+http_archive(
+    name = "remote_java_tools",
+    sha256 = "30a7d845bec3dd054ac45b5546c2fdf1922c0b1040b2a13b261fcc2e2d63a2f4",
+    urls = [
+        "https://mirror.bazel.build/bazel_java_tools/releases/java/v13.3/java_tools-v13.3.zip",
+        "https://github.com/bazelbuild/java_tools/releases/download/java_v13.3/java_tools-v13.3.zip",
+    ],
+    # zlib needs to be upgradeded from 1.3 to 1.3.1 to work with apple-sdk_11 and later
+    patches = ["//:patches/remote_java_tools.patch"],
+    patch_args = ["-d", "java_tools/zlib", "-p1"],
+)
+
+load("//:non_module_deps.bzl", "repositories")
+
+repositories(bzlmod = False)
+
+load("@rules_haskell//tools:repositories.bzl", "rules_haskell_worker_dependencies")
+
+# For persistent worker (tools/worker)
+rules_haskell_worker_dependencies()
+
+load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+# For testing if bzlmod is enabled
+http_archive(
+    name = "bazel_lib",
+    sha256 = "10599b11061eb630c81c7c3f4662f98bc70504cf9e0b4b97c948dea092919135",
+    strip_prefix = "bazel-lib-3.8.1",
+    url = "https://github.com/bazel-contrib/bazel-lib/releases/download/v3.8.1/bazel-lib-v3.8.1.tar.gz",
+)
+
+load("@bazel_lib//lib:repositories.bzl", "bazel_lib_dependencies", "register_coreutils_toolchains")
+
+# Required bazel-lib dependencies
+
+bazel_lib_dependencies()
+
+register_coreutils_toolchains()
+
+# bazel dependencies
+load("@aspect_rules_js//js:repositories.bzl", "rules_js_dependencies")
+load("@os_info//:os_info.bzl", "is_nix_shell", "is_windows")
+
+rules_js_dependencies()
+
+load("@bazel_skylib//:workspace.bzl", "bazel_skylib_workspace")
+
+bazel_skylib_workspace()
+
+http_archive(
+    name = "rules_proto",
+    sha256 = "6fb6767d1bef535310547e03247f7518b03487740c11b6c6adb7952033fe1295",
+    strip_prefix = "rules_proto-6.0.2",
+    url = "https://github.com/bazelbuild/rules_proto/releases/download/6.0.2/rules_proto-6.0.2.tar.gz",
+)
+
+load("@rules_proto//proto:repositories.bzl", "rules_proto_dependencies")
+
+rules_proto_dependencies()
+
+load("@rules_proto//proto:toolchains.bzl", "rules_proto_toolchains")
+
+rules_proto_toolchains()
+
+load("@rules_java//java:repositories.bzl", "rules_java_dependencies", "rules_java_toolchains")
+
+rules_java_dependencies()
+
+rules_java_toolchains()
+
+# For buildifier
+http_archive(
+    name = "io_bazel_rules_go",
+    sha256 = "b78f77458e77162f45b4564d6b20b6f92f56431ed59eaaab09e7819d1d850313",
+    urls = [
+        "https://mirror.bazel.build/github.com/bazelbuild/rules_go/releases/download/v0.53.0/rules_go-v0.53.0.zip",
+        "https://github.com/bazelbuild/rules_go/releases/download/v0.53.0/rules_go-v0.53.0.zip",
+    ],
+)
+
+http_archive(
+    name = "cgrindel_bazel_starlib",
+    sha256 = "5edef722277a1a69fddc3a21268c1b116fb65d2d757253f07670f3e081445bbe",
+    urls = [
+        "https://github.com/cgrindel/bazel-starlib/releases/download/v0.30.0/bazel-starlib.v0.30.0.tar.gz",
+    ],
+)
+
+load("@cgrindel_bazel_starlib//:deps.bzl", "bazel_starlib_dependencies")
+
+bazel_starlib_dependencies()
+
+# module rules_bazel_integration_test requires bazel >= 6.1.0
+http_archive(
+    name = "rules_bazel_integration_test",
+    sha256 = "e9ec35bb70a340ce13a85b583e8dd1366f8dde9fca70b8b1f91e0114312d5701",
+    urls = [
+        "https://github.com/bazel-contrib/rules_bazel_integration_test/releases/download/v0.37.1/rules_bazel_integration_test.v0.37.1.tar.gz",
+    ],
+)
+
+load("@rules_bazel_integration_test//bazel_integration_test:deps.bzl", "bazel_integration_test_rules_dependencies")
+
+bazel_integration_test_rules_dependencies()
+
+load(
+    "@rules_haskell//:constants.bzl",
+    _default_ghc_version = "test_ghc_version",
+)
+
+# This tests loading haskell_register_ghc_nixpkgs via @rules_haskell.
+# This is not shared with the bzlmod configuration because @rules_haskell_nix must be used in this case.
+load(
+    "@rules_haskell//haskell:nixpkgs.bzl",
+    "haskell_register_ghc_nixpkgs",
+)
+load("@rules_haskell_ghc_version//:ghc_version.bzl", "GHC_VERSION")
+load(
+    "@rules_haskell_tests//:non_module_deps_1.bzl",
+    "test_cabalopts",
+    "test_ghcopts",
+    "test_haddock_flags",
+    "test_repl_ghci_args",
+)
+
+test_ghc_version = GHC_VERSION or _default_ghc_version
+
+haskell_register_ghc_nixpkgs(
+    attribute_path = "",
+    cabalopts = test_cabalopts,
+    ghcopts = test_ghcopts,
+    haddock_flags = test_haddock_flags,
+    locale_archive = "@glibc_locales//:locale-archive",
+    nix_file_content = """with import <nixpkgs> {{}}; haskell.packages.ghc{version}.ghc""".format(
+        version = test_ghc_version.replace(".", ""),
+    ),
+    repl_ghci_args = test_repl_ghci_args,
+    repository = "@nixpkgs_default",
+)
+
+load(
+    "@rules_haskell//haskell:ghc_bindist.bzl",
+    "haskell_register_ghc_bindists",
+)
+
+haskell_register_ghc_bindists(
+    cabalopts = test_cabalopts,
+    dist = {
+        "linux_amd64": "deb10",
+    },
+    ghcopts = test_ghcopts,
+    version = GHC_VERSION,
+)
+
+load("non_module_deps_1.bzl", repositories_1 = "repositories")
+
+repositories_1(bzlmod = False)
+
+load("non_module_deps_2.bzl", repositories_2 = "repositories")
+
+repositories_2(bzlmod = False)
+
+load(
+    "@rules_haskell//haskell/asterius:repositories.bzl",
+    "asterius_dependencies_bindist",
+    "asterius_dependencies_nix",
+)
+load(
+    "@rules_nixpkgs_core//:nixpkgs.bzl",
+    "nixpkgs_package",
+)
+
+asterius_dependencies_nix(
+    nix_repository = "@nixpkgs_default",
+    nixpkgs_package_rule = nixpkgs_package,
+) if is_nix_shell else asterius_dependencies_bindist()
+
+load("@rules_haskell_npm//:repositories.bzl", "npm_repositories")
+
+npm_repositories()
+
+register_toolchains(
+    "//tests:c2hs-toolchain",
+    "//tests:doctest-toolchain",
+    "//tests:protobuf-toolchain",
+    "//tests:protobuf-toolchain-osx_arm64",
+)
+
+load("@bazel_tools//tools/build_defs/repo:jvm.bzl", "jvm_maven_import_external")
+
+jvm_maven_import_external(
+    name = "org_apache_spark_spark_core_2_10",
+    artifact = "org.apache.spark:spark-core_2.10:1.6.0",
+    artifact_sha256 = "28aad0602a5eea97e9cfed3a7c5f2934cd5afefdb7f7c1d871bb07985453ea6e",
+    licenses = ["notice"],
+    server_urls = ["https://repo.maven.apache.org/maven2"],
+)
+
+register_toolchains(
+    "@rules_haskell//docs/pandoc:nixpkgs",
+    "@rules_haskell//docs/pandoc:linux",
+    "@rules_haskell//docs/pandoc:macos",
+)
+
+# A repository that generates the Go SDK imports, see ./tools/go_sdk/README
+local_repository(
+    name = "go_sdk_repo",
+    path = "tools/go_sdk",
+)
+
+load(
+    "@io_bazel_rules_go//go:deps.bzl",
+    "go_register_toolchains",
+    "go_rules_dependencies",
+)
+
+go_rules_dependencies()
+
+go_register_toolchains(version = "1.20.2")
+
+load("@com_github_bazelbuild_buildtools//buildifier:deps.bzl", "buildifier_dependencies")
+
+buildifier_dependencies()
+
+# For profiling
+# Required to make use of `bazel build --profile`.
+
+# Dummy target //external:python_headers.
+# See https://github.com/protocolbuffers/protobuf/blob/d9ccd0c0e6bbda9bf4476088eeb46b02d7dcd327/util/python/BUILD
+bind(
+    name = "python_headers",
+    actual = "@com_google_protobuf//util/python:python_headers",
+)
+
+local_repository(
+    name = "other_module",
+    path = "tests/bzlmod_runfiles/other_module",
+)
+
+load("@rules_haskell//haskell:cabal.bzl", "stack_snapshot")
+
+stack_snapshot(
+    name = "stackage",
+    components = {
+        "alex": [],
+        "attoparsec": [
+            # attoparsec contains an internal library which is not exposed publicly,
+            # but required to build the public library, hence the declaration of
+            # those 2 components, as well as the explicit declaration of the
+            # dependency between them.
+            "lib",
+            "lib:attoparsec-internal",
+        ],
+        "proto-lens-protoc": [
+            "lib",
+            "exe",
+        ],
+    },
+    components_dependencies = {
+        "attoparsec": """{"lib:attoparsec": ["lib:attoparsec-internal"]}""",
+    },
+    local_snapshot = "//:stackage_snapshot{}.yaml".format(
+        "_" + str(GHC_VERSION) if GHC_VERSION else "",
+    ),
+    packages = [
+        # Core libraries
+        "alex",
+        "array",
+        "base",
+        "bytestring",
+        "c2hs",
+        "conduit",
+        "conduit-extra",
+        "containers",
+        "deepseq",
+        "directory",
+        "filepath",
+        "ghc-heap",
+        "happy",
+        "mtl",
+        "optparse-applicative",
+        "process",
+        "text",
+        "text-show",
+        "vector",
+        # For tests
+        "cabal-doctest",
+        "doctest",
+        "polysemy",
+        "network",
+        "language-c",
+        "streaming",
+        "void",
+        "ghc-check",
+        "hspec",
+        "hspec-core",
+        "lens-family-core",
+        "data-default-class",
+        "profunctors",
+        "proto-lens",
+        "proto-lens-protoc",
+        "proto-lens-runtime",
+        "lens-family",
+        "safe-exceptions",
+        "temporary",
+    ],
+    setup_deps = {
+        "polysemy": ["cabal-doctest"],
+    },
+    stack_snapshot_json = "//:stackage_snapshot{}.json".format(
+        "_" + str(GHC_VERSION) if GHC_VERSION else "",
+    ) if not is_windows else None,
+    tools = [
+        # This is not required, as `stack_snapshot` would build alex
+        # automatically, however it is used as a test for user provided
+        # `tools`. We also override alex's components to avoid building it
+        # twice.
+        "@alex",
+    ],
+    vendored_packages = {
+        "ghc-paths": "@rules_haskell//tools/ghc-paths",
+    },
+)

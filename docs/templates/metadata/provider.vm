@@ -1,0 +1,4 @@
+  - name: ${providerName}
+    type: provider
+    summary: ${providerInfo.docString.replaceFirst("(?s)
+.*", "")}

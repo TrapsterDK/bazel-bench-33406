@@ -1,0 +1,4 @@
+  - name: ${ruleName}
+    type: rule
+    summary: ${ruleInfo.docString.replaceFirst("(?s)
+.*", "")}

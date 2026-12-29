@@ -1,0 +1,25 @@
+load("@rules_haskell//haskell:cabal.bzl", "haskell_cabal_args")
+
+haskell_cabal_args(
+    name = "empty_library",
+    is_empty = True,
+    visibility = ["//visibility:public"],
+)
+
+haskell_cabal_args(
+    name = "ignore_setup",
+    ignore_setup = True,
+    visibility = ["//visibility:public"],
+)
+
+haskell_cabal_args(
+    name = "dynamic_binary",
+    static_binary = False,
+    visibility = ["//visibility:public"],
+)
+
+haskell_cabal_args(
+    name = "without_haddock",
+    visibility = ["//visibility:public"],
+    with_haddock = False,
+)

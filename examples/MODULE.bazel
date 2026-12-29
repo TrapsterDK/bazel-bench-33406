@@ -1,0 +1,131 @@
+module(
+    name = "rules_haskell_examples",
+    version = "0.17",
+)
+
+bazel_dep(
+    name = "rules_nixpkgs_core",
+    version = "0.14.0",
+)
+bazel_dep(
+    name = "rules_nixpkgs_cc",
+    version = "0.14.0",
+)
+bazel_dep(
+    name = "rules_haskell_nix",
+    version = "1.0",
+)
+local_path_override(
+    module_name = "rules_haskell_nix",
+    path = "../rules_haskell_nix",
+)
+
+bazel_dep(
+    name = "rules_haskell",
+    version = "1.0",
+)
+local_path_override(
+    module_name = "rules_haskell",
+    path = "..",
+)
+
+# TODO
+# bazel_dep(
+#     name = "rules_haskell_arm",
+#     version = "0.0.0",
+#     repo_name = "arm",
+# )
+
+# local_path_override(module_name = "rules_haskell_arm", path = "arm")
+
+bazel_dep(
+    name = "rules_cc",
+    version = "0.1.1",
+)
+bazel_dep(
+    name = "rules_sh",
+    version = "0.5.0",
+)
+bazel_dep(
+    name = "bazel_skylib",
+    version = "1.9.2",
+)
+bazel_dep(name = "platforms", version = "1.1.0")
+
+non_module_deps = use_extension(":non_module_deps.bzl", "non_module_deps")
+use_repo(
+    non_module_deps,
+    "nixpkgs_config_cc",
+    "nixpkgs_config_cc_info",
+    "nixpkgs_config_cc_toolchains",
+    "nixpkgs_default",
+    "os_info",
+    "split",
+    "zlib.hs",
+)
+
+register_toolchains(
+    "@nixpkgs_config_cc_toolchains//:all",
+)
+
+stack_snapshot = use_extension(
+    "@rules_haskell//extensions:stack_snapshot.bzl",
+    "stack_snapshot",
+)
+use_repo(
+    stack_snapshot,
+    "stackage",
+)
+
+stack_snapshot.snapshot(local_snapshot = "@rules_haskell//:stackage_snapshot.yaml")
+stack_snapshot.package(
+    name = "zlib",
+    extra_deps = ["@zlib.hs"],
+    flags =
+        # Sets the default explicitly to demonstrate the flags attribute.
+        [
+            "-non-blocking-ffi",
+            "-pkg-config",
+        ],
+)
+stack_snapshot.package(
+    name = "streaming-commons",
+    extra_deps = ["@zlib.hs"],
+)
+
+[
+    stack_snapshot.package(
+        name = pkg,
+    )
+    for pkg in [
+        "base",
+        "bytestring",
+        "conduit",
+        "conduit-extra",
+        "hspec",
+        "optparse-applicative",
+        "text",
+        "text-show",
+    ]
+]
+
+# example for a vendored package
+stack_snapshot.package(
+    name = "split",
+    vendored = "@split//:split",
+)
+stack_snapshot.package(
+    name = "attoparsec",
+    components =
+        [
+            # attoparsec contains an internal library which is not exposed publicly,
+            # but required to build the public library, hence the declaration of
+            # those 2 components, as well as the explicit declaration of the
+            # dependency between them.
+            "lib",
+            "lib:attoparsec-internal",
+        ],
+    components_dependencies = {
+        "lib:attoparsec": ["lib:attoparsec-internal"],
+    },
+)

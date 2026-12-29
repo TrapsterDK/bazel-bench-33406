@@ -1,0 +1,18 @@
+{
+    "extends": [
+        "github>tweag/renovate-presets:ruleset_base"
+    ],
+    "ignorePaths": [
+        "examples/primitive/**",
+        "registry/**"
+    ],
+    "packageRules": [
+        {
+            "matchFileNames": [
+                "rules_haskell_nix/MODULE.bazel"
+            ],
+            "enabled": false
+        }
+    ],
+    "gitAuthor": "Renovate Bot <bot@renovateapp.com>"
+}

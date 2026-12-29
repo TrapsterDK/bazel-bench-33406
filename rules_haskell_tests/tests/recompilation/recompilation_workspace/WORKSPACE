@@ -1,0 +1,34 @@
+local_repository(
+    name = "rules_haskell",
+    path = "%RULES_HASKELL_PATH%",
+)
+
+load("@rules_haskell//haskell:repositories.bzl", "rules_haskell_dependencies")
+load("@rules_haskell//tools:os_info.bzl", "os_info")
+
+os_info(name = "os_info")
+
+rules_haskell_dependencies()
+
+load("@rules_haskell//haskell:nixpkgs.bzl", "haskell_register_ghc_nixpkgs")
+
+haskell_register_ghc_nixpkgs(
+    attribute_path = "haskell.compiler.ghc967",
+    repository = "@rules_haskell//nixpkgs:default.nix",
+)
+
+load("@rules_haskell//haskell:toolchain.bzl", "rules_haskell_toolchains")
+
+rules_haskell_toolchains(
+    dist = {
+        "linux_amd64": "deb10",
+    },
+    version = "9.6.7",
+)
+
+load("@io_tweag_rules_nixpkgs//nixpkgs:nixpkgs.bzl", "nixpkgs_cc_configure")
+
+nixpkgs_cc_configure(
+    name = "nixpkgs_config_cc",
+    repository = "@rules_haskell//nixpkgs:default.nix",
+)

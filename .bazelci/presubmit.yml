@@ -1,0 +1,38 @@
+---
+matrix:
+  bazel:
+  - 6.x
+  - 7.x
+  workdir: [".", "rules_haskell_tests"]
+  mode:
+    workspace: ["--noenable_bzlmod"]
+    bzlmod: ["--enable_bzlmod"]
+  exclude:
+    - bazel: 6.x
+      mode: bzlmod
+
+tasks:
+  check:
+    name: "Test Bazel {bazel} {mode} in {workdir}"
+    bazel: ${{ bazel }}
+    working_directory: ${{ workdir }}
+    platform: "ubuntu2204"
+    environment:
+      # haskell base uses the environment locale to decode sockets
+      LANG: "C.UTF-8"
+    shell_commands:
+      - "sudo apt -y update && sudo apt -y install libgmp-dev"
+    build_flags:
+      - "--config=ci-common"
+      - "--config=linux-bindist"
+      - "--build_tag_filters=-requires_nix,-requires_lz4,-requires_shellcheck,-requires_threaded_rts,-dont_test_with_bindist,-dont_test_on_bazelci,-integration"
+      - ${{ mode }}
+    build_targets:
+      - "//tests/..."
+    test_flags:
+      - "--config=ci-common"
+      - "--config=linux-bindist"
+      - "--test_tag_filters=-requires_nix,-requires_lz4,-requires_shellcheck,-requires_threaded_rts,-dont_test_with_bindist,-dont_test_on_bazelci,-integration"
+      - ${{ mode }}
+    test_targets:
+      - "//tests/..."

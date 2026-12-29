@@ -1,0 +1,4 @@
+  - name: ${funcInfo.functionName}
+    type: function
+    summary: ${funcInfo.docString.replaceFirst("(?s)
+.*", "")}

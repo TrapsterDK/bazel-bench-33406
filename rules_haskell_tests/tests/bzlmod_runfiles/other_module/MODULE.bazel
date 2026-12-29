@@ -1,0 +1,21 @@
+module(
+    name = "other_module",
+    version = "0.0.1",
+)
+
+bazel_dep(
+    name = "rules_haskell_nix",
+    version = "1.0",
+)
+bazel_dep(
+    name = "rules_haskell",
+    version = "1.0",
+)
+bazel_dep(
+    name = "rules_nixpkgs_core",
+    version = "0.13.0",
+)
+bazel_dep(
+    name = "platforms",
+    version = "1.1.0",
+)

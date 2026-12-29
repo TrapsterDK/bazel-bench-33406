@@ -1,0 +1,55 @@
+load(
+    "@rules_haskell//haskell:defs.bzl",
+    "haskell_library",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+haskell_library(
+    name = "b",
+    package_name = "b",
+    srcs = [
+        "src-b/BC/B.hs",
+    ],
+    src_strip_prefix = "src-b",
+    version = "0.0.0",
+    deps = [
+        "//tests/hackage:base",
+        "//tests/multi_repl/a",
+    ],
+)
+
+haskell_library(
+    name = "c",
+    package_name = "c",
+    srcs = [
+        "src-c/BC/C.hs",
+    ],
+    src_strip_prefix = "src-c",
+    version = "0.0.0",
+    deps = [
+        ":b",
+        "//tests/hackage:base",
+    ],
+)
+
+haskell_library(
+    name = "d",
+    package_name = "d",
+    srcs = [
+        "src-d/BC/D.hs",
+    ],
+    src_strip_prefix = "src-d",
+    version = "0.0.0",
+    deps = [
+        ":c",
+        "//tests/hackage:base",
+    ],
+)
+
+filegroup(
+    name = "all_files",
+    testonly = True,
+    srcs = glob(["**"]),
+    visibility = ["//visibility:public"],
+)
