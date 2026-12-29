@@ -4,27 +4,20 @@
   "os": "windows-2022",
   "ref": "upstream-test/managed-scala-coverage-fixed",
   "bazel": "9.3.3",
-  "commands": "bash probe-2063.sh v23 default --enable_runfiles\nbash probe-2063.sh bundled default"
+  "commands": "bash probe-2063.sh v23 --noenable_runfiles --enable_runfiles\nbash probe-2063.sh bundled --noenable_runfiles --enable_runfiles"
  },
  {
   "name": "scala-9.3.3-v23-base",
   "os": "windows-2022",
   "ref": "upstream-test/managed-scala-coverage-base",
   "bazel": "9.3.3",
-  "commands": "bash probe-2063.sh v23 default --enable_runfiles\nbash probe-2063.sh bundled default"
+  "commands": "bash probe-2063.sh v23 --noenable_runfiles --enable_runfiles\nbash probe-2063.sh bundled --noenable_runfiles --enable_runfiles"
  },
  {
   "name": "scala-8.9.0-fixed",
   "os": "windows-2022",
   "ref": "upstream-test/managed-scala-coverage-fixed",
   "bazel": "8.9.0",
-  "commands": "bash probe-2063.sh v23 default --enable_runfiles\nbash probe-2063.sh bundled default --enable_runfiles"
- },
- {
-  "name": "scala-7.7.1-analysis",
-  "os": "windows-2022",
-  "ref": "upstream-test/managed-scala-coverage-fixed",
-  "bazel": "7.7.1",
-  "commands": "bazel test --lockfile_mode=update //test/coverage_windows_launcher:coverage_launcher_test //test/coverage_windows_launcher:no_coverage_launcher_test\ngit fetch -q --depth 1 origin upstream-test/managed-scala-coverage-base && git checkout -q FETCH_HEAD -- scala src && bazel test --lockfile_mode=update //test/coverage_windows_launcher:coverage_launcher_test //test/coverage_windows_launcher:no_coverage_launcher_test"
+  "commands": "bash probe-2063.sh v23 --noenable_runfiles --enable_runfiles\nbash probe-2063.sh bundled --noenable_runfiles --enable_runfiles"
  }
 ]
