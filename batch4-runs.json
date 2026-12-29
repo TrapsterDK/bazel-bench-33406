@@ -1,10 +1,10 @@
 [
  {
-  "name": "rules_flutter custom_engine",
-  "ref": "upstream-test/batch4-flutter-sky",
-  "os": "ubuntu-24.04",
+  "name": "rules_d",
+  "ref": "upstream-test/batch4-d-pathmap",
+  "os": "macos-latest",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel run //tools/dev_tool:e2e -- test/e2e/custom_engine_e2e_test.dart"
+  "commands": "bazel test --lockfile_mode=off //..."
  }
 ]
