@@ -1,4 +1,3 @@
 [
- {"name": "with", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "with", "os": "windows-2022"},
- {"name": "without", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "without", "os": "windows-2022"}
+ {"name": "branch-linux", "repo": "TrapsterDK/bazel", "base": "043a1ee52839f11a200942944a1748a60dcd0b89", "script": "branch", "os": "ubuntu-24.04"}
 ]
