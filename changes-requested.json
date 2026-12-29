@@ -1,0 +1,32 @@
+[
+ {
+  "name": "winsupport-19-arm64-host",
+  "repo": "windows_support",
+  "ref": "b7eb7f40d392cb168483ede880c30d63c98317f5",
+  "os": "windows-11-arm",
+  "dir": "e2e/include_binaries",
+  "bazel": "9.x",
+  "xcode": "",
+  "commands": "bazel test //:include_binaries_test @windows_sdk//:winsdk_bin_arm64\nrm -f t.*; printf 'int main(void) { return 42; }\\n' > t.c; cl=$(find -L C:/b/*/external -iname cl.exe | grep -i 'Hostarm64/arm64/' | head -1); echo \"$cl\"; d=$(cygpath -u \"$(dirname \"$cl\")\"); env -i PATH=/usr/bin SYSTEMROOT=\"$SYSTEMROOT\" TEMP=\"$TEMP\" TMP=\"$TMP\" MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL=\"*\" \"$d/cl.exe\" /nologo /c t.c && env -i PATH=/usr/bin SYSTEMROOT=\"$SYSTEMROOT\" TEMP=\"$TEMP\" TMP=\"$TMP\" MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL=\"*\" \"$d/link.exe\" /nologo /subsystem:console /entry:main /nodefaultlib t.obj && { rc=0; ./t.exe || rc=$?; echo \"t.exe exit $rc\"; test $rc = 42; }\nrm -f t.*; printf 'int main(void) { return 42; }\\n' > t.c; cl=$(find -L C:/b/*/external -iname cl.exe | grep -i 'Hostarm64/x64/' | head -1); echo \"$cl\"; d=$(cygpath -u \"$(dirname \"$cl\")\"); env -i PATH=/usr/bin SYSTEMROOT=\"$SYSTEMROOT\" TEMP=\"$TEMP\" TMP=\"$TMP\" MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL=\"*\" \"$d/cl.exe\" /nologo /c t.c && env -i PATH=/usr/bin SYSTEMROOT=\"$SYSTEMROOT\" TEMP=\"$TEMP\" TMP=\"$TMP\" MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL=\"*\" \"$d/link.exe\" /nologo /subsystem:console /entry:main /nodefaultlib t.obj && { rc=0; ./t.exe || rc=$?; echo \"t.exe exit $rc\"; test $rc = 42; }\necho $RUNNER_ARCH; rc=$(find -L C:/b/*/external -iname rc.exe | grep -i '/arm64/' | head -1); echo \"$rc\"; d=$(cygpath -u \"$(dirname \"$rc\")\"); printf '1 RCDATA { 1 }\\n' > t.rc; env -i PATH=/usr/bin SYSTEMROOT=\"$SYSTEMROOT\" TEMP=\"$TEMP\" TMP=\"$TMP\" MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL=\"*\" \"$d/rc.exe\" /nologo t.rc && ls -l t.res"
+ },
+ {
+  "name": "kcov-533-noskip",
+  "repo": "bazel-bench-33406",
+  "ref": "upstream-test/cr-kcov-noskip",
+  "os": "macos-15",
+  "dir": ".",
+  "bazel": "",
+  "xcode": "",
+  "commands": "chmod u+x .github/workflows/*.sh; brew install zlib bash pkgconfig openssl@3 dwarfutils\nsudo .github/workflows/osx-build.sh\nsudo .github/workflows/ci-run-tests.sh -k replace_src_path"
+ },
+ {
+  "name": "kcov-533-macho",
+  "repo": "bazel-bench-33406",
+  "ref": "upstream-test/cr-kcov-macho",
+  "os": "macos-15",
+  "dir": ".",
+  "bazel": "",
+  "xcode": "",
+  "commands": "chmod u+x .github/workflows/*.sh; brew install zlib bash pkgconfig openssl@3 dwarfutils\nsudo .github/workflows/osx-build.sh\nsudo .github/workflows/ci-run-tests.sh -k replace_src_path\nsudo .github/workflows/ci-run-tests.sh"
+ }
+]
