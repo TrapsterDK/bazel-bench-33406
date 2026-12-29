@@ -26,6 +26,8 @@ LEASED = """    if (leased.contains(candidate.id())) {
       return 0;
     }
 """
+STAGE_INPUTS = '      candidate.recordedInputsFile().renameTo(stagedInputs);\n'
+KEEP_INPUTS = '        stagedInputs.renameTo(candidate.recordedInputsFile());\n'
 
 # Name: (file, [(old text, new text)]).
 MUTATIONS = {
@@ -43,18 +45,32 @@ MUTATIONS = {
         CACHE, [('    if (unreportedFreeSpace.missing(minFreeSpace, usableSpace.of(root)) == 0) {\n', '    if (minFreeSpace < 0) {\n'),
                 ('      if (missing == 0) {\n        return true;\n      }\n      logger', '      logger')]),
     'free-space-keeps-trash': (
-        CACHE, [('      // An interrupted garbage collection may have left enough there.\n      deleteTrash(trashDir);\n', '')]),
+        CACHE, [('      deleteAllOrphans(leases, trashDir);\n      deleteTrash(trashDir);\n', '      deleteAllOrphans(leases, trashDir);\n')]),
     'free-space-deletes-trash-last': (
         CACHE, [('        // A new command interrupts this, so free the space of each entry before the next one.\n        deleteTrash(trashDir);\n', '')]),
     'free-space-follows-trash-symlink': (
         CACHE, [('      if (!isOwnDirectory(trashDir)) {\n        return true;\n      }\n', '')]),
     'recorded-inputs-deleted-first': (
-        CACHE, [('    boolean moved = deleteEntryIfMovable(candidate, trashDir);\n',
-                 '    deleteEntry(candidate, trashDir);\n    boolean moved = !candidate.contentsDir().exists();\n')]),
+        CACHE, [(STAGE_INPUTS, '      candidate.recordedInputsFile().delete();\n'),
+                (KEEP_INPUTS, '        stagedInputs.delete();\n')]),
     'contents-moved-first': (
-        CACHE, [('    candidate.recordedInputsFile().renameTo(stagedInputs);\n', ''),
-                ('      stagedInputs.renameTo(candidate.recordedInputsFile());\n', ''),
-                ('      stagedInputs.delete();\n', '      candidate.recordedInputsFile().delete();\n')]),
+        CACHE, [(STAGE_INPUTS, '      candidate.recordedInputsFile().isWritable();\n'),
+                ('      stagedInputs.delete();\n', '      candidate.recordedInputsFile().delete();\n'),
+                (KEEP_INPUTS, '        stagedInputs.delete();\n')]),
+    'recorded-inputs-that-stay-stop-all': (
+        CACHE, [('      logMoveFailure(candidate.contentsDir(), e);\n      return false;\n',
+                 '      throw new java.io.UncheckedIOException(e);\n')]),
+    'recorded-inputs-not-kept-stop-all': (
+        CACHE, [('        logger.atInfo().withCause(e2).log("Could not keep %s", candidate.contentsDir());\n',
+                 '        throw new java.io.UncheckedIOException(e2);\n')]),
+    'unreadable-directory-stops-all': (
+        CACHE, [('      logger.atInfo().withCause(e).log("Could not list %s", entryDir);\n      return ImmutableList.of();\n',
+                 '      throw new java.io.UncheckedIOException(e);\n')]),
+    'free-space-keeps-leftovers': (
+        CACHE, [('      deleteAllOrphans(leases, trashDir);\n      deleteTrash(trashDir);\n', '      deleteTrash(trashDir);\n')]),
+    'size-limit-keeps-leftovers': (
+        CACHE, [('    try {\n      deleteAllOrphans(leases, trashDir);\n    } catch (UnreadableLeaseException e) {\n'
+                 '      // If the size is over the limit, the next step finds and logs this too.\n    }\n', '')]),
     'unmoved-counts-as-freed': (CACHE, [('    return moved ? entry.size() : 0;\n', '    return entry.size();\n')]),
     'unknown-space-is-a-full-disk': (
         CACHE, [('    if (usable == 0 && file.getTotalSpace() == 0) {\n', '    if (usable < 0) {\n')]),

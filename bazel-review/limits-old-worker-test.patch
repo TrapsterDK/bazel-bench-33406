@@ -1,0 +1,27 @@
+diff --git a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
+index f31479660c578f6846950a8c8be325210c840640..d88ed5e598083ddb4cd6d5767d210b39dadc10e2 100644
+--- a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
++++ b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
+@@ -899,9 +899,9 @@ class RepoContentsCacheTest(test_base.TestBase):
+   def testWorkerRestartedAfterTheDiskWasLow(self):
+     args, old_entry = self.startWorkerThatUsesRepo()
+ 
+-    # No disk has this much free space, so another server, which links no entry
+-    # itself, deletes all it can. Don't wait for the entry of the JDK that the
+-    # idle workers of this server run from: Windows doesn't let it be moved.
++    # No disk has this much free space, so another server, which doesn't link
++    # these entries, deletes them all, also the JDK that the idle workers of
++    # this one run from.
+     other_dir = self.ScratchDir('other')
+     self.ScratchFile('other/MODULE.bazel')
+     self.CopyFile(self.Path('.bazelrc'), 'other/.bazelrc')
+@@ -909,7 +909,8 @@ class RepoContentsCacheTest(test_base.TestBase):
+         ['help', '--repo_contents_cache_gc_min_free_space=1000000T'],
+         cwd=other_dir,
+     )
+-    self.waitUntil(lambda: not os.path.exists(old_entry))
++    self.waitUntil(lambda: not self.hasCacheEntry())
++    self.assertFalse(os.path.exists(old_entry))
+ 
+     self.assertWorkerUsesNewRepo(args)
+ 

@@ -14,7 +14,8 @@ without no-check-before-fetch $fetch
 without no-check-before-download $download
 without no-check-after-download $download
 without invalid-options-keep-idle-tasks $dispatcher
-for site in 1 2 3 4 5 6; do
+# limits-python.sh tests the sixth.
+for site in 1 2 3 4 5; do
   without early-exit-$site $dispatcher
 done
 finish

@@ -1,0 +1,64 @@
+# Tests bazelbuild/bazel#33899, one job per row of limits.json: bazel-review/<script>.sh runs.
+# A push that changes limits.json starts a run.
+name: limits
+
+on:
+  push:
+    branches: [platform-runs]
+    paths: [limits.json]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: runs
+        run: echo "runs=$(jq -c . limits.json)" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: setup
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os || 'windows-2022' }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.runs) }}
+    env:
+      MSYS_NO_PATHCONV: "1"
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: bench
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.base }}
+          path: bazel
+          persist-credentials: false
+      - name: Name the Windows shell and compiler
+        if: runner.os == 'Windows'
+        run: |
+          "BAZEL_SH=C:\msys64\usr\bin\bash.exe" >> $env:GITHUB_ENV
+          "BAZEL_VC=C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC" >> $env:GITHUB_ENV
+      - name: Install MSYS2 tools
+        if: runner.os == 'Windows'
+        run: C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed zip unzip patch diffutils
+      - name: Use JDK 21 for local_jdk
+        if: runner.os == 'Windows'
+        run: |
+          if (-not $env:JAVA_HOME_21_X64) { throw "JAVA_HOME_21_X64 is not set on this image" }
+          "JAVA_HOME=$env:JAVA_HOME_21_X64" >> $env:GITHUB_ENV
+      - uses: bazelbuild/setup-bazelisk@v3
+      - name: Run
+        shell: bash
+        working-directory: bazel
+        run: bash "../bench/bazel-review/${{ matrix.script }}.sh"

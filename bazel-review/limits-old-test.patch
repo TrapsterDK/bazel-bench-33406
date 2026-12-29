@@ -1,30 +1,8 @@
 diff --git a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
-index 7bfa7800f17..d88ed5e5980 100644
+index f31479660c578f6846950a8c8be325210c840640..d88ed5e598083ddb4cd6d5767d210b39dadc10e2 100644
 --- a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
 +++ b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
-@@ -899,8 +899,9 @@ class RepoContentsCacheTest(test_base.TestBase):
-   def testWorkerRestartedAfterTheDiskWasLow(self):
-     args, old_entry = self.startWorkerThatUsesRepo()
- 
--    # No disk has this much free space, so another server deletes all entries it
--    # doesn't link, also the JDK that the idle workers of this one run from.
-+    # No disk has this much free space, so another server, which doesn't link
-+    # these entries, deletes them all, also the JDK that the idle workers of
-+    # this one run from.
-     other_dir = self.ScratchDir('other')
-     self.ScratchFile('other/MODULE.bazel')
-     self.CopyFile(self.Path('.bazelrc'), 'other/.bazelrc')
-@@ -908,7 +909,8 @@ class RepoContentsCacheTest(test_base.TestBase):
-         ['help', '--repo_contents_cache_gc_min_free_space=1000000T'],
-         cwd=other_dir,
-     )
--    self.waitUntil(lambda: not os.path.exists(old_entry))
-+    self.waitUntil(lambda: not self.hasCacheEntry())
-+    self.assertFalse(os.path.exists(old_entry))
- 
-     self.assertWorkerUsesNewRepo(args)
- 
-@@ -1160,12 +1162,13 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1161,12 +1162,13 @@ class RepoContentsCacheTest(test_base.TestBase):
      # The command may add entries of other repos that it needs itself.
      self.assertFalse(os.path.exists(cached_repo[0]))
  
@@ -39,7 +17,7 @@ index 7bfa7800f17..d88ed5e5980 100644
          ],
      )
      self.ScratchFile('BUILD.bazel')
-@@ -1173,9 +1176,14 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1174,9 +1176,14 @@ class RepoContentsCacheTest(test_base.TestBase):
          'repo.bzl',
          [
              'def _repo_impl(rctx):',
@@ -55,7 +33,7 @@ index 7bfa7800f17..d88ed5e5980 100644
          ],
      )
      self.RunBazel(['build', '@my_repo//:haha'])
-@@ -1184,20 +1192,19 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1185,20 +1192,19 @@ class RepoContentsCacheTest(test_base.TestBase):
      # The server that fetched the repo would keep it.
      self.RunBazel(['shutdown'])
  

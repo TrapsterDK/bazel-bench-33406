@@ -1,0 +1,190 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
+index 5dafd02172f807e415ca60393842ab95c9d46f37..1b60f1e38ad7f3ed784fa868b855fc6ee6d63f3d 100644
+--- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
++++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
+@@ -155,8 +155,9 @@ public final class LocalRepoContentsCache {
+ 
+   /**
+    * The suffix that is added to the name of a file next to a cache entry while its content isn't
+-   * final. The entry's lease protects such a file, so without a lease it is left over from a server
+-   * that died.
++   * final, and to that of the recorded inputs while the entry is deleted. The entry's lease
++   * protects the former, and the cache-wide lock the latter. So without a lease, a server that
++   * takes the lock and finds such a file knows that the server that created it died.
+    */
+   private static final String STAGED_SUFFIX = ".staged";
+ 
+@@ -892,8 +893,13 @@ public final class LocalRepoContentsCache {
+     if (!isOwnDirectory(trashDir)) {
+       return;
+     }
+-    boolean limited =
+-        collectLeastRecentlyUsed(maxSize, new LeaseReader(root.getChild(LEASES_PATH)), trashDir);
++    var leases = new LeaseReader(root.getChild(LEASES_PATH));
++    try {
++      deleteAllOrphans(leases, trashDir);
++    } catch (UnreadableLeaseException e) {
++      // If the size is over the limit, the next step finds and logs this too.
++    }
++    boolean limited = collectLeastRecentlyUsed(maxSize, leases, trashDir);
+     deleteTrash(trashDir);
+     // Only now, so that a run that a new command interrupts is repeated after that command. No
+     // command of this server adds entries while its idle tasks run.
+@@ -978,7 +984,9 @@ public final class LocalRepoContentsCache {
+       if (!isOwnDirectory(trashDir)) {
+         return true;
+       }
++      var leases = new LeaseReader(root.getChild(LEASES_PATH));
+       // An interrupted garbage collection may have left enough there.
++      deleteAllOrphans(leases, trashDir);
+       deleteTrash(trashDir);
+       long usableAtStart = usableSpace.of(root);
+       long missing = unreportedFreeSpace.missing(minFreeSpace, usableAtStart);
+@@ -990,7 +998,6 @@ public final class LocalRepoContentsCache {
+               + " bytes are free",
+           missing, minFreeSpace);
+       long deleted = unreportedFreeSpace.bytes();
+-      var leases = new LeaseReader(root.getChild(LEASES_PATH));
+       // Deleting an entry checks the leases again. This only avoids measuring entries that stay
+       // anyway, which can mean to walk all their files.
+       Set<String> leasedAtStart;
+@@ -1151,29 +1158,99 @@ public final class LocalRepoContentsCache {
+   }
+ 
+   /**
+-   * Deletes an entry. The caller must hold the cache-wide lock exclusively.
++   * Deletes an entry, or keeps it whole if its contents can't be moved to the trash, as on Windows
++   * while a file in them is open. It can then still be used, and the limits on the size and the
++   * free disk space count it and try again. A failure is only logged, so that garbage collection
++   * goes on with the next entry. The caller must hold the cache-wide lock exclusively.
+    *
+-   * @return whether this moved the contents to the trash; if not, they may still take up space
++   * @return whether this moved the contents to the trash
+    */
+   @CanIgnoreReturnValue
+-  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) throws IOException {
+-    candidate.recordedInputsFile().delete();
++  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) {
++    // Recorded inputs without contents would look like an entry that can be used. So if the server
++    // dies in between, the staged file and the contents are left, which the orphan pass deletes.
++    Path stagedInputs = stagedFile(candidate.recordedInputsFile());
+     try {
+-      sizeFile(candidate).delete();
++      candidate.recordedInputsFile().renameTo(stagedInputs);
+     } catch (IOException e) {
+-      // The orphan pass deletes it later.
+-      logger.atInfo().withCause(e).log("Could not delete %s", sizeFile(candidate));
++      // For example in a directory that belongs to another user.
++      logMoveFailure(candidate.contentsDir(), e);
++      return false;
+     }
++    boolean moved = false;
+     try {
+       moveToTrash(candidate.contentsDir(), trashDir);
+-      return true;
++      moved = true;
+     } catch (FileNotFoundException e) {
+       // Already deleted.
+     } catch (IOException e) {
+-      // Don't stop the garbage collection. The orphan pass collects the contents later.
+       logMoveFailure(candidate.contentsDir(), e);
++      try {
++        stagedInputs.renameTo(candidate.recordedInputsFile());
++      } catch (IOException e2) {
++        // The orphan pass deletes what is left.
++        logger.atInfo().withCause(e2).log("Could not keep %s", candidate.contentsDir());
++      }
++      return false;
++    }
++    try {
++      stagedInputs.delete();
++      sizeFile(candidate).delete();
++    } catch (IOException e) {
++      // The orphan pass deletes them later.
++      logger.atInfo().withCause(e).log(
++          "Could not delete the files next to %s", candidate.contentsDir());
++    }
++    return moved;
++  }
++
++  /**
++   * Runs the orphan pass on the directories that have contents without recorded inputs. The limits
++   * on the size and the free disk space don't see these as entries, and a busy server may never run
++   * a garbage collection.
++   */
++  private void deleteAllOrphans(LeaseReader leases, Path trashDir)
++      throws InterruptedException, IOException, UnreadableLeaseException {
++    for (Dirent dirent : root.readdir(Symlinks.NOFOLLOW)) {
++      if (dirent.getType() != Dirent.Type.DIRECTORY || dirent.getName().startsWith("_")) {
++        continue;
++      }
++      if (Thread.interrupted()) {
++        throw new InterruptedException();
++      }
++      Path entryDir = root.getChild(dirent.getName());
++      // Without the lock, this also finds entries that are being added or deleted.
++      if (!mayHaveOrphans(entryDir)) {
++        continue;
++      }
++      synchronized (this) {
++        try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
++          deleteOrphans(entryDir, leases.read(), trashDir);
++          deleteIfUnused(entryDir, leases.leasedHashes());
++        } catch (FileNotFoundException e) {
++          // Another garbage collection deleted the empty entry directory.
++        }
++      }
++    }
++  }
++
++  private static boolean mayHaveOrphans(Path entryDir) {
++    Set<String> names =
++        filesOf(entryDir).stream().map(Path::getBaseName).collect(toImmutableSet());
++    return names.stream()
++        .anyMatch(
++            name -> isContentsDirName(name) && !names.contains(name + RECORDED_INPUTS_SUFFIX));
++  }
++
++  /** Returns the files of one predeclared inputs hash, or none if they can't be listed. */
++  private static Collection<Path> filesOf(Path entryDir) {
++    try {
++      return entryDir.getDirectoryEntries();
++    } catch (IOException e) {
++      // Another garbage collection deleted the directory, or it belongs to another user.
++      logger.atInfo().withCause(e).log("Could not list %s", entryDir);
++      return ImmutableList.of();
+     }
+-    return false;
+   }
+ 
+   /**
+@@ -1558,13 +1635,7 @@ public final class LocalRepoContentsCache {
+       if (Thread.interrupted()) {
+         throw new InterruptedException();
+       }
+-      Collection<Path> files;
+-      try {
+-        files = root.getChild(dirent.getName()).getDirectoryEntries();
+-      } catch (FileNotFoundException e) {
+-        continue;
+-      }
+-      for (Path file : files) {
++      for (Path file : filesOf(root.getChild(dirent.getName()))) {
+         if (file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX)) {
+           entries.add(
+               new UsedEntry(
+@@ -1741,13 +1812,7 @@ public final class LocalRepoContentsCache {
+           || !ENTRY_DIR_NAME.matcher(dirent.getName()).matches()) {
+         continue;
+       }
+-      Collection<Path> files;
+-      try {
+-        files = layoutDir.getChild(dirent.getName()).getDirectoryEntries();
+-      } catch (FileNotFoundException e) {
+-        continue;
+-      }
+-      for (Path file : files) {
++      for (Path file : filesOf(layoutDir.getChild(dirent.getName()))) {
+         if (!file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX)) {
+           continue;
+         }

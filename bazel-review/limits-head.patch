@@ -1,67 +1,99 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-index 5dafd02172f..b367be3c611 100644
+index 5dafd02172f807e415ca60393842ab95c9d46f37..1b60f1e38ad7f3ed784fa868b855fc6ee6d63f3d 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-@@ -41,7 +41,6 @@ import com.google.devtools.build.lib.vfs.FileSystemUtils;
- import com.google.devtools.build.lib.vfs.Path;
- import com.google.devtools.build.lib.vfs.PathFragment;
- import com.google.devtools.build.lib.vfs.Symlinks;
--import com.google.errorprone.annotations.CanIgnoreReturnValue;
- import java.io.File;
- import java.io.FileNotFoundException;
- import java.io.IOException;
-@@ -1151,12 +1150,10 @@ public final class LocalRepoContentsCache {
+@@ -155,8 +155,9 @@ public final class LocalRepoContentsCache {
+ 
+   /**
+    * The suffix that is added to the name of a file next to a cache entry while its content isn't
+-   * final. The entry's lease protects such a file, so without a lease it is left over from a server
+-   * that died.
++   * final, and to that of the recorded inputs while the entry is deleted. The entry's lease
++   * protects the former, and the cache-wide lock the latter. So without a lease, a server that
++   * takes the lock and finds such a file knows that the server that created it died.
+    */
+   private static final String STAGED_SUFFIX = ".staged";
+ 
+@@ -892,8 +893,13 @@ public final class LocalRepoContentsCache {
+     if (!isOwnDirectory(trashDir)) {
+       return;
+     }
+-    boolean limited =
+-        collectLeastRecentlyUsed(maxSize, new LeaseReader(root.getChild(LEASES_PATH)), trashDir);
++    var leases = new LeaseReader(root.getChild(LEASES_PATH));
++    try {
++      deleteAllOrphans(leases, trashDir);
++    } catch (UnreadableLeaseException e) {
++      // If the size is over the limit, the next step finds and logs this too.
++    }
++    boolean limited = collectLeastRecentlyUsed(maxSize, leases, trashDir);
+     deleteTrash(trashDir);
+     // Only now, so that a run that a new command interrupts is repeated after that command. No
+     // command of this server adds entries while its idle tasks run.
+@@ -978,7 +984,9 @@ public final class LocalRepoContentsCache {
+       if (!isOwnDirectory(trashDir)) {
+         return true;
+       }
++      var leases = new LeaseReader(root.getChild(LEASES_PATH));
+       // An interrupted garbage collection may have left enough there.
++      deleteAllOrphans(leases, trashDir);
+       deleteTrash(trashDir);
+       long usableAtStart = usableSpace.of(root);
+       long missing = unreportedFreeSpace.missing(minFreeSpace, usableAtStart);
+@@ -990,7 +998,6 @@ public final class LocalRepoContentsCache {
+               + " bytes are free",
+           missing, minFreeSpace);
+       long deleted = unreportedFreeSpace.bytes();
+-      var leases = new LeaseReader(root.getChild(LEASES_PATH));
+       // Deleting an entry checks the leases again. This only avoids measuring entries that stay
+       // anyway, which can mean to walk all their files.
+       Set<String> leasedAtStart;
+@@ -1151,29 +1158,99 @@ public final class LocalRepoContentsCache {
    }
  
    /**
 -   * Deletes an entry. The caller must hold the cache-wide lock exclusively.
--   *
--   * @return whether this moved the contents to the trash; if not, they may still take up space
-+   * Deletes an entry, even if its contents stay behind. The caller must hold the cache-wide lock
-+   * exclusively.
-    */
--  @CanIgnoreReturnValue
--  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) throws IOException {
-+  private void deleteEntry(CandidateRepo candidate, Path trashDir) throws IOException {
-     candidate.recordedInputsFile().delete();
-     try {
-       sizeFile(candidate).delete();
-@@ -1166,14 +1163,47 @@ public final class LocalRepoContentsCache {
-     }
-     try {
-       moveToTrash(candidate.contentsDir(), trashDir);
--      return true;
-     } catch (FileNotFoundException e) {
-       // Already deleted.
-     } catch (IOException e) {
-       // Don't stop the garbage collection. The orphan pass collects the contents later.
-       logMoveFailure(candidate.contentsDir(), e);
-     }
--    return false;
-+  }
-+
-+  /**
 +   * Deletes an entry, or keeps it whole if its contents can't be moved to the trash, as on Windows
-+   * while a file in them is open. The limits on the size and the free disk space only look at whole
-+   * entries, so they would neither count the contents nor try to delete them again otherwise. The
-+   * caller must hold the cache-wide lock exclusively.
-+   *
++   * while a file in them is open. It can then still be used, and the limits on the size and the
++   * free disk space count it and try again. A failure is only logged, so that garbage collection
++   * goes on with the next entry. The caller must hold the cache-wide lock exclusively.
+    *
+-   * @return whether this moved the contents to the trash; if not, they may still take up space
 +   * @return whether this moved the contents to the trash
-+   */
-+  private boolean deleteEntryIfMovable(CandidateRepo candidate, Path trashDir) throws IOException {
+    */
+   @CanIgnoreReturnValue
+-  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) throws IOException {
+-    candidate.recordedInputsFile().delete();
++  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) {
 +    // Recorded inputs without contents would look like an entry that can be used. So if the server
 +    // dies in between, the staged file and the contents are left, which the orphan pass deletes.
 +    Path stagedInputs = stagedFile(candidate.recordedInputsFile());
-+    candidate.recordedInputsFile().renameTo(stagedInputs);
-+    boolean moved = false;
-+    try {
-+      moveToTrash(candidate.contentsDir(), trashDir);
-+      moved = true;
-+    } catch (FileNotFoundException e) {
-+      // Already deleted.
-+    } catch (IOException e) {
+     try {
+-      sizeFile(candidate).delete();
++      candidate.recordedInputsFile().renameTo(stagedInputs);
+     } catch (IOException e) {
+-      // The orphan pass deletes it later.
+-      logger.atInfo().withCause(e).log("Could not delete %s", sizeFile(candidate));
++      // For example in a directory that belongs to another user.
 +      logMoveFailure(candidate.contentsDir(), e);
-+      stagedInputs.renameTo(candidate.recordedInputsFile());
++      return false;
+     }
++    boolean moved = false;
+     try {
+       moveToTrash(candidate.contentsDir(), trashDir);
+-      return true;
++      moved = true;
+     } catch (FileNotFoundException e) {
+       // Already deleted.
+     } catch (IOException e) {
+-      // Don't stop the garbage collection. The orphan pass collects the contents later.
+       logMoveFailure(candidate.contentsDir(), e);
++      try {
++        stagedInputs.renameTo(candidate.recordedInputsFile());
++      } catch (IOException e2) {
++        // The orphan pass deletes what is left.
++        logger.atInfo().withCause(e2).log("Could not keep %s", candidate.contentsDir());
++      }
 +      return false;
 +    }
 +    try {
@@ -73,23 +105,134 @@ index 5dafd02172f..b367be3c611 100644
 +          "Could not delete the files next to %s", candidate.contentsDir());
 +    }
 +    return moved;
++  }
++
++  /**
++   * Runs the orphan pass on the directories that have contents without recorded inputs. The limits
++   * on the size and the free disk space don't see these as entries, and a busy server may never run
++   * a garbage collection.
++   */
++  private void deleteAllOrphans(LeaseReader leases, Path trashDir)
++      throws InterruptedException, IOException, UnreadableLeaseException {
++    for (Dirent dirent : root.readdir(Symlinks.NOFOLLOW)) {
++      if (dirent.getType() != Dirent.Type.DIRECTORY || dirent.getName().startsWith("_")) {
++        continue;
++      }
++      if (Thread.interrupted()) {
++        throw new InterruptedException();
++      }
++      Path entryDir = root.getChild(dirent.getName());
++      // Without the lock, this also finds entries that are being added or deleted.
++      if (!mayHaveOrphans(entryDir)) {
++        continue;
++      }
++      synchronized (this) {
++        try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
++          deleteOrphans(entryDir, leases.read(), trashDir);
++          deleteIfUnused(entryDir, leases.leasedHashes());
++        } catch (FileNotFoundException e) {
++          // Another garbage collection deleted the empty entry directory.
++        }
++      }
++    }
++  }
++
++  private static boolean mayHaveOrphans(Path entryDir) {
++    Set<String> names =
++        filesOf(entryDir).stream().map(Path::getBaseName).collect(toImmutableSet());
++    return names.stream()
++        .anyMatch(
++            name -> isContentsDirName(name) && !names.contains(name + RECORDED_INPUTS_SUFFIX));
++  }
++
++  /** Returns the files of one predeclared inputs hash, or none if they can't be listed. */
++  private static Collection<Path> filesOf(Path entryDir) {
++    try {
++      return entryDir.getDirectoryEntries();
++    } catch (IOException e) {
++      // Another garbage collection deleted the directory, or it belongs to another user.
++      logger.atInfo().withCause(e).log("Could not list %s", entryDir);
++      return ImmutableList.of();
+     }
+-    return false;
    }
  
    /**
-@@ -1787,7 +1817,7 @@ public final class LocalRepoContentsCache {
-       // Used since it was measured.
-       return 0;
-     }
--    boolean moved = deleteEntry(candidate, trashDir);
-+    boolean moved = deleteEntryIfMovable(candidate, trashDir);
-     deleteIfUnused(candidate.contentsDir().getParentDirectory(), leases.leasedHashes());
-     return moved ? entry.size() : 0;
-   }
+@@ -1558,13 +1635,7 @@ public final class LocalRepoContentsCache {
+       if (Thread.interrupted()) {
+         throw new InterruptedException();
+       }
+-      Collection<Path> files;
+-      try {
+-        files = root.getChild(dirent.getName()).getDirectoryEntries();
+-      } catch (FileNotFoundException e) {
+-        continue;
+-      }
+-      for (Path file : files) {
++      for (Path file : filesOf(root.getChild(dirent.getName()))) {
+         if (file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX)) {
+           entries.add(
+               new UsedEntry(
+@@ -1741,13 +1812,7 @@ public final class LocalRepoContentsCache {
+           || !ENTRY_DIR_NAME.matcher(dirent.getName()).matches()) {
+         continue;
+       }
+-      Collection<Path> files;
+-      try {
+-        files = layoutDir.getChild(dirent.getName()).getDirectoryEntries();
+-      } catch (FileNotFoundException e) {
+-        continue;
+-      }
+-      for (Path file : files) {
++      for (Path file : filesOf(layoutDir.getChild(dirent.getName()))) {
+         if (!file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX)) {
+           continue;
+         }
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-index 48fb6d1acca..3bfd7d1960d 100644
+index 48fb6d1accaf06cbe435865f3c7e7d4a2899f56c..f085310e3b9e1706195799a62c58e250de4966e9 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-@@ -1960,6 +1960,86 @@ public final class LocalRepoContentsCacheTest {
+@@ -274,7 +274,8 @@ public final class LocalRepoContentsCacheTest {
+     newCache(cachePath).createGcIdleTask(Duration.ofDays(1), 0, Duration.ZERO).run();
+ 
+     assertThat(stuck.exists()).isTrue();
+-    assertThat(stuckInputs.exists()).isFalse();
++    // The entry can still be used.
++    assertThat(stuckInputs.exists()).isTrue();
+     assertThat(stuck2.exists()).isTrue();
+     assertThat(orphan.exists()).isFalse();
+     assertThat(old.exists()).isFalse();
+@@ -308,9 +309,9 @@ public final class LocalRepoContentsCacheTest {
+   }
+ 
+   /**
+-   * Checks that an entry whose contents can't be moved is retried by the orphan pass of the same
+-   * run and logged as a warning only once, with the entries in the directory {@code entriesDir}
+-   * returns for the cache directory.
++   * Checks that an entry whose contents can't be moved is kept, retried by the next run and logged
++   * as a warning only once, with the entries in the directory {@code entriesDir} returns for the
++   * cache directory.
+    */
+   private static void checkRetriesADirectoryItCannotMoveAndWarnsOnce(
+       Function<Path, Path> entriesDir) throws Exception {
+@@ -356,13 +357,12 @@ public final class LocalRepoContentsCacheTest {
+       var cache = newCache(cachePath);
+       cache.createGcIdleTask(Duration.ofDays(1), 0, Duration.ZERO).run();
+ 
+-      // The orphan pass retried the directory in the same run.
+-      assertThat(stuckInputs.exists()).isFalse();
+-      assertThat(renames.get()).isEqualTo(2);
++      assertThat(stuckInputs.exists()).isTrue();
++      assertThat(renames.get()).isEqualTo(1);
+ 
+       cache.createGcIdleTask(Duration.ofDays(1), 0, Duration.ZERO).run();
+ 
+-      assertThat(renames.get()).isEqualTo(3);
++      assertThat(renames.get()).isEqualTo(2);
+       assertThat(warnings.get()).isEqualTo(1);
+       assertThat(stuck.exists()).isTrue();
+     } finally {
+@@ -1960,6 +1960,161 @@ public final class LocalRepoContentsCacheTest {
      assertThat(newest.exists()).isTrue();
    }
  
@@ -149,50 +292,252 @@ index 48fb6d1acca..3bfd7d1960d 100644
 +    assertThat(added.exists()).isTrue();
 +  }
 +
-+  @Test
-+  public void freeSpace_leavesNoUsableEntryIfTheServerDies() throws Exception {
++  /**
++   * Returns a cache with entries "a", which can't be deleted, "b", which can't be deleted or kept
++   * either, "c", whose directory can't be listed, and "d". The last one was used last.
++   */
++  private static Path newCachePathWithForeignEntries() throws IOException {
++    var added = new AtomicBoolean();
 +    var cachePath =
 +        TestUtils.createUniqueTmpDir(
 +            new JavaIoFileSystem(DigestHashFunction.SHA256) {
 +              @Override
 +              public void renameTo(PathFragment sourcePath, PathFragment targetPath)
 +                  throws IOException {
-+                super.renameTo(sourcePath, targetPath);
-+                if (sourcePath.getBaseName().equals(uuidOf("repo"))) {
-+                  throw new AssertionError("killed");
++                String hash = sourcePath.getParentDirectory().getBaseName();
++                String name = sourcePath.getBaseName();
++                if ((hash.equals(hashOf("a"))
++                        && name.endsWith(LocalRepoContentsCache.RECORDED_INPUTS_SUFFIX))
++                    || (hash.equals(hashOf("b"))
++                        && !name.endsWith(LocalRepoContentsCache.RECORDED_INPUTS_SUFFIX))) {
++                  throw new IOException(sourcePath + " (Permission denied)");
 +                }
++                super.renameTo(sourcePath, targetPath);
++              }
++
++              @Override
++              public Collection<String> getDirectoryEntries(PathFragment path) throws IOException {
++                if (added.get() && path.getBaseName().equals(hashOf("c"))) {
++                  throw new IOException(path + " (Permission denied)");
++                }
++                return super.getDirectoryEntries(path);
 +              }
 +            });
-+    var repo = addSizedRepo(cachePath, "a", 1000, 100);
++    addSizedRepo(cachePath, "a", 1000, 100);
++    addSizedRepo(cachePath, "b", 1000, 200);
++    addSizedRepo(cachePath, "c", 1000, 300);
++    addSizedRepo(cachePath, "d", 1000, 400);
++    added.set(true);
++    return cachePath;
++  }
 +
-+    assertThrows(AssertionError.class, () -> freeSpace(cachePath, 1000));
++  @Test
++  public void freeSpace_continuesPastEntriesOfAnotherUser() throws Exception {
++    var cachePath = newCachePathWithForeignEntries();
 +
++    freeSpace(cachePath, 1000);
++
++    assertThat(newCache(cachePath).getCandidateRepos(hashOf("a"))).hasSize(1);
++    assertThat(root(cachePath).getRelative(id("d", "repo")).exists()).isFalse();
++  }
++
++  @Test
++  public void sizeLimit_continuesPastEntriesOfAnotherUser() throws Exception {
++    var cachePath = newCachePathWithForeignEntries();
 +    var cache = newCache(cachePath);
-+    assertThat(cache.getCandidateRepos(hashOf("a"))).isEmpty();
-+    runGc(cache);
-+    assertThat(repo.getParentDirectory().exists()).isFalse();
++    var unused = addFetchedRepo(cache, cachePath, "e");
++
++    cache.createSizeLimitIdleTask(500).run();
++
++    assertThat(cache.getCandidateRepos(hashOf("a"))).hasSize(1);
++    assertThat(root(cachePath).getRelative(id("d", "repo")).exists()).isFalse();
++  }
++
++  @Test
++  public void limits_deleteWhatADeadServerLeft() throws Exception {
++    var serverDies = new AtomicBoolean(true);
++    var cachePath =
++        TestUtils.createUniqueTmpDir(
++            new JavaIoFileSystem(DigestHashFunction.SHA256) {
++              @Override
++              public void renameTo(PathFragment sourcePath, PathFragment targetPath)
++                  throws IOException {
++                // After the first step of the deletion.
++                if (serverDies.get() && sourcePath.getBaseName().equals(uuidOf("repo"))) {
++                  throw new AssertionError("killed");
++                }
++                super.renameTo(sourcePath, targetPath);
++              }
++            });
++    var first = addSizedRepo(cachePath, "a", 1000, 100);
++    assertThrows(AssertionError.class, () -> freeSpace(cachePath, 1000));
++    assertThat(first.exists()).isTrue();
++    assertThat(newCache(cachePath).getCandidateRepos(hashOf("a"))).isEmpty();
++    serverDies.set(false);
++
++    freeSpace(cachePath, 1000);
++
++    assertThat(first.getParentDirectory().exists()).isFalse();
++
++    serverDies.set(true);
++    var second = addSizedRepo(cachePath, "b", 1000, 100);
++    assertThrows(AssertionError.class, () -> freeSpace(cachePath, 1000));
++    serverDies.set(false);
++    var cache = newCache(cachePath);
++    var unused = addFetchedRepo(cache, cachePath, "c");
++
++    cache.createSizeLimitIdleTask(1_000_000).run();
++
++    assertThat(second.getParentDirectory().exists()).isFalse();
 +  }
 +
    @Test
    public void usableSpaceOf_tellsAFullDiskFromUnknownSpace() throws Exception {
      assertThat(LocalRepoContentsCache.usableSpaceOf(fileOnDisk(/* usable= */ 0, /* total= */ 9)))
+diff --git a/src/test/java/com/google/devtools/build/lib/runtime/BlazeCommandDispatcherTest.java b/src/test/java/com/google/devtools/build/lib/runtime/BlazeCommandDispatcherTest.java
+index e1d7d936ce698725a0a788a2b4b2d2051f1fa824..67c9d4c2958bb510036ef877deee3c117437f2ac 100644
+--- a/src/test/java/com/google/devtools/build/lib/runtime/BlazeCommandDispatcherTest.java
++++ b/src/test/java/com/google/devtools/build/lib/runtime/BlazeCommandDispatcherTest.java
+@@ -63,12 +63,14 @@ import com.google.devtools.build.lib.util.ExitCode;
+ import com.google.devtools.build.lib.util.io.OutErr;
+ import com.google.devtools.build.lib.util.io.RecordingOutErr;
+ import com.google.devtools.build.lib.vfs.ModifiedFileSet;
++import com.google.devtools.common.options.Converter;
+ import com.google.devtools.common.options.Option;
+ import com.google.devtools.common.options.OptionDocumentationCategory;
+ import com.google.devtools.common.options.OptionEffectTag;
+ import com.google.devtools.common.options.OptionsBase;
+ import com.google.devtools.common.options.OptionsClass;
+ import com.google.devtools.common.options.OptionsParser;
++import com.google.devtools.common.options.OptionsParsingException;
+ import com.google.devtools.common.options.OptionsParsingResult;
+ import com.google.devtools.common.options.OptionsProvider;
+ import java.io.IOException;
+@@ -1002,9 +1004,43 @@ public final class BlazeCommandDispatcherTest {
+     assertThat(result.getIdleTasks()).containsExactly(IDLE_TASK);
+   }
+ 
++  /** Rejects a value once the options are parsed with the main repo mapping. */
++  public static class InvalidWithMappingConverter implements Converter<String> {
++    @Override
++    public String convert(String input, @Nullable Object conversionContext)
++        throws OptionsParsingException {
++      if (input.equals("invalid") && conversionContext != null) {
++        throw new OptionsParsingException("invalid with the main repo mapping");
++      }
++      return input;
++    }
++
++    @Override
++    public String getTypeDescription() {
++      return "a string";
++    }
++  }
++
++  /** The option of {@link MainRepoMappingCommand}. */
++  @OptionsClass
++  public abstract static class MainRepoMappingOptions extends OptionsBase {
++    @Option(
++        name = "value",
++        converter = InvalidWithMappingConverter.class,
++        documentationCategory = OptionDocumentationCategory.UNCATEGORIZED,
++        effectTags = {OptionEffectTag.NO_OP},
++        defaultValue = "")
++    public abstract String getValue();
++  }
++
+   @Command(
+       name = "mapping",
+-      options = {BuildLanguageOptions.class, CoreOptions.class, PackageOptions.class},
++      options = {
++        BuildLanguageOptions.class,
++        CoreOptions.class,
++        MainRepoMappingOptions.class,
++        PackageOptions.class
++      },
+       shortDescription = "",
+       help = "")
+   private static class MainRepoMappingCommand implements BlazeCommand {
+@@ -1015,7 +1051,17 @@ public final class BlazeCommandDispatcherTest {
+ 
+     @Override
+     public BlazeCommandResult exec(CommandEnvironment env, OptionsParsingResult options) {
+-      throw new AssertionError("should have been interrupted");
++      throw new AssertionError("should have failed earlier");
++    }
++  }
++
++  /** An {@link IdleTaskModule} for {@link MainRepoMappingCommand}. */
++  private static class MainRepoMappingModule extends IdleTaskModule {
++    @Override
++    public ImmutableList<PrecomputedValue.Injected> getPrecomputedValues() {
++      // Package loading needs it.
++      return ImmutableList.of(
++          PrecomputedValue.injected(RepositoryDirectoryValue.VENDOR_DIRECTORY, Optional.empty()));
+     }
+   }
+ 
+@@ -1047,7 +1093,7 @@ public final class BlazeCommandDispatcherTest {
+   private void assertInterruptedCommandKeepsItsIdleTasks(
+       boolean interruptPackageLoading, String message) throws Exception {
+     initializeRuntimeInternal(
+-        new IdleTaskModule() {
++        new MainRepoMappingModule() {
+           @Override
+           public void workspaceInit(
+               BlazeRuntime runtime, BlazeDirectories directories, WorkspaceBuilder builder) {
+@@ -1069,14 +1115,6 @@ public final class BlazeCommandDispatcherTest {
+                       }
+                     });
+           }
+-
+-          @Override
+-          public ImmutableList<PrecomputedValue.Injected> getPrecomputedValues() {
+-            // Package loading needs it.
+-            return ImmutableList.of(
+-                PrecomputedValue.injected(
+-                    RepositoryDirectoryValue.VENDOR_DIRECTORY, Optional.empty()));
+-          }
+         });
+     runtime.overrideCommands(ImmutableList.of(new MainRepoMappingCommand()));
+     BlazeCommandDispatcher dispatch = new BlazeCommandDispatcher(runtime);
+@@ -1100,6 +1138,18 @@ public final class BlazeCommandDispatcherTest {
+         "command interrupted while computing main repo mapping");
+   }
+ 
++  @Test
++  public void idleTasks_keptIfTheOptionsAreInvalidWithTheMainRepoMapping() throws Exception {
++    initializeRuntimeInternal(new MainRepoMappingModule());
++    runtime.overrideCommands(ImmutableList.of(new MainRepoMappingCommand()));
++    BlazeCommandDispatcher dispatch = new BlazeCommandDispatcher(runtime);
++    BlazeCommandResult result =
++        dispatch.exec(ImmutableList.of("mapping", "--value=invalid"), "test", outErr);
++    assertThat(result.getExitCode()).isEqualTo(ExitCode.COMMAND_LINE_ERROR);
++    assertThat(outErr.errAsLatin1()).contains("invalid with the main repo mapping");
++    assertThat(result.getIdleTasks()).contains(IDLE_TASK);
++  }
++
+   @Test
+   public void idleTasks_droppedIfTheOptionsAreInvalid() throws Exception {
+     // The modules got only a part of the options, so a task may do what another option forbids.
 diff --git a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
-index d88ed5e5980..7bfa7800f17 100644
+index d88ed5e598083ddb4cd6d5767d210b39dadc10e2..f31479660c578f6846950a8c8be325210c840640 100644
 --- a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
 +++ b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
-@@ -899,9 +899,8 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -899,9 +899,9 @@ class RepoContentsCacheTest(test_base.TestBase):
    def testWorkerRestartedAfterTheDiskWasLow(self):
      args, old_entry = self.startWorkerThatUsesRepo()
  
 -    # No disk has this much free space, so another server, which doesn't link
 -    # these entries, deletes them all, also the JDK that the idle workers of
 -    # this one run from.
-+    # No disk has this much free space, so another server deletes all entries it
-+    # doesn't link, also the JDK that the idle workers of this one run from.
++    # No disk has this much free space, so another server, which links no entry
++    # itself, deletes all it can. Don't wait for the entry of the JDK that the
++    # idle workers of this server run from: Windows doesn't let it be moved.
      other_dir = self.ScratchDir('other')
      self.ScratchFile('other/MODULE.bazel')
      self.CopyFile(self.Path('.bazelrc'), 'other/.bazelrc')
-@@ -909,8 +908,7 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -909,8 +909,7 @@ class RepoContentsCacheTest(test_base.TestBase):
          ['help', '--repo_contents_cache_gc_min_free_space=1000000T'],
          cwd=other_dir,
      )
@@ -202,7 +547,7 @@ index d88ed5e5980..7bfa7800f17 100644
  
      self.assertWorkerUsesNewRepo(args)
  
-@@ -1162,13 +1160,12 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1162,13 +1161,12 @@ class RepoContentsCacheTest(test_base.TestBase):
      # The command may add entries of other repos that it needs itself.
      self.assertFalse(os.path.exists(cached_repo[0]))
  
@@ -217,7 +562,7 @@ index d88ed5e5980..7bfa7800f17 100644
          ],
      )
      self.ScratchFile('BUILD.bazel')
-@@ -1176,14 +1173,9 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1176,14 +1174,9 @@ class RepoContentsCacheTest(test_base.TestBase):
          'repo.bzl',
          [
              'def _repo_impl(rctx):',
@@ -233,7 +578,7 @@ index d88ed5e5980..7bfa7800f17 100644
          ],
      )
      self.RunBazel(['build', '@my_repo//:haha'])
-@@ -1192,19 +1184,20 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1192,19 +1185,20 @@ class RepoContentsCacheTest(test_base.TestBase):
      # The server that fetched the repo would keep it.
      self.RunBazel(['shutdown'])
  
