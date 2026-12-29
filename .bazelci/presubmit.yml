@@ -1,0 +1,78 @@
+---
+x_defaults:
+  # YAML has a feature for "repeated nodes", BazelCI is fine with extra nodes
+  # it doesn't know about; so that is used to avoid repeating common subparts.
+  common: &common
+    platform: macos_arm64
+    shell_commands:
+      - xcodebuild -downloadComponent metalToolchain
+    build_targets:
+      - "examples/..."
+      - "test/..."
+      - "tools/..."
+    build_flags:
+      - --config=ci
+    test_targets:
+      - "examples/..."
+      - "test/..."
+      - "tools/..."
+    test_flags:
+      - --config=ci
+    include_json_profile:
+      - build
+      - test
+
+  common_with_module_mirror: &common_with_module_mirror
+    <<: *common
+    build_flags:
+      - --config=ci
+      - --module_mirrors=https://bcr.cloudflaremirrors.com
+    test_flags:
+      - --config=ci
+      - --module_mirrors=https://bcr.cloudflaremirrors.com
+
+# NOTE: To avoid listing the same things for build_flags/test_flags for each
+# of these tasks, they are listed in the .bazelrc instead.
+tasks:
+  macos_8.0.1:
+    name: "8.0.1"
+    bazel: 8.0.1
+    <<: *common
+
+  macos_8.x:
+    name: "8.x"
+    bazel: 8.x
+    <<: *common_with_module_mirror
+
+  macos_9.x:
+    name: "9.x"
+    bazel: 9.x
+    <<: *common_with_module_mirror
+
+  macos_9.x_linux_first:
+    name: "iOS unit test with Linux first"
+    bazel: 9.x
+    platform: macos_arm64
+    test_targets:
+      - "//test/ios_unit_test_execution_platforms:unit_test"
+    test_flags:
+      - --config=linux-exec
+      - --module_mirrors=https://bcr.cloudflaremirrors.com
+    include_json_profile:
+      - test
+
+  macos_last_green:
+    name: "Last Green Bazel"
+    bazel: last_green
+    <<: *common_with_module_mirror
+
+  doc_tests:
+    name: "Doc tests"
+    bazel: 9.x # TODO: use last_green when we fix issues
+    platform: ubuntu2404
+    test_targets:
+    - "doc/..."
+    test_flags:
+      - --module_mirrors=https://bcr.cloudflaremirrors.com
+
+buildifier: latest
