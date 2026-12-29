@@ -724,16 +724,7 @@ def _mnemonic_for_bin(bin_name):
     bin_words = bin_name.split("_")
     return "".join([word.capitalize() for word in bin_words])
 
-def npm_import_links_defs(attr, sources_pkg_target):
-    """Generates the defs.bzl that links an npm package.
-
-    Args:
-        attr: the npm_import_links_rule attributes, or a struct with the same fields
-        sources_pkg_target: Starlark expression for the `:pkg` target of the package sources repository
-
-    Returns:
-        The defs.bzl content
-    """
+def _npm_import_links_data(attr):
     ref_deps = {}
     lc_deps = {}
     deps = {}
@@ -748,7 +739,7 @@ def npm_import_links_defs(attr, sources_pkg_target):
 
     # Construct the /ref for all deps to construct this package's /ref target
     for (dep_name, dep_key) in attr.deps.items():
-        dep_store_target = '":{package_store_root}/node_modules/{package_store_name}/ref"'.format(
+        dep_store_target = ":{package_store_root}/node_modules/{package_store_name}/ref".format(
             package_store_name = utils.package_store_name(dep_key),
             package_store_root = utils.package_store_root,
         )
@@ -774,7 +765,7 @@ def npm_import_links_defs(attr, sources_pkg_target):
                 self_ref_names = dep_names
                 continue
 
-            dep_store_target = '":{package_store_root}/node_modules/{package_store_name}/pkg"'.format(
+            dep_store_target = ":{package_store_root}/node_modules/{package_store_name}/pkg".format(
                 package_store_name = utils.package_store_name(dep_key),
                 package_store_root = utils.package_store_root,
             )
@@ -790,7 +781,7 @@ def npm_import_links_defs(attr, sources_pkg_target):
     else:
         # regular deps pattern; reference each direct dependency's main store target
         for (dep_name, dep_key) in attr.deps.items():
-            dep_store_target = '":{package_store_root}/node_modules/{package_store_name}"'.format(
+            dep_store_target = ":{package_store_root}/node_modules/{package_store_name}".format(
                 package_store_name = utils.package_store_name(dep_key),
                 package_store_root = utils.package_store_root,
             )
@@ -813,7 +804,7 @@ def npm_import_links_defs(attr, sources_pkg_target):
         # special case for lifecycle transitive closure deps; do not depend on
         # the __pkg of this package as that will be the output directory
         # of the lifecycle action
-        self_lc_dep_store_target = '":{package_store_root}/node_modules/{package_store_name}/pkg_pre_lc_lite"'.format(
+        self_lc_dep_store_target = ":{package_store_root}/node_modules/{package_store_name}/pkg_pre_lc_lite".format(
             package_store_name = utils.package_store_name(attr.key),
             package_store_root = utils.package_store_root,
         )
@@ -821,18 +812,13 @@ def npm_import_links_defs(attr, sources_pkg_target):
 
     if self_ref_names:
         # Self references in the main target to the /pkg target due to lifecycle hooks or transitive closures
-        self_dep_store_target = '":{package_store_root}/node_modules/{package_store_name}/pkg"'.format(
+        self_dep_store_target = ":{package_store_root}/node_modules/{package_store_name}/pkg".format(
             package_store_name = utils.package_store_name(attr.key),
             package_store_root = utils.package_store_root,
         )
         deps = {self_dep_store_target: self_ref_names} | deps
 
     package_store_name = utils.package_store_name(attr.key)
-
-    if attr.replace_package:
-        npm_package_target = '"{}"'.format(attr.replace_package)
-    else:
-        npm_package_target = sources_pkg_target
 
     # collapse alias lists to comma separated strings for each store target
     for dep in deps.keys():
@@ -855,30 +841,39 @@ def npm_import_links_defs(attr, sources_pkg_target):
     for ec in attr.lifecycle_hooks_execution_requirements:
         lifecycle_hooks_execution_requirements[ec] = "1"
 
-    bins = starlark_codegen_utils.to_dict_attr(attr.bins, 2) if len(attr.bins) > 0 else "{}"
-
-    public_visibility = ("//visibility:public" in attr.package_visibility)
-
-    npm_link_pkg_bzl_vars = dict(
-        deps = _to_deps_attr(deps, deps_oss, deps_cpus),
-        npm_package_target = npm_package_target,
-        lc_deps = _to_deps_attr(lc_deps, deps_oss, deps_cpus) if has_lifecycle_build_target else "{}",
+    return dict(
+        bins = attr.bins,
+        deps = _group_deps(deps, deps_oss, deps_cpus),
+        exclude_package_contents = attr.exclude_package_contents,
+        exclude_package_contents_presets = attr.exclude_package_contents_presets,
         has_lifecycle_build_target = has_lifecycle_build_target,
         has_transitive_closure = has_transitive_closure,
-        lifecycle_hooks_execution_requirements = starlark_codegen_utils.to_dict_attr(lifecycle_hooks_execution_requirements, 2),
-        lifecycle_hooks_env = starlark_codegen_utils.to_dict_attr(lifecycle_hooks_env),
+        key = attr.key,
+        lc_deps = _group_deps(lc_deps, deps_oss, deps_cpus),
+        lifecycle_hooks_env = lifecycle_hooks_env,
+        lifecycle_hooks_execution_requirements = lifecycle_hooks_execution_requirements,
         link_visibility = attr.package_visibility,
-        public_visibility = str(public_visibility),
-        package_key = attr.key,
         package = attr.package,
-        ref_deps = _to_deps_attr(ref_deps, deps_oss, deps_cpus),
-        root_package = attr.root_package,
-        version = attr.version,
         package_store_name = package_store_name,
-        bins = bins,
+        ref_deps = _group_deps(ref_deps, deps_oss, deps_cpus),
+        root_package = attr.root_package,
         use_default_shell_env = attr.lifecycle_hooks_use_default_shell_env,
-        exclude_package_contents = starlark_codegen_utils.to_list_attr(attr.exclude_package_contents),
-        exclude_package_contents_presets = starlark_codegen_utils.to_list_attr(attr.exclude_package_contents_presets),
+        version = attr.version,
+    )
+
+def _npm_import_links_defs(data, npm_package_target):
+    npm_link_pkg_bzl_vars = data | dict(
+        bins = starlark_codegen_utils.to_dict_attr(data["bins"], 2),
+        deps = _to_deps_attr(data["deps"]),
+        exclude_package_contents = starlark_codegen_utils.to_list_attr(data["exclude_package_contents"]),
+        exclude_package_contents_presets = starlark_codegen_utils.to_list_attr(data["exclude_package_contents_presets"]),
+        lc_deps = _to_deps_attr(data["lc_deps"]),
+        lifecycle_hooks_env = starlark_codegen_utils.to_dict_attr(data["lifecycle_hooks_env"]),
+        lifecycle_hooks_execution_requirements = starlark_codegen_utils.to_dict_attr(data["lifecycle_hooks_execution_requirements"], 2),
+        npm_package_target = repr(npm_package_target),
+        package_key = data["key"],
+        public_visibility = "//visibility:public" in data["link_visibility"],
+        ref_deps = _to_deps_attr(data["ref_deps"]),
     )
 
     npm_link_package_bzl = [
@@ -891,15 +886,116 @@ def npm_import_links_defs(attr, sources_pkg_target):
         ]
     ]
 
-    generated_by_prefix = _make_generated_by_prefix(attr.key)
+    generated_by_prefix = _make_generated_by_prefix(data["key"])
 
     return generated_by_prefix + "\n" + "\n".join(npm_link_package_bzl)
+
+_LINKS_DATA_DICTS = ["bins", "lifecycle_hooks_env", "lifecycle_hooks_execution_requirements"]
+_LINKS_DATA_DEPS = ["deps", "lc_deps", "ref_deps"]
+
+def npm_import_links_json(attr):
+    """Encodes the arguments of the macros that link an npm package.
+
+    A hub repository keeps this text instead of a function per package, because Bazel retains the
+    syntax tree of every function that a loaded .bzl file defines.
+
+    Args:
+        attr: the npm_import_links_rule attributes, or a struct with the same fields
+
+    Returns:
+        The text for npm_import_links_from_json()
+    """
+    data = _npm_import_links_data(attr)
+
+    # Dicts become lists of pairs, because json.encode() sorts the keys of a dict.
+    for key in _LINKS_DATA_DICTS:
+        data[key] = data[key].items()
+    for key in _LINKS_DATA_DEPS:
+        deps, groups = data[key]
+        data[key] = [deps.items(), [
+            [[condition, group_deps.items()] for condition, group_deps in group.items()]
+            for group in groups
+        ]]
+    return json.encode(data)
+
+def _links_data_from_json(text):
+    data = json.decode(text)
+    for key in _LINKS_DATA_DICTS:
+        data[key] = dict(data[key])
+    for key in _LINKS_DATA_DEPS:
+        deps, groups = data[key]
+        data[key] = dict(deps), [
+            {condition: dict(group_deps) for condition, group_deps in group}
+            for group in groups
+        ]
+    return data
+
+def _select_deps(grouped_deps):
+    deps, groups = grouped_deps
+    result = deps if deps or not groups else None
+    for group in groups:
+        branches = select(group | {"//conditions:default": {}})
+        result = branches if result == None else result | branches
+    return result
+
+def npm_import_links_from_json(text):
+    """Decodes the text that npm_import_links_json() returns.
+
+    Args:
+        text: the encoded arguments
+
+    Returns:
+        A dict of the arguments, with a select() in the deps that depend on the platform
+    """
+    data = _links_data_from_json(text)
+    for key in _LINKS_DATA_DEPS:
+        data[key] = _select_deps(data[key])
+    return data
+
+def npm_import_links_defs_from_json(package):
+    """The defs.bzl that the package's `__links` repository should have, for tests.
+
+    Args:
+        package: an entry of the hub's links.bzl
+
+    Returns:
+        The defs.bzl content
+    """
+    npm_package_target, text = package
+    return _npm_import_links_defs(_links_data_from_json(text), npm_package_target)
+
+# Invoked by the generated npm_link_all_packages() for each entry of the hub's links.bzl
+# buildifier: disable=function-docstring
+# buildifier: disable=unnamed-macro
+def npm_imported_package_store_from_json(package):
+    npm_package_target, text = package
+    data = npm_import_links_from_json(text)
+    data.pop("bins")
+    data.pop("link_visibility")
+    npm_imported_package_store_internal(npm_package_target = npm_package_target, **data)
+
+# Invoked by the generated npm_link_all_packages() for each link to an entry of the hub's links.bzl
+# buildifier: disable=function-docstring
+def npm_link_imported_package_store_from_json(package, link_name = None, dev = False):
+    _, text = package
+    data = json.decode(text)
+    npm_link_imported_package_store_internal(
+        link_name or data["package"],
+        dev,
+        root_package = data["root_package"],
+        link_visibility = data["link_visibility"],
+        bins = dict(data["bins"]),
+        package_store_name = data["package_store_name"],
+    )
 
 def _npm_import_links_rule_impl(rctx):
     # strip _links post-fix to get the repository name of the npm sources
     npm_import_sources_repo_name = rctx.name[:-len(utils.links_repo_suffix)]
 
-    rctx.file(_DEFS_BZL_FILENAME, npm_import_links_defs(rctx.attr, '"@@{}//:pkg"'.format(npm_import_sources_repo_name)))
+    rctx.file(_DEFS_BZL_FILENAME, _npm_import_links_defs(
+        _npm_import_links_data(rctx.attr),
+        rctx.attr.replace_package or "@@{}//:pkg".format(npm_import_sources_repo_name),
+    ))
 
     rctx.file("BUILD.bazel", "exports_files(%s)" % starlark_codegen_utils.to_list_attr([_DEFS_BZL_FILENAME]))
 
@@ -909,7 +1005,7 @@ def _npm_import_links_rule_impl(rctx):
 
     return rctx.repo_metadata(reproducible = True)
 
-def _to_deps_attr(deps, deps_oss, deps_cpus):
+def _group_deps(deps, deps_oss, deps_cpus):
     # Must split the deps into groups that share the same constraints based on
     # cpu and os conditions.
     # A bazel select() can only have one truthy condition so constraints such as:
@@ -941,12 +1037,11 @@ def _to_deps_attr(deps, deps_oss, deps_cpus):
         else:
             unconstrained[k] = v
 
-    return starlark_codegen_utils.to_conditional_dict_attr(
-        unconstrained,
-        [v for v in constrained.values() if len(v) > 0],
-        quote_key = False,
-        indent_count = 2,
-    )
+    return unconstrained, [v for v in constrained.values() if len(v) > 0]
+
+def _to_deps_attr(grouped_deps):
+    deps, groups = grouped_deps
+    return starlark_codegen_utils.to_conditional_dict_attr(deps, groups, indent_count = 2)
 
 _COMMON_ATTRS = {
     "package": attr.string(mandatory = True, doc = "Name of the npm package, such as `acorn` or `@types/node`"),

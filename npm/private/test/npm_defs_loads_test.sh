@@ -10,7 +10,7 @@ if grep -n '^load("@[^"]*__links//' "$defs_bzl"; then
     exit 1
 fi
 
-if ! grep -q '^load("//:[^"]*__links\.bzl"' "$defs_bzl"; then
+if ! grep -q '^load("//:links\.bzl"' "$defs_bzl"; then
     echo "FAIL: $defs_bzl does not load any links code from the hub repository" >&2
     exit 1
 fi

@@ -49,19 +49,8 @@ _BZL_LIBRARY_TMPL = \
 _PACKAGE_JSON_BZL_FILENAME = "package_json.bzl"
 _RESOLVED_JSON_FILENAME = "resolved.json"
 
-def links_bzl_filename(repo_name):
-    """File in the hub repository that holds the links defs.bzl of an npm package.
-
-    `@npm//:defs.bzl` loads these files instead of `@<repo_name>__links//:defs.bzl`
-    so that loading it does not fetch one `__links` repository per npm package.
-
-    Args:
-        repo_name: the npm package repository name
-
-    Returns:
-        The file name, relative to the hub repository root
-    """
-    return "{}{}.bzl".format(repo_name, utils.links_repo_suffix)
+# Maps each npm package repository name to the arguments of the macros that link the package
+LINKS_BZL_FILENAME = "links.bzl"
 
 # buildifier: disable=function-docstring
 def generate_repository_files(attr, state, npm_imports):
@@ -90,9 +79,6 @@ js_binary(name = "sync", entry_point = "noop.js")
             "exports_files({})".format(starlark_codegen_utils.to_list_attr([
                 _DEFS_BZL_FILENAME,
             ])),
-            "",
-            "# The links code that defs.bzl loads, exported for tests that compare it with the __links repositories",
-            """exports_files(glob(["*{}.bzl"], allow_empty = True))""".format(utils.links_repo_suffix),
         ],
     }
 
@@ -248,6 +234,16 @@ def npm_link_all_packages(name = "node_modules", imported_links = [], prod = Tru
     # The store invocations and setup code done once at the root package
     stores_bzl = []
 
+    if npm_imports:
+        defs_bzl_header.extend([
+            """load("//:{}", _PACKAGES = "PACKAGES")""".format(LINKS_BZL_FILENAME),
+            "",
+            "# buildifier: disable=bzl-visibility",
+            """load("@rules_js//npm/private:npm_import.bzl", _npm_imported_package_store = "npm_imported_package_store_from_json", _npm_link_imported_package_store = "npm_link_imported_package_store_from_json")""",
+        ])
+        stores_bzl.append("""        for package in _PACKAGES.values():
+            _npm_imported_package_store(package)""")
+
     # The code for the first-party link factory functions
     link_factories_bzl = []
 
@@ -258,24 +254,7 @@ def npm_link_all_packages(name = "node_modules", imported_links = [], prod = Tru
     links_targets = {}
 
     # Generate the store_bzl and associated links_* code for every npm package
-    for (i, _import) in enumerate(npm_imports):
-        defs_bzl = "//:" + links_bzl_filename(_import.repo_name)
-        if _import.link_packages:
-            defs_bzl_header.append(
-                """load("{defs_bzl}", link_{i} = "npm_link_imported_package_store_internal", store_{i} = "npm_imported_package_store_internal")""".format(
-                    defs_bzl = defs_bzl,
-                    i = i,
-                ),
-            )
-        else:
-            defs_bzl_header.append(
-                """load("{defs_bzl}", store_{i} = "npm_imported_package_store_internal")""".format(
-                    defs_bzl = defs_bzl,
-                    i = i,
-                ),
-            )
-
-        stores_bzl.append("""        store_{i}()""".format(i = i))
+    for _import in npm_imports:
         for link_package, _link_aliases in _import.link_packages.items():
             link_aliases = _link_aliases or [_import.package]
 
@@ -302,10 +281,10 @@ Valid pnpm workspace projects: {}
                 is_alias = link_alias != _import.package
                 is_dev = link_alias not in link_importer["dependencies"] and link_alias not in link_importer["optional_dependencies"]
 
-                links_pkg_bzl[link_package].append("""    link_{i}({maybe_alias}{maybe_dev})""".format(
-                    i = i,
-                    maybe_alias = '"{}"'.format(link_alias) if is_alias else "",
-                    maybe_dev = (", " if is_alias else "") + "dev=True" if is_dev else "",
+                links_pkg_bzl[link_package].append("""    _npm_link_imported_package_store(_PACKAGES["{repo_name}"]{maybe_alias}{maybe_dev})""".format(
+                    repo_name = _import.repo_name,
+                    maybe_alias = ', "{}"'.format(link_alias) if is_alias else "",
+                    maybe_dev = ", dev=True" if is_dev else "",
                 ))
 
                 if "//visibility:public" in _import.package_visibility:

@@ -28,9 +28,9 @@ use_repo(npm, "npm")
 ```
 """
 
-load("//npm/private:npm_import.bzl", "npm_import", "npm_import_lib", "npm_import_links_defs")
+load("//npm/private:npm_import.bzl", "npm_import", "npm_import_lib", "npm_import_links_json")
 load("//npm/private:npm_translate_lock.bzl", "npm_translate_lock_lib", "parse_and_verify_lock")
-load("//npm/private:npm_translate_lock_generate.bzl", "generate_repository_files", "links_bzl_filename")
+load("//npm/private:npm_translate_lock_generate.bzl", "LINKS_BZL_FILENAME", "generate_repository_files")
 load("//npm/private:npm_translate_lock_helpers.bzl", npm_translate_lock_helpers = "helpers")
 load("//npm/private:pnpm_extension.bzl", "DEFAULT_PNPM_REPO_NAME", "resolve_pnpm_repositories")
 load("//npm/private:pnpm_repository.bzl", "pnpm_repository", _DEFAULT_PNPM_VERSION = "DEFAULT_PNPM_VERSION", _LATEST_PNPM_VERSION = "LATEST_PNPM_VERSION")
@@ -196,13 +196,17 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
         imports,
     )
 
-    # A copy of each package's links defs.bzl in the hub, so that loading `@npm//:defs.bzl` does
-    # not fetch every `__links` repository. The `__links` repositories remain for direct loads.
-    for i in imports:
-        files[links_bzl_filename(i.repo_name)] = npm_import_links_defs(
+    # The arguments of each package's link macros, so that loading `@npm//:defs.bzl` does not fetch
+    # every `__links` repository. The `__links` repositories remain for direct loads.
+    files[LINKS_BZL_FILENAME] = "PACKAGES = {{\n{}}}\n".format("".join([
+        "    {}: ({}, {}),\n".format(
+            repr(i.repo_name),
+            # The hub can see the package repositories by their apparent names, but the defs.bzl
+            # macros run in the BUILD file that calls them, so pass a canonical label string.
+            repr(i.replace_package) if i.replace_package else 'str(Label("@{}//:pkg"))'.format(i.repo_name),
             # The same values npm_import() passes to npm_import_links_rule, with the rule's attribute
             # defaults in place of None.
-            struct(
+            repr(npm_import_links_json(struct(
                 key = i.package_key,
                 package = i.package,
                 version = i.version,
@@ -217,14 +221,12 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
                 lifecycle_hooks_use_default_shell_env = i.lifecycle_hooks_use_default_shell_env,
                 bins = i.bins,
                 package_visibility = i.package_visibility,
-                replace_package = i.replace_package or "",
                 exclude_package_contents = i.exclude_package_contents or [],
                 exclude_package_contents_presets = i.exclude_package_contents_presets,
-            ),
-            # The hub can see the package repositories by their apparent names, but the defs.bzl
-            # macros run in the BUILD file that calls them, so pass a canonical label string.
-            'str(Label("@{}//:pkg"))'.format(i.repo_name),
+            ))),
         )
+        for i in imports
+    ]))
 
     _hub_repo(
         name = attr.name,

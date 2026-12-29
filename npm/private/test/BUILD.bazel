@@ -6,6 +6,8 @@ load("@npm__meaning-of-life__1.0.0__links//:defs.bzl", "npm_link_imported_packag
 load("@rules_js//js:defs.bzl", "js_binary", "js_image_layer", "js_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":generated_pkg_json_test.bzl", "generated_pkg_json_test")
+load(":hub_links_defs_test.bzl", "hub_links_defs_tests")
+load(":links_json_test.bzl", "links_json_test")
 load(":npm_auth_test.bzl", "npm_auth_failure_test_suite", "npm_auth_test_suite")
 load(":npm_package_visibility_test.bzl", "npm_package_visibility_tests")
 load(":npmrc_test.bzl", "npmrc_tests")
@@ -41,6 +43,8 @@ parse_pnpm_lock_tests(name = "test_parse_pnpm_lock")
 
 generated_pkg_json_test(name = "test_generated_pkg_json")
 
+links_json_test(name = "test_links_json")
+
 npm_package_visibility_tests(name = "test_npm_package_visibility")
 
 npm_auth_test_suite()
@@ -58,8 +62,6 @@ write_source_files(
         "snapshots/circular_links_defs.bzl": "@npm__es5-ext__0.10.64__links//:defs.bzl",
         "snapshots/closure-compiler_links_defs.bzl": "@npm__google-closure-compiler__20251111.0.0__links//:defs.bzl",
         "snapshots/rollup_links_defs.bzl": "@npm__rollup__4.55.2__links//:defs.bzl",
-        "snapshots/circular_hub_links_defs.bzl": "@npm//:npm__es5-ext__0.10.64__links.bzl",
-        "snapshots/rollup_hub_links_defs.bzl": "@npm//:npm__rollup__4.55.2__links.bzl",
         "snapshots/package_json.bzl": "@npm__rollup__4.55.2//:package_json.bzl",
         "snapshots/package_json_with_dashes.bzl": "@npm__webpack-bundle-analyzer__4.5.0_bufferutil_4.0.8//:package_json.bzl",
     },
@@ -147,28 +149,7 @@ sh_test(
     data = ["@npm//:defs.bzl"],
 )
 
-# The hub copies of the links code that @npm//:defs.bzl loads must not drift from the
-# __links repositories, which users can still load directly
-sh_test(
-    name = "hub_links_defs_test",
-    srcs = ["hub_links_defs_test.sh"],
-    args = [
-        "$(rootpath @npm//:npm__es5-ext__0.10.64__links.bzl)",
-        "$(rootpath @npm__es5-ext__0.10.64__links//:defs.bzl)",
-        "$(rootpath @npm//:npm__rollup__4.55.2__links.bzl)",
-        "$(rootpath @npm__rollup__4.55.2__links//:defs.bzl)",
-        "$(rootpath @npm//:npm__fsevents__2.3.3__links.bzl)",
-        "$(rootpath @npm__fsevents__2.3.3__links//:defs.bzl)",
-    ],
-    data = [
-        "@npm//:npm__es5-ext__0.10.64__links.bzl",
-        "@npm//:npm__fsevents__2.3.3__links.bzl",
-        "@npm//:npm__rollup__4.55.2__links.bzl",
-        "@npm__es5-ext__0.10.64__links//:defs.bzl",
-        "@npm__fsevents__2.3.3__links//:defs.bzl",
-        "@npm__rollup__4.55.2__links//:defs.bzl",
-    ],
-)
+hub_links_defs_tests(name = "hub_links_defs_test")
 
 js_test(
     name = "pkg_versions_test",
