@@ -1,0 +1,23 @@
+# Bazel settings for use in Github CI
+
+# Always display the flags being used
+common --announce_rc
+
+# Show errors in CI
+test --test_output=errors
+
+# Show more information about failures
+build --verbose_failures
+
+# Fail CI if MODULE.bazel.lock is out of date rather than silently updating it.
+common --lockfile_mode=error
+
+# UI for cleaner CI output
+common --color=no
+common --show_timestamps
+
+# TODO: https://github.com/periareon/rules_julia/issues/7
+# `JuliaStandaloneCompile` is resource intensive and causes
+# github actions to run out of memory. For now we eliminate
+# parallelism
+build --jobs=1

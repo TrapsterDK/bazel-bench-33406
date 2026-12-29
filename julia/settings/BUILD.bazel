@@ -1,0 +1,25 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load(
+    ":settings.bzl",
+    "formatter_config",
+    "linker",
+    "version",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+bzl_library(
+    name = "settings_bzl",
+    srcs = glob(["*.bzl"]),
+    visibility = ["//julia/private:__pkg__"],
+    deps = [
+        "@bazel_skylib//lib:selects",
+        "@bazel_skylib//rules:common_settings",
+    ],
+)
+
+formatter_config()
+
+linker()
+
+version()
