@@ -1,0 +1,113 @@
+# Runs the commands of managed-runs.json, each on a branch of this repository and a hosted runner.
+# A push that changes managed-runs.json starts a run.
+name: upstream-managed
+
+on:
+  push:
+    branches: [platform-runs]
+    paths: [managed-runs.json]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: runs
+        run: echo "runs=$(jq -c . managed-runs.json)" >> "$GITHUB_OUTPUT"
+
+  run:
+    needs: setup
+    name: ${{ matrix.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.runs) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Git Bash would rewrite //labels.
+      MSYS_NO_PATHCONV: "1"
+      MSYS2_ARG_CONV_EXCL: "*"
+    steps:
+      - name: Keep line endings and long paths
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git config --global core.symlinks true
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - name: Set up
+        env:
+          BAZEL: ${{ matrix.bazel }}
+          XCODE: ${{ matrix.xcode }}
+        run: |
+          mkdir -p "$HOME/bin"
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Windows-X64) file=windows-amd64.exe out=bazel.exe ;;
+            Windows-ARM64) file=windows-arm64.exe out=bazel.exe ;;
+            macOS-ARM64) file=darwin-arm64 out=bazel ;;
+            Linux-X64) file=linux-amd64 out=bazel ;;
+            macOS-X64) file=darwin-amd64 out=bazel ;;
+          esac
+          # Git Bash passes the path on unchanged, and curl.exe does not know /c/.
+          cd "$HOME/bin"
+          curl -fsSL --retry 5 -o "$out" "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-$file"
+          chmod +x "$out"
+          if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$HOME/bin"; else echo "$HOME/bin"; fi >> "$GITHUB_PATH"
+          if [ -n "$BAZEL" ]; then echo "USE_BAZEL_VERSION=$BAZEL" >> "$GITHUB_ENV"; fi
+          if [ "$RUNNER_OS" = Windows ]; then echo "startup --output_user_root=C:/b" >> "$HOME/.bazelrc"; fi
+          if [ "$RUNNER_OS-$RUNNER_ARCH" = Windows-X64 ]; then
+            # C:/Program Files/LLVM is older than the STL of the installed Visual Studio accepts.
+            vs=$('/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe' -latest -products '*' -property installationPath)
+            echo "BAZEL_LLVM=$vs\\VC\\Tools\\Llvm\\x64" >> "$GITHUB_ENV"
+          fi
+          {
+            echo "common --color=no --curses=no --show_progress_rate_limit=60"
+            echo "build --keep_going"
+            echo "common --noannounce_rc"
+            echo "test --test_output=errors"
+          } >> "$HOME/.bazelrc"
+          if [ "$RUNNER_OS" = macOS ]; then
+            if [ -n "$XCODE" ]; then sudo xcode-select -s "/Applications/Xcode_$XCODE.app"; fi
+            sw_vers; xcodebuild -version
+          fi
+      - if: matrix.ocaml
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: ${{ matrix.ocaml }}
+      - if: matrix.elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+      # One command per line. Each gets its own shell, and all run even if one fails.
+      - name: Run
+        working-directory: ${{ matrix.dir || '.' }}
+        env:
+          COMMANDS: ${{ matrix.commands }}
+        run: |
+          git log -1 --format='commit %H'
+          failed=0
+          summary=
+          while IFS= read -r command; do
+            [ -n "$command" ] || continue
+            echo "::group::$command"
+            rc=0
+            bash -eo pipefail -c "$command" </dev/null || rc=$?
+            echo "::endgroup::"
+            summary+="RESULT exit $rc: $command"$'\n'
+            [ "$rc" = 0 ] || failed=1
+          done <<< "$COMMANDS"
+          printf '%s' "$summary"
+          exit "$failed"
