@@ -1,0 +1,28 @@
+module(
+    name = "pom_file_generation_example",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "rules_jvm_external", version = "0.0.0")
+local_path_override(
+    module_name = "rules_jvm_external",
+    path = "../..",
+)
+
+# Maven dependencies
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    artifacts = [
+        "com.google.code.gson:gson:2.14.0",
+        "com.google.errorprone:error_prone_annotations:2.49.0",
+        "com.google.inject:guice:7.0.0",
+        "com.google.guava:guava:33.6.0-jre",
+        "com.google.j2objc:j2objc-annotations:3.1",
+    ],
+    known_contributing_modules = ["protobuf"],
+    lock_file = "//:maven_install.json",
+    repositories = [
+        "https://repo1.maven.org/maven2",
+    ],
+)
+use_repo(maven, "maven")
