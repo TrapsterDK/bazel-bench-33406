@@ -1,14 +1,22 @@
 [
  {
-  "name": "go4862-round2",
+  "name": "go4862-unit",
   "os": "windows-2025",
   "ref": "upstream-test/managed-go4862r2",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel test --lockfile_mode=off --test_output=errors //go/tools/builders:all //tests/core/cgo:all"
+  "commands": "cd go/tools/builders && go version && go test -v -run 'AbsCCLinker|Extld|Linker' env.go flags.go cc.go env_test.go && go test env.go flags.go cc.go env_test.go cc_test.go"
  },
  {
-  "name": "go4862-round2",
+  "name": "go4862-unit",
+  "os": "macos-15",
+  "ref": "upstream-test/managed-go4862r2",
+  "dir": ".",
+  "bazel": "",
+  "commands": "cd go/tools/builders && go version && go test -v -run 'AbsCCLinker|Extld|Linker' env.go flags.go cc.go env_test.go && go test env.go flags.go cc.go env_test.go cc_test.go"
+ },
+ {
+  "name": "go4862-bazel",
   "os": "macos-15",
   "ref": "upstream-test/managed-go4862r2",
   "dir": ".",
