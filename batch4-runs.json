@@ -1,42 +1,10 @@
 [
  {
-  "name": "rules_flutter base",
+  "name": "rules_flutter probe",
   "ref": "upstream-test/batch4-flutter-sky",
   "os": "ubuntu-24.04",
   "dir": ".",
   "bazel": "",
-  "commands": "mkdir -p /tmp/app/lib && printf 'name: app\\npublish_to: none\\nenvironment:\\n  sdk: ^3.0.0\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n' > /tmp/app/pubspec.yaml && printf \"import 'package:flutter/widgets.dart';\\n\\nvoid main() => runApp(const Text('a'));\\n\" > /tmp/app/lib/main.dart\ngit fetch -q --depth 1 https://github.com/aran/rules_flutter e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2 && git checkout -q FETCH_HEAD -- flutter/extensions.bzl flutter/private/artifact_urls.bzl flutter/private/flutter_dev_root_repo.bzl\nrm -rf /tmp/app/.dart_tool && bazel run //flutter/pub -- get --directory=/tmp/app\ngrep -A1 '\"sky_engine\"' /tmp/app/.dart_tool/package_config.json; S=$(sed -n 's/.*\"rootUri\": \"file:\\/\\/\\(.*sky_engine\\)\".*/\\1/p' /tmp/app/.dart_tool/package_config.json) && find -L $S -type f | wc -l && ls -L $S/lib\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); $D analyze /tmp/app/lib > /tmp/out || rc=$?; head -30 /tmp/out; wc -l /tmp/out; exit ${rc:-0}"
- },
- {
-  "name": "rules_d",
-  "ref": "upstream-test/batch4-d-pathmap",
-  "os": "windows-2022",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --lockfile_mode=off //...\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private\nbazel test --lockfile_mode=off //..."
- },
- {
-  "name": "rules_d",
-  "ref": "upstream-test/batch4-d-pathmap",
-  "os": "macos-15-intel",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --lockfile_mode=off //...\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private\nbazel test --lockfile_mode=off //..."
- },
- {
-  "name": "rules_d",
-  "ref": "upstream-test/batch4-d-pathmap",
-  "os": "macos-15",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --lockfile_mode=off //...\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private\nbazel test --lockfile_mode=off //..."
- },
- {
-  "name": "rules_d buildifier",
-  "ref": "upstream-test/batch4-d-pathmap",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "pipx run pre-commit run --all-files buildifier; pipx run pre-commit run --all-files buildifier-lint"
+  "commands": "mkdir -p /tmp/app/lib && printf 'name: app\\npublish_to: none\\nenvironment:\\n  sdk: ^3.0.0\\ndependencies:\\n  flutter:\\n    sdk: flutter\\n' > /tmp/app/pubspec.yaml && printf \"import 'package:flutter/widgets.dart';\\n\\nvoid main() => runApp(const Text('a'));\\n\" > /tmp/app/lib/main.dart\nmkdir -p /tmp/tool/bin && printf 'name: tool\\npublish_to: none\\nenvironment:\\n  sdk: ^3.0.0\\ndependencies:\\n  analyzer: any\\n' > /tmp/tool/pubspec.yaml && echo aW1wb3J0ICdwYWNrYWdlOmFuYWx5emVyL2RhcnQvYW5hbHlzaXMvYW5hbHlzaXNfY29udGV4dF9jb2xsZWN0aW9uLmRhcnQnOwppbXBvcnQgJ3BhY2thZ2U6YW5hbHl6ZXIvZGFydC9hbmFseXNpcy9yZXN1bHRzLmRhcnQnOwoKRnV0dXJlPHZvaWQ+IG1haW4oTGlzdDxTdHJpbmc+IGFyZ3MpIGFzeW5jIHsKICBmaW5hbCBjID0gQW5hbHlzaXNDb250ZXh0Q29sbGVjdGlvbihpbmNsdWRlZFBhdGhzOiBbJy90bXAvYXBwL2xpYi9tYWluLmRhcnQnXSwgc2RrUGF0aDogYXJncy5zaW5nbGUpOwogIGZpbmFsIHIgPSBhd2FpdCBjLmNvbnRleHRzLnNpbmdsZS5jdXJyZW50U2Vzc2lvbi5nZXRSZXNvbHZlZFVuaXQoJy90bXAvYXBwL2xpYi9tYWluLmRhcnQnKTsKICBpZiAociBpcyBSZXNvbHZlZFVuaXRSZXN1bHQpIHsKICAgIHByaW50KCcke3IuZGlhZ25vc3RpY3MubGVuZ3RofSBkaWFnbm9zdGljcycpOwogICAgci5kaWFnbm9zdGljcy50YWtlKDgpLmZvckVhY2gocHJpbnQpOwogIH0gZWxzZSB7CiAgICBwcmludChyKTsKICB9Cn0K | base64 -d > /tmp/tool/bin/a.dart\nrm -rf /tmp/app/.dart_tool && bazel run //flutter/pub -- get --directory=/tmp/app\nprintf \"import 'package:flutter/widgets.dart';\\n\\nvoid main() => runApp(const Text('a'));\\n\" > /tmp/app/lib/main.dart\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); $D analyze /tmp/app 2>&1 | head -40\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); cd /tmp/tool && $D pub get 2>&1 | tail -3 && $D run bin/a.dart $(dirname $(dirname $(realpath $D))) 2>&1 | head -30\nprintf \"import 'dart:ui';\\n\\nint a = 'x';\\nvoid main() => const Color(0).nothing;\\n\" > /tmp/app/lib/main.dart\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); $D analyze /tmp/app 2>&1 | head -40\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); cd /tmp/tool && $D pub get 2>&1 | tail -3 && $D run bin/a.dart $(dirname $(dirname $(realpath $D))) 2>&1 | head -30\ngit fetch -q --depth 1 https://github.com/aran/rules_flutter e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2 && git checkout -q FETCH_HEAD -- flutter/extensions.bzl flutter/private/artifact_urls.bzl flutter/private/flutter_dev_root_repo.bzl\nrm -rf /tmp/app/.dart_tool && bazel run //flutter/pub -- get --directory=/tmp/app\nprintf \"import 'package:flutter/widgets.dart';\\n\\nvoid main() => runApp(const Text('a'));\\n\" > /tmp/app/lib/main.dart\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); $D analyze /tmp/app 2>&1 | head -40\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); cd /tmp/tool && $D pub get 2>&1 | tail -3 && $D run bin/a.dart $(dirname $(dirname $(realpath $D))) 2>&1 | head -30\nprintf \"import 'dart:ui';\\n\\nint a = 'x';\\nvoid main() => const Color(0).nothing;\\n\" > /tmp/app/lib/main.dart\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); $D analyze /tmp/app 2>&1 | head -40\nfind -L $(bazel info output_base)/external -path '*bin/dart' -type f > /tmp/darts 2>/dev/null || true; D=$(sed -n 1p /tmp/darts); cd /tmp/tool && $D pub get 2>&1 | tail -3 && $D run bin/a.dart $(dirname $(dirname $(realpath $D))) 2>&1 | head -30"
  }
 ]
