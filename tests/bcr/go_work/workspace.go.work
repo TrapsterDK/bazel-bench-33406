@@ -1,0 +1,12 @@
+go 1.26.0
+
+use (
+	.
+
+	// Relative paths don't need to start with "./". Make sure this works.
+	pkg
+	./proto
+	./tools
+)
+
+replace example.org/hello => ../../fixtures/hello
