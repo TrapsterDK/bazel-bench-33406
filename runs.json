@@ -1,3 +1,3 @@
 [
-{"name": "as-xcode-locator", "repo": "apple_support", "ref": "304e571744341a0ea735be4912ec839d24905821", "os": "macos-26", "commands": "bazel test //test/...\nrepo=$(bazel info output_base)/external; find -L $repo -maxdepth 3 -name 'xcode-locator*' 2>/dev/null | xargs ls -la; ls -d $(bazel info install_base)/xcode-locator", "dir": "", "bazel": "9.x", "xcode": ""}
+{"name": "apple-init", "repo": "rules_apple", "ref": "d41b682c04795a12f02bee5c6b27cdb8d1c17b2c", "os": "macos-26", "commands": "xcodebuild -downloadComponent metalToolchain\nbazel test --test_tag_filters=-skipci //tools/...\nbazel test --config=ci //test/...", "dir": "", "bazel": "", "xcode": ""}
 ]
