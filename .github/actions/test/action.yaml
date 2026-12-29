@@ -1,0 +1,144 @@
+name: Run Tests
+description: Run all tests for a specific configuration.
+inputs:
+  os:
+    description: "The runner's operating system, used in cache keys."
+    required: true
+  folder:
+    description: "The folder to run builds and tests in."
+    required: true
+  bazelVersion:
+    description: "The Bazel version to run the build and tests with."
+    required: true
+  docsEnabled:
+    description: "Whether to build Stardoc documentation."
+    required: true
+  zigVersion:
+    description: "The default Zig version to use."
+    required: true
+  targetPattern:
+    description: "The Bazel build and test target pattern."
+    required: true
+  tagFilters:
+    description: "The Bazel build and test tag filters."
+    required: true
+  remoteBes:
+    description: "Whether to upload the build event stream to BuildBuddy."
+    default: "true"
+    required: false
+  remoteCache:
+    description: "Whether to enable the BuildBuddy remote cache."
+    default: "true"
+    required: false
+  remoteExec:
+    description: "Whether to enable BuildBuddy remote execution on Linux."
+    default: "true"
+    required: false
+  buildbuddyApiKey:
+    description: "The API key for BuildBuddy BES, remote cache and execution."
+    default: ""
+    required: false
+  bazelFlags:
+    description: "Additional flags to pass to Bazel."
+    required: false
+runs:
+  using: composite
+  steps:
+    # Cache build and external artifacts so that the next ci build is incremental.
+    # Because github action caches cannot be updated after a build, we need to
+    # store the contents of each build in a unique cache key, then fall back to loading
+    # it on the next ci run. We use hashFiles(...) in the key and restore-keys- with
+    # the prefix to load the most recent cache for the branch on a cache miss. You
+    # should customize the contents of hashFiles to capture any bazel input sources,
+    # although this doesn't need to be perfect. If none of the input sources change
+    # then a cache hit will load an existing cache and bazel won't have to do any work.
+    # In the case of a cache miss, you want the fallback cache to contain most of the
+    # previously built artifacts to minimize build time. The more precise you are with
+    # hashFiles sources the less work bazel will have to do.
+    - name: Mount bazel caches
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/bazel
+          ~/.cache/bazel-repo
+        key: bazel-cache-${{ inputs.os }}-${{ inputs.zigVersion }}-${{ inputs.bazelVersion }}-${{ inputs.folder }}-${{ inputs.targetPattern }}-${{ inputs.tagFilters }}-${{ hashFiles('**/BUILD.bazel', '**/*.bzl', '**/*.zig', 'MODULE.bazel') }}
+        restore-keys: |
+          bazel-cache-${{ inputs.os }}-${{ inputs.zigVersion }}-${{ inputs.bazelVersion }}-${{ inputs.folder }}-${{ inputs.targetPattern }}
+
+    - name: Configure remote services
+      if: ${{ inputs.buildbuddyApiKey != '' && (inputs.remoteBes == 'true' || inputs.remoteCache == 'true' || inputs.remoteExec == 'true') }}
+      working-directory: ${{ inputs.folder }}
+      shell: bash
+      env:
+        BUILDBUDDY_API_KEY: ${{ inputs.buildbuddyApiKey }}
+        REMOTE_BES: ${{ inputs.remoteBes }}
+        REMOTE_CACHE: ${{ inputs.remoteCache }}
+        REMOTE_EXEC: ${{ inputs.remoteExec }}
+      run: |
+        {
+          echo "build --build_metadata=ROLE=CI"
+          echo "build --remote_header=x-buildbuddy-api-key=$BUILDBUDDY_API_KEY"
+          if [[ $REMOTE_BES == true ]]; then
+            echo "build --config=remote-bes"
+          fi
+          if [[ $REMOTE_CACHE == true ]]; then
+            echo "build --config=remote-cache"
+          fi
+          # Remote execution on non-Linux is only available for BuildBuddy Enterprise.
+          if [[ $REMOTE_EXEC == true ]]; then
+            echo "build:linux --config=remote-exec"
+          fi
+        } | tee -a .bazelrc.user >>.bazelrc.ic.user
+
+    - name: Configure Bazel version
+      working-directory: ${{ inputs.folder }}
+      shell: bash
+      run: echo "USE_BAZEL_VERSION=${{ inputs.bazelVersion }}" > .bazeliskrc
+
+    - name: Configure documentation generation
+      if: inputs.folder == '.' && inputs.targetPattern == '//...'
+      working-directory: ${{ inputs.folder }}
+      shell: bash
+      run: |
+        PREFIX=${{ inputs.docsEnabled == 'true' && '--' || '--no' }}
+        echo "common $PREFIX@rules_zig//docs:build_docs" >> .bazelrc.user
+
+    - name: Configure Zig version
+      working-directory: ${{ inputs.folder }}
+      shell: bash
+      run: echo "build --@zig_toolchains//:version=${{ inputs.zigVersion }}" >> .bazelrc.user
+
+    - name: Test generated files
+      # Generated files are platform independent, so Linux and macOS already
+      # cover this check.
+      if: inputs.folder == '.' && inputs.targetPattern == '//...' && runner.os != 'Windows'
+      working-directory: ${{ inputs.folder }}
+      shell: bash
+      env:
+        # Note [MSYS PATHCONV] Git Bash on Windows rewrites arguments that
+        # look like POSIX paths, turning the label `//util:update` into `/util:update`.
+        MSYS_NO_PATHCONV: "1"
+      run: |
+        # Bazelisk will download bazel to here, ensure it is cached between runs.
+        # Note [Windows Cygpath] On Windows, Git Bash's $HOME is a POSIX path
+        # (/c/Users/...), which native tools such as Bazel's symlink creation
+        # reject. Use cygpath to get a mixed path (C:/Users/...) there.
+        export XDG_CACHE_HOME="$(cygpath -m "$HOME" 2>/dev/null || echo "$HOME")/.cache/bazel-repo"
+        bazel --bazelrc=$GITHUB_WORKSPACE/.github/workflows/ci.bazelrc --bazelrc=.bazelrc run //util:update
+        [ -z "$(git status --porcelain=v1 2>/dev/null)" ] || {
+          echo 'Update generated files using `bazel run //util:update`' >&2
+          git --no-pager diff >&2
+          exit 1
+        }
+
+    - name: bazel test ${{ inputs.targetPattern }}
+      working-directory: ${{ inputs.folder }}
+      shell: bash
+      env:
+        # See Note [MSYS PATHCONV]
+        MSYS_NO_PATHCONV: "1"
+      run: |
+        # Bazelisk will download bazel to here, ensure it is cached between runs.
+        # See [Note Cygpath]
+        export XDG_CACHE_HOME="$(cygpath -m "$HOME" 2>/dev/null || echo "$HOME")/.cache/bazel-repo"
+        bazel --bazelrc=$GITHUB_WORKSPACE/.github/workflows/ci.bazelrc --bazelrc=.bazelrc test ${{ inputs.targetPattern }} ${{ inputs.tagFilters != '' && format('--build_tag_filters={0} --test_tag_filters={0}', inputs.tagFilters) || '' }} ${{ inputs.bazelFlags }}
