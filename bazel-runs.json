@@ -1,9 +1,9 @@
 [
  {
-  "name": "handoff macos-15-intel",
+  "name": "share review",
   "repo": "bazelbuild/bazel",
   "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "handoff",
-  "os": "macos-15-intel"
+  "script": "share",
+  "os": "windows-2022"
  }
 ]
