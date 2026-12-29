@@ -1,0 +1,13 @@
+[package]
+name = "cargo_bindeps"
+version = "0.1.0"
+authors = ["UebelAndre <github@uebelandre.com>"]
+edition = "2018"
+
+[lib]
+path = "fake.rs"
+
+[dependencies]
+# A crate with no library target. crate_universe resolves it with a stable Cargo and
+# `generate_binaries` renders its binary.
+hyperfine = "1.16.1"

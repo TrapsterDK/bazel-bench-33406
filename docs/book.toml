@@ -1,0 +1,8 @@
+[book]
+authors = ["UebelAndre", "illicitonion", "scentini"]
+language = "en"
+src = "src"
+title = "rules_rust"
+
+[output.html]
+git-repository-url = "https://github.com/bazelbuild/rules_rust"

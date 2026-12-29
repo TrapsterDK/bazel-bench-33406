@@ -1,0 +1,98 @@
+{
+  "checksum": "19250a79a454f3797e7d96dd639f304c56ac73a484092f85d7170fb8180c929d",
+  "crates": {
+    "anyhow 1.0.104": {
+      "build_script_attrs": {},
+      "common_attrs": {
+        "crate_features": ["default", "std"],
+        "edition": "2021",
+        "extra_deps": [":build_script_build"]
+      },
+      "license": "MIT OR Apache-2.0",
+      "repository": {
+        "Http": {
+          "sha256": "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470",
+          "url": "https://static.crates.io/crates/anyhow/1.0.104/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {"crate_name": "anyhow", "crate_root": "src/lib.rs"}
+        },
+        {
+          "BuildScript": {"crate_name": "build_script_build", "crate_root": "build.rs"}
+        }
+      ]
+    },
+    "direct-cargo-bazel-deps 0.0.1": {
+      "common_attrs": {
+        "deps": [
+          {"id": "anyhow 1.0.104", "target": "anyhow"},
+          {"id": "foo 0.0.0", "target": "foo"}
+        ],
+        "edition": "2018",
+        "proc_macro_deps": [
+          {"id": "paste 1.0.15", "target": "paste"}
+        ]
+      },
+      "repository": null,
+      "targets": [
+        {
+          "Library": {"crate_name": "direct_cargo_bazel_deps", "crate_root": ".direct_cargo_bazel_deps.rs"}
+        }
+      ]
+    },
+    "foo 0.0.0": {
+      "common_attrs": {"edition": "2015"},
+      "license": "CC0-1.0",
+      "repository": {
+        "Http": {
+          "sha256": "f7dbb6acfeff1d490fba693a402456f76b344fea77a5e7cae43b5970c3332b8f",
+          "url": "https://static.crates.io/crates/foo/0.0.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {"crate_name": "foo", "crate_root": "src/lib.rs"}
+        }
+      ]
+    },
+    "paste 1.0.15": {
+      "build_script_attrs": {},
+      "common_attrs": {
+        "edition": "2018",
+        "extra_deps": [":build_script_build"]
+      },
+      "license": "MIT OR Apache-2.0",
+      "repository": {
+        "Http": {
+          "sha256": "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a",
+          "url": "https://static.crates.io/crates/paste/1.0.15/download"
+        }
+      },
+      "targets": [
+        {
+          "ProcMacro": {"crate_name": "paste", "crate_root": "src/lib.rs"}
+        },
+        {
+          "BuildScript": {"crate_name": "build_script_build", "crate_root": "build.rs"}
+        }
+      ]
+    }
+  },
+  "direct_deps": ["anyhow 1.0.104", "foo 0.0.0", "paste 1.0.15"],
+  "direct_dev_deps": [],
+  "inputs": {
+    "cargo_bazel_version": "0.18.0",
+    "cargo_config": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "cargo_lock": "sha256:3982b723ac2153af93c706d4fd975efa9b25f94620c517a420d923a0e86b8945",
+    "direct_packages": "sha256:a39a05defe1bd167be700898ce16d78953f0d07cf02c5cea905c6fbc2d454a22",
+    "manifests": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "resolution": "sha256:2818f58d5c1de53d880e19af1899e713982828730fdeced29dff0b396f9ecf2f",
+    "resolver_version": "2",
+    "rustc_cfgs": "sha256:956e1dcbff0ede81a69d0ef23db2edbfb34a6cba8cdc0413ba232f34bc1a64f3",
+    "rustc_release": "1.100.1",
+    "supported_platform_triples": "sha256:048da302d3a7d2a6340881ed5b0a446b1e9074fc6ce66f8df427e7463262a047"
+  },
+  "workspace_members": {"direct-cargo-bazel-deps 0.0.1": ""}
+}
