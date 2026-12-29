@@ -1,50 +1,83 @@
 [
  {
-  "name": "rules_nodejs time of a sandboxed action",
-  "ref": "upstream-test/scripting-node",
-  "os": "ubuntu-latest",
-  "dir": ".",
-  "bazel": "9.x",
-  "commands": "cp nodejs/repositories.bzl $HOME/new && curl -fsSL -o nodejs/repositories.bzl https://raw.githubusercontent.com/bazel-contrib/rules_nodejs/ebc35867/nodejs/repositories.bzl && cp nodejs/repositories.bzl $HOME/old && cp $HOME/new nodejs/repositories.bzl\nmkdir e2e/nodejs_host/t && echo 'genrule(name = \"t\", srcs = [\"@nodejs//:npm_files\"], outs = [\"o\"], cmd = \"echo $${N:-0} > $@\")' > e2e/nodejs_host/t/BUILD.bazel\ncp $HOME/new nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT new $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=1$i //t 2>&1 | grep Elapsed; done\ncp $HOME/old nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT old $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=2$i //t 2>&1 | grep Elapsed; done\ncp $HOME/new nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT new $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=3$i //t 2>&1 | grep Elapsed; done\ncp $HOME/old nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT old $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=4$i //t 2>&1 | grep Elapsed; done"
- },
- {
-  "name": "rules_nodejs time of a sandboxed action",
-  "ref": "upstream-test/scripting-node",
-  "os": "macos-latest",
-  "dir": ".",
-  "bazel": "9.x",
-  "commands": "cp nodejs/repositories.bzl $HOME/new && curl -fsSL -o nodejs/repositories.bzl https://raw.githubusercontent.com/bazel-contrib/rules_nodejs/ebc35867/nodejs/repositories.bzl && cp nodejs/repositories.bzl $HOME/old && cp $HOME/new nodejs/repositories.bzl\nmkdir e2e/nodejs_host/t && echo 'genrule(name = \"t\", srcs = [\"@nodejs//:npm_files\"], outs = [\"o\"], cmd = \"echo $${N:-0} > $@\")' > e2e/nodejs_host/t/BUILD.bazel\ncp $HOME/new nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT new $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=1$i //t 2>&1 | grep Elapsed; done\ncp $HOME/old nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT old $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=2$i //t 2>&1 | grep Elapsed; done\ncp $HOME/new nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT new $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=3$i //t 2>&1 | grep Elapsed; done\ncp $HOME/old nodejs/repositories.bzl && cd e2e/nodejs_host && bazel build //t 2>&1 | grep -E \"ERROR|completed\" && echo \"VARIANT old $(bazel cquery @nodejs//:npm_files --output=files 2>/dev/null | wc -l)\" && for i in 1 2 3 4 5 6 7 8 9 10; do bazel build --spawn_strategy=sandboxed --action_env=N=4$i //t 2>&1 | grep Elapsed; done"
- },
- {
-  "name": "rules_nodejs Bazel 7.1.1",
-  "ref": "upstream-test/scripting-node",
-  "os": "ubuntu-latest",
-  "dir": ".",
-  "bazel": "7.1.1",
-  "commands": "cd e2e/nodejs_host && bazel test ...\ncd e2e/headers && bazel test ...\ncd e2e/smoke && bazel test ...\ncurl -fsSLo /tmp/buildifier https://github.com/bazelbuild/buildtools/releases/download/v6.4.0/buildifier-linux-amd64 && chmod +x /tmp/buildifier && /tmp/buildifier -mode=check -lint=warn nodejs/repositories.bzl e2e/nodejs_host/BUILD.bazel e2e/nodejs_host/npm_files_test.bzl"
- },
- {
-  "name": "rules_nodejs Bazel 7.1.1",
-  "ref": "upstream-test/scripting-node",
-  "os": "windows-latest",
-  "dir": ".",
-  "bazel": "7.1.1",
-  "commands": "cd e2e/nodejs_host && bazel test ..."
- },
- {
-  "name": "rules_perl launch time",
-  "ref": "upstream-test/scripting-ptree",
-  "os": "windows-latest",
-  "dir": ".",
-  "bazel": "",
-  "commands": "cp perl/private/entrypoint.pl $HOME/new && curl -fsSL -o perl/private/entrypoint.pl https://raw.githubusercontent.com/bazel-contrib/rules_perl/3581be3/perl/private/entrypoint.pl && cp perl/private/entrypoint.pl $HOME/old && cp $HOME/new perl/private/entrypoint.pl\ncp $HOME/new perl/private/entrypoint.pl && bazel --windows_enable_symlinks build --enable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','new tree',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/old perl/private/entrypoint.pl && bazel --windows_enable_symlinks build --enable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','old tree',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/new perl/private/entrypoint.pl && bazel --nowindows_enable_symlinks build --noenable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','new manifest only',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/old perl/private/entrypoint.pl && bazel --nowindows_enable_symlinks build --noenable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','old manifest only',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/new perl/private/entrypoint.pl && bazel --windows_enable_symlinks build --enable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','new tree',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/old perl/private/entrypoint.pl && bazel --windows_enable_symlinks build --enable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','old tree',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/new perl/private/entrypoint.pl && bazel --nowindows_enable_symlinks build --noenable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','new manifest only',r,'entries',sum(1 for _ in open(m)))\" \ncp $HOME/old perl/private/entrypoint.pl && bazel --nowindows_enable_symlinks build --noenable_runfiles //examples/hello_world && python -c \"import glob,os,subprocess,time; b=os.path.abspath('bazel-bin/examples/hello_world/hello_world.bat'); m=glob.glob('bazel-bin/examples/hello_world/hello_world*manifest')[0]; r=[]; [(lambda t: (subprocess.run([b],check=True,stdout=subprocess.DEVNULL), r.append(round(time.time()-t,2))))(time.time()) for _ in range(10)]; print('LAUNCH','old manifest only',r,'entries',sum(1 for _ in open(m)))\" "
- },
- {
-  "name": "buildtools time of //build",
-  "ref": "upstream-test/scripting-bt",
+  "name": "PHP-Fuzzer PHP 7.4",
+  "ref": "upstream-test/scripting-php",
   "os": "ubuntu-latest",
   "dir": ".",
   "bazel": "",
-  "commands": "cp build/BUILD.bazel $HOME/new && curl -fsSL -o build/BUILD.bazel https://raw.githubusercontent.com/bazel-contrib/buildtools/ac572ee/build/BUILD.bazel && cp build/BUILD.bazel $HOME/old && cp $HOME/new build/BUILD.bazel\ncp $HOME/new build/BUILD.bazel && bazel build --nobuild //build && for i in 1 2 3; do bazel clean && bazel build //build 2>&1 | grep -E 'Elapsed|processes'; done && echo VARIANT new\ncp $HOME/old build/BUILD.bazel && bazel build --nobuild //build && for i in 1 2 3; do bazel clean && bazel build //build 2>&1 | grep -E 'Elapsed|processes'; done && echo VARIANT old"
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "7.4"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.0",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.0"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.1",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.1"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.2",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.2"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.3",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit\nvendor/bin/phpstan analyse --no-progress",
+  "php": "8.3"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.4",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.4"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.5",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.5"
+ },
+ {
+  "name": "PHP-Fuzzer PHP 8.6",
+  "ref": "upstream-test/scripting-php",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit",
+  "php": "8.6"
+ },
+ {
+  "name": "PHP-Fuzzer without PHP 8.3",
+  "ref": "upstream-test/scripting-php-without",
+  "os": "ubuntu-latest",
+  "dir": ".",
+  "bazel": "",
+  "commands": "composer install --no-progress\nvendor/bin/phpunit\nvendor/bin/phpstan analyse --no-progress",
+  "php": "8.3"
  }
 ]
