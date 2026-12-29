@@ -1,21 +1,11 @@
 [
  {
-  "name": "oci-930-testfix",
-  "os": "windows-2025",
-  "repo": "TrapsterDK/rules_oci",
-  "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "oci930-stack-testfix.patch",
-  "commands": "bazel --windows_enable_symlinks test --enable_runfiles //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "oci-930-testfix-linux",
+  "name": "oci-930-testfix-without-image-fix",
   "os": "ubuntu-latest",
   "repo": "TrapsterDK/rules_oci",
   "ref": "da6fad2019fbb2099d2b73b859533dfe2acdf9e1",
-  "patch": "oci930-testfix.patch",
-  "commands": "bazel test //examples/copied_blobs:copied_blobs_test //oci/tests:windows_copy_test",
+  "patch": "oci930-testfix-nofix.patch",
+  "commands": "bazel test //examples/copied_blobs:copied_blobs_test",
   "dir": "",
   "bazel": ""
  }

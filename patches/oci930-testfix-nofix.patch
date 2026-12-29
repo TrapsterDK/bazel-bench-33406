@@ -1,0 +1,80 @@
+diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
+index e13c2e4..b73731f 100755
+--- a/examples/copied_blobs/copied_blobs_test.bash
++++ b/examples/copied_blobs/copied_blobs_test.bash
+@@ -3,6 +3,8 @@
+ # blob read-only, as cp does on Windows. Copying a layer a second time then fails,
+ # and so does regctl when it replaces a blob of the base.
+ set -o pipefail -o errexit -o nounset
++# Git Bash would turn the /sha256/... paths of image.sh into Windows paths.
++export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
+ 
+ readonly TEMPLATE="$1"
+ readonly JQ="$PWD/${2/external\//../}"
+@@ -14,9 +16,14 @@ readonly LAYER="$6"
+ # This relies on Bazel outputs being read-only and the test not running as root:
+ # with writable outputs the copy stays writable, and root can write to a
+ # read-only file anyway, so the test would pass even without the fix.
+-readonly SHIM_DIR="$TEST_TMPDIR/shim"
+-mkdir -p "$SHIM_DIR"
+-# image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
++mkdir -p "$TEST_TMPDIR/shim"
++# Git Bash has TEST_TMPDIR as C:/..., and the colon would split the PATH of image.sh.
++SHIM_DIR="$(cd "$TEST_TMPDIR/shim" && pwd)"
++readonly SHIM_DIR
++# image.sh replaces PATH, so the wrapper uses full paths. coreutils has no chmod on
++# Windows.
++CHMOD="$(command -v chmod)"
++readonly CHMOD
+ cat >"$SHIM_DIR/coreutils" <<SHIM
+ #!/bin/sh
+ set -e
+@@ -29,7 +36,7 @@ if [ "\$1" = cp ]; then
+         dest="\$arg"
+     done
+     case "\$dest" in
+-    */blobs/*) [ -w "\$src" ] || "$COREUTILS" chmod a-w "\$dest" ;;
++    */blobs/*) [ -w "\$src" ] || "$CHMOD" a-w "\$dest" ;;
+     esac
+ fi
+ SHIM
+diff --git a/oci/private/image.sh b/oci/private/image.sh
+index 94349f3..d1dd610 100644
+--- a/oci/private/image.sh
++++ b/oci/private/image.sh
+@@ -32,10 +32,6 @@ function base_from_scratch() {
+ 
+ function base_from() {
+   local path="$1"
+-  local manifest=
+-  local layers=
+-  manifest="$(jq -r '.manifests[0].digest | sub(":"; "/")' "$path/index.json")"
+-  layers="$(jq -r '.layers[]?.digest | sub(":"; "/")' "$path/blobs/$manifest")"
+   # shellcheck disable=SC2045
+   for blob in $(coreutils ls -1 -d "$path/blobs/"*/*); do
+     local relative_to_blobs="${blob#"$path/blobs"}"
+@@ -44,12 +40,8 @@ function base_from() {
+       # Relative path from `output/blobs/sha256/` to `$blob`
+       relative="$(coreutils realpath --relative-to="$OUTPUT/blobs/sha256" "$blob" --no-symlinks)"
+       coreutils ln -s "$relative" "$OUTPUT/blobs/$relative_to_blobs"
+-    elif [[ "$layers" == *"${relative_to_blobs#/}"* ]]; then
+-      coreutils cp --no-preserve=mode "$blob" "$OUTPUT/blobs/$relative_to_blobs"
+     else
+-      # On Windows a file made by cp is read-only like its Bazel input, and regctl
+-      # cannot replace it when it writes the same config or manifest again.
+-      coreutils cat "$blob" >"$OUTPUT/blobs/$relative_to_blobs"
++      coreutils cp --no-preserve=mode "$blob" "$OUTPUT/blobs/$relative_to_blobs"
+     fi
+   done
+   coreutils cp --no-preserve=mode "$path/oci-layout" "$OUTPUT/oci-layout"
+@@ -118,9 +110,7 @@ function add_layer() {
+   if [[ "$USE_TREEARTIFACT_SYMLINKS" == "1" ]]; then
+     relative=$(coreutils realpath --no-symlinks --canonicalize-missing --relative-to="$OUTPUT/blobs/sha256" "$path" )
+     coreutils ln --force --symbolic "$relative" "$output_path"
+-  elif [[ ! -e "$output_path" ]]; then
+-    # A blob that exists has the same content, and on Windows it may be a
+-    # read-only copy that cp cannot write to.
++  else
+     coreutils cp --no-preserve=mode "$path" "$output_path"
+   fi
+ }
