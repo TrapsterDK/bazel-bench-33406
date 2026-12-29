@@ -1,0 +1,89 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":npm_files_test.bzl", "openssl_archs_test")
+
+# Dummy test target that imports various targets from the
+# "@nodejs" repository. If a target of the repository is
+# misconfigured, Bazel will complain about missing input files.
+[
+    sh_test(
+        name = "test_%s" % node_toolchain,
+        srcs = ["test.sh"],
+        data = [
+            "@%s//:node" % node_toolchain,
+            "@%s//:node_bin" % node_toolchain,
+            "@%s//:node_files" % node_toolchain,
+            "@%s//:npm" % node_toolchain,
+            "@%s//:npm_bin" % node_toolchain,
+            "@%s//:npm_files" % node_toolchain,
+            "@%s//:npx" % node_toolchain,
+            "@%s//:npx_bin" % node_toolchain,
+        ],
+    )
+    for node_toolchain in [
+        "nodejs",
+        "node16",
+        "node16_nvmrc",
+        "node17_custom",
+        "node26_auto_fetch",
+    ]
+]
+
+[
+    sh_test(
+        name = "test_%s_node_version_%s" % (node_toolchain, tool),
+        srcs = ["version_test.sh"],
+        args = select({
+            "@bazel_tools//src/conditions:linux_x86_64": [
+                "%s_linux_amd64/bin" % node_toolchain,
+                tool,
+            ],
+            "@bazel_tools//src/conditions:darwin": [
+                "%s_darwin_arm64/bin" % node_toolchain,
+                tool,
+            ],
+            "@bazel_tools//src/conditions:windows": [
+                "%s_windows_amd64/bin" % node_toolchain,
+                tool,
+                ".cmd",
+            ],
+        }),
+        data = [
+            "@%s//:%s" % (node_toolchain, tool),
+            "@%s//:node" % node_toolchain,
+            "@bazel_tools//tools/bash/runfiles",
+        ],
+    )
+    for (node_toolchain, tool) in [
+        (
+            "nodejs",
+            "npm",
+        ),
+        (
+            "nodejs",
+            "npx",
+        ),
+        ("node16", "npm"),
+        ("node16", "npx"),
+        ("node16_nvmrc", "npm"),
+        ("node16_nvmrc", "npx"),
+        ("node17_custom", "npm"),
+        ("node17_custom", "npx"),
+        ("node26_auto_fetch", "npm"),
+        ("node26_auto_fetch", "npx"),
+    ]
+]
+
+# Node.js ships the OpenSSL headers of about 20 platforms. Only those of the
+# platform itself should be inputs of the actions that run npm.
+openssl_archs_test(
+    name = "test_npm_files_openssl_archs",
+    archs = select({
+        "@bazel_tools//src/conditions:darwin_arm64": ["darwin64-arm64-cc"],
+        "@bazel_tools//src/conditions:darwin_x86_64": ["darwin64-x86_64-cc"],
+        "@bazel_tools//src/conditions:linux_aarch64": ["linux-aarch64"],
+        "@bazel_tools//src/conditions:linux_x86_64": ["linux-x86_64"],
+        # The Windows packages have no headers.
+        "@bazel_tools//src/conditions:windows": [],
+    }),
+    target_under_test = "@nodejs//:npm_files",
+)
