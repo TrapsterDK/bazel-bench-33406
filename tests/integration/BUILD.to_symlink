@@ -1,0 +1,68 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cuda//cuda:defs.bzl", "cuda_library", "requires_cuda")
+
+cc_library(
+    name = "use_library",
+    tags = ["manual"],
+    deps = ["@cuda//:cuda_runtime"],
+)
+
+cc_library(
+    name = "optionally_use_library",
+    tags = ["manual"],
+    deps = select({
+        "@rules_cuda//cuda:is_enabled": [
+            "@cuda//:cuda_headers",
+            "@cuda//:cuda_runtime_static",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+cuda_library(
+    name = "use_rule",
+    srcs = ["@rules_cuda_examples//basic:kernel.cu"],
+    hdrs = ["@rules_cuda_examples//basic:kernel.h"],
+    tags = ["manual"],
+)
+
+cuda_library(
+    name = "optional_kernel",
+    srcs = ["@rules_cuda_examples//if_cuda:kernel.cu"],
+    hdrs = ["@rules_cuda_examples//if_cuda:kernel.h"],
+    tags = ["manual"],
+    target_compatible_with = requires_cuda(),
+)
+
+cc_binary(
+    name = "optionally_use_rule",
+    srcs = ["@rules_cuda_examples//if_cuda:main.cpp"],
+    defines = [] + select({
+        "@rules_cuda//cuda:is_enabled": ["CUDA_ENABLED"],
+        "//conditions:default": ["CUDA_DISABLED"],
+    }),
+    tags = ["manual"],
+    deps = [] + select({
+        "@rules_cuda//cuda:is_enabled": [":optional_kernel"],
+        "//conditions:default": [],
+    }),
+)
+
+# Built with --@rules_cuda//cuda:runtime=@cuda//:cuda_runtime_auto. test_all.sh
+# checks that the dynamic binary depends on the shared libcudart.so.<major> and
+# that the static binary links cudart statically.
+cc_binary(
+    name = "use_runtime_auto_dynamic",
+    srcs = ["@rules_cuda_examples//basic:main.cpp"],
+    linkstatic = False,
+    tags = ["manual"],
+    deps = ["@rules_cuda_examples//basic:kernel"],
+)
+
+cc_binary(
+    name = "use_runtime_auto_static",
+    srcs = ["@rules_cuda_examples//basic:main.cpp"],
+    linkstatic = True,
+    tags = ["manual"],
+    deps = ["@rules_cuda_examples//basic:kernel"],
+)
