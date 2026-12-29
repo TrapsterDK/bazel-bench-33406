@@ -1,3 +1,3 @@
 [
-{"name": "py-stdlib-4-win", "repo": "rules_py", "ref": "73d87fc8b17b6e3ff4d819d923a2a46c8fea0ff7", "os": "windows-2025", "commands": "bazel --output_user_root=C:/b --windows_enable_symlinks test --lockfile_mode=error --enable_runfiles --experimental_output_paths=off --@rules_py//py:type_check=false //:test", "dir": "e2e/interpreter-stdlib-bytecode", "bazel": "", "xcode": ""}
+{"name": "bazel-race-win", "repo": "bazel", "ref": "3ffbf8bc4355f5e6e25d0b7318d0b4199962a4db", "os": "windows-2025", "commands": "bazel test --test_output=errors --extra_toolchains=@local_config_cc_toolchains//:all //src/test/java/com/google/devtools/build/lib/worker:WorkerTests\ncat $(find -L bazel-testlogs/src/test/java/com/google/devtools/build/lib/worker/WorkerTests -name test.xml) | grep -oE 'testcase name=.(testCollectMetrics_[A-Za-z]*)' | sort | uniq -c", "dir": "", "bazel": "", "xcode": ""}
 ]
