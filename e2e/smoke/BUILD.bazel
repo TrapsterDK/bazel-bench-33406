@@ -1,0 +1,23 @@
+"""Provides a simple way to test your rules as an external module."""
+
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_d//dub:defs.bzl", "dub_lock_dependencies")
+
+build_test(
+    name = "smoke_test",
+    targets = [
+        "//tests/proto:addressbook_d_proto",
+        "//tests/std_lib:fiber_thread_usage",
+    ],
+)
+
+dub_lock_dependencies(
+    name = "dub_dependencies",
+    srcs = [
+        "dub.selections.extra.json",
+        "dub.selections.json",
+    ],
+    dub_selections_lock = "dub.selections.lock.json",
+    tags = ["manual"],
+    verbose = True,
+)
