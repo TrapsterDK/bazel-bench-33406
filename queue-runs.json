@@ -1,34 +1,18 @@
 [
  {
-  "name": "scala-runtime-deps",
-  "ref": "upstream-test/queue-scala-runtime-deps",
-  "os": "ubuntu-24.04",
+  "name": "go-premature",
+  "ref": "upstream-test/queue-go-premature",
+  "os": "macos-15-intel",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel build --nobuild //test/... //scala/... //scala_proto/... //twitter_scrooge/... //jmh/... //junit/... //specs2/..."
+  "commands": "bazel test //tests/core/go_test:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nbazel test //tests/core/go_test:premature_exit_test"
  },
  {
-  "name": "java-ijar-strip",
-  "ref": "upstream-test/queue-java-ijar",
-  "os": "ubuntu-24.04",
-  "dir": ".",
+  "name": "jest-chdir",
+  "ref": "upstream-test/queue-jest-chdir",
+  "os": "macos-15-intel",
+  "dir": "e2e/coverage",
   "bazel": "",
-  "commands": "mkdir -p tmpijar && echo bG9hZCgiLy9qYXZhOmRlZnMuYnpsIiwgImphdmFfYmluYXJ5IiwgImphdmFfaW1wb3J0IiwgImphdmFfbGlicmFyeSIpCgpqYXZhX2xpYnJhcnkobmFtZSA9ICJsaWIiLCBzcmNzID0gWyJBLmphdmEiXSkKCmphdmFfaW1wb3J0KG5hbWUgPSAiaW1wIiwgamFycyA9IFsiOmxpYmxpYi5qYXIiXSkKCmphdmFfYmluYXJ5KG5hbWUgPSAidXNlIiwgc3JjcyA9IFsiQi5qYXZhIl0sIG1haW5fY2xhc3MgPSAiQiIsIGRlcHMgPSBbIjppbXAiXSkK | base64 -d > tmpijar/BUILD && echo 'public class A { public static int a() { return 1; } }' > tmpijar/A.java && echo 'public class B { public static void main(String[] args) { System.out.println(A.a()); } }' > tmpijar/B.java\nsudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nbazel build --lockfile_mode=update --experimental_output_paths=strip --spawn_strategy=sandboxed //tmpijar:use && bazel-bin/tmpijar/use\nbazel aquery --lockfile_mode=update --experimental_output_paths=strip --spawn_strategy=sandboxed --include_commandline 'mnemonic(JavaIjar, deps(//tmpijar:use))' > aq.txt; grep -E 'Mnemonic|ExecutionInfo|bazel-out' aq.txt | head -30; grep -q 'bazel-out/cfg/' aq.txt"
- },
- {
-  "name": "jvm-aar",
-  "ref": "upstream-test/queue-jvm-aar",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "echo ANDROID_HOME=$ANDROID_HOME; bazel test //tests/unit/... //tests/integration/override_targets/...\necho c2V0IC1ldW8gcGlwZWZhaWwKc3JjPSRQV0QKZD0kKG1rdGVtcCAtZCkKY2QgIiRkIgpwcmludGYgJyVzXG4nICdiYXplbF9kZXAobmFtZSA9ICJydWxlc19qdm1fZXh0ZXJuYWwiLCB2ZXJzaW9uID0gIjAiKScgImxvY2FsX3BhdGhfb3ZlcnJpZGUobW9kdWxlX25hbWUgPSBcInJ1bGVzX2p2bV9leHRlcm5hbFwiLCBwYXRoID0gXCIkc3JjXCIpIiAnbWF2ZW4gPSB1c2VfZXh0ZW5zaW9uKCJAcnVsZXNfanZtX2V4dGVybmFsLy86ZXh0ZW5zaW9ucy5iemwiLCAibWF2ZW4iKScgJ21hdmVuLmluc3RhbGwoYXJ0aWZhY3RzID0gWyJjb20uZ29vZ2xlLmd1YXZhOmZhaWx1cmVhY2Nlc3M6MS4wLjIiXSwgcmVwb3NpdG9yaWVzID0gWyJodHRwczovL3JlcG8xLm1hdmVuLm9yZy9tYXZlbjIiXSknICd1c2VfcmVwbyhtYXZlbiwgIm1hdmVuIiknID4gTU9EVUxFLmJhemVsCmV4cG9ydCBVU0VfQkFaRUxfVkVSU0lPTj04LngKYmF6ZWwgLS1vdXRwdXRfYmFzZT0iJGQvb2IiIGZldGNoIEBtYXZlbi8vOmFsbApscyBvYi9leHRlcm5hbCB8IGdyZXAgLWkgJ2FuZHJvaWQnIHx8IGVjaG8gJ25vIGFuZHJvaWQgcmVwb3NpdG9yeScKYmF6ZWwgLS1vdXRwdXRfYmFzZT0iJGQvb2IiIHNodXRkb3duCg== | base64 -d > ../repro.sh && bash ../repro.sh\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_jvm_external 15e5f2df63c223f46a15e418643638c99912ac71 && git checkout -q FETCH_HEAD -- private/rules/coursier.bzl && bash ../repro.sh"
- },
- {
-  "name": "gazelle-go-mods",
-  "ref": "upstream-test/queue-gazelle-go-mods",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test //tests/bzlmod:go_deps_test //tools/convert-go-deps-test-case:all\ngit fetch -q --depth 1 https://github.com/bazel-contrib/bazel-gazelle 81b29b9b81f5bc88ecb57a802ecc7159129c0910 && git checkout -q FETCH_HEAD -- internal/bzlmod/go_deps.bzl\nbazel test //tests/bzlmod:go_deps_test"
+  "commands": "./test.sh\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_jest 0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d && git checkout -q FETCH_HEAD -- ../../jest/private/jest_config_template.mjs\n./test.sh"
  }
 ]
