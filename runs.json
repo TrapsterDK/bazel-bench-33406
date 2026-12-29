@@ -1,3 +1,3 @@
 [
-{"name": "ruby-cxx-mac", "repo": "rules_ruby", "ref": "1c39f779f9e6030efaa613e18812e6a3a5325666", "os": "macos-15", "commands": "cat .ruby-version\nbazel build //:ext_c", "dir": "examples/native_ext", "bazel": "", "xcode": ""}
+{"name": "as-compiles", "repo": "apple_support", "ref": "af9ed6d7bf8005089a82b3bd3e2bcc0bc703ebde", "os": "macos-15", "commands": "bazel test //test:all\nsed -i '' '/^common --modify_execution_info/d' .bazelrc && git diff --stat\nbazel test --config=path-stripping --execution_log_json_file=$HOME/log.json //test/layering_check:good_layering_check //test/rpaths:test //test:cc_test_with_objc_deps //test:linkstamp_test\njq -r 'select(.mnemonic|test(\"Compile|Link\")) | .mnemonic + \" mapped=\" + (.commandArgs|any(contains(\"bazel-out/cfg/\"))|tostring)' $HOME/log.json | sort | uniq -c", "dir": "", "bazel": "9.x", "xcode": ""}
 ]
