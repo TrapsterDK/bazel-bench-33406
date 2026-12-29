@@ -1,0 +1,8 @@
+bazel-*
+node_modules/
+.pnpm-*
+
+.idea/
+.ijwb/
+.vscode
+.DS_Store
