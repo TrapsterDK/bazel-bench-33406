@@ -1,0 +1,14 @@
+{
+    "name": "@lib/test2",
+    "private": true,
+    "dependencies": {
+        "@aspect-test/e": "1.0.0",
+        "@lib/test": "workspace:*",
+        "alias-e": "npm:@aspect-test/e"
+    },
+    "devDependencies": {
+        "@types/node": "22.18.13",
+        "@aspect-test/e-dev": "npm:@aspect-test/e",
+        "@aspect-test/f": "1.0.0"
+    }
+}

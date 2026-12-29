@@ -1,0 +1,392 @@
+load("@bazel_lib//lib:testing.bzl", "assert_contains")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("//js:defs.bzl", "js_binary", "js_run_binary")
+load("//js/private/test:launcher_flags.bzl", "BASH_LAUNCHER_ONLY", "HERMETIC_LAUNCHER_ONLY")
+
+write_file(
+    name = "write_one",
+    out = "one.js",
+    content = ["1"],
+)
+
+js_binary(
+    name = "one",
+    entry_point = "one.js",
+)
+
+# Legacy BAZEL_* environment variables are not set by default; BAZEL_BINDIR must
+# still be set by the launcher from the --bazel-bindir argument.
+js_run_binary(
+    name = "capture_stderr",
+    log_level = "debug",
+    silent_on_success = False,
+    stderr = "stderr",
+    tool = ":one",
+)
+
+# Opts in to the deprecated legacy BAZEL_* environment variables.
+js_run_binary(
+    name = "capture_stderr_legacy",
+    log_level = "debug",
+    set_legacy_environment_variables = True,
+    silent_on_success = False,
+    stderr = "stderr_legacy",
+    tool = ":one",
+)
+
+assert_contains(
+    name = "BAZEL_BINDIR_change_directory_test",
+    actual = ":stderr",
+    expected = "DEBUG: rules_js[js_binary]: changing directory to BAZEL_BINDIR",
+)
+
+assert_contains(
+    name = "BAZEL_BINDIR_test",
+    actual = ":stderr",
+    expected = "DEBUG: rules_js[js_binary]: BAZEL_BINDIR bazel-out/",
+)
+
+assert_contains(
+    name = "BAZEL_BUILD_FILE_PATH_test",
+    actual = ":stderr_legacy",
+    expected = "DEBUG: rules_js[js_binary]: BAZEL_BUILD_FILE_PATH js/private/test/js_binary_sh/BUILD.bazel",
+)
+
+assert_contains(
+    name = "BAZEL_PACKAGE_test",
+    actual = ":stderr_legacy",
+    expected = "DEBUG: rules_js[js_binary]: BAZEL_PACKAGE js/private/test/js_binary_sh",
+)
+
+assert_contains(
+    name = "BAZEL_TARGET_test",
+    actual = ":stderr_legacy",
+    expected = "INFO: rules_js[js_binary]: BAZEL_TARGET //js/private/test/js_binary_sh:capture_stderr_legacy",
+)
+
+assert_contains(
+    name = "BAZEL_TARGET_NAME_test",
+    actual = ":stderr_legacy",
+    expected = "DEBUG: rules_js[js_binary]: BAZEL_TARGET_NAME capture_stderr_legacy",
+)
+
+assert_contains(
+    name = "BAZEL_WORKSPACE_test",
+    actual = ":stderr_legacy",
+    expected = "DEBUG: rules_js[js_binary]: BAZEL_WORKSPACE _main",
+)
+
+assert_contains(
+    name = "JS_BINARY__BINDIR_test",
+    actual = ":stderr",
+    expected = "DEBUG: rules_js[js_binary]: JS_BINARY__BINDIR bazel-out/",
+)
+
+assert_contains(
+    name = "JS_BINARY__PACKAGE_test",
+    actual = ":stderr",
+    expected = "DEBUG: rules_js[js_binary]: JS_BINARY__PACKAGE js/private/test/js_binary_sh",
+)
+
+assert_contains(
+    name = "JS_BINARY__TARGET_test",
+    actual = ":stderr",
+    expected = "INFO: rules_js[js_binary]: JS_BINARY__TARGET //js/private/test/js_binary_sh:one",
+)
+
+assert_contains(
+    name = "JS_BINARY__TARGET_NAME_test",
+    actual = ":stderr",
+    expected = "DEBUG: rules_js[js_binary]: JS_BINARY__TARGET_NAME one",
+)
+
+assert_contains(
+    name = "JS_BINARY__WORKSPACE_test",
+    actual = ":stderr",
+    expected = "DEBUG: rules_js[js_binary]: JS_BINARY__WORKSPACE _main",
+)
+
+# js_binary with interesting args: https://github.com/aspect-build/rules_js/issues/1045
+write_file(
+    name = "write_regexy",
+    out = "regexy.js",
+    content = ["""
+        console.log(`${process.argv[2]} + ${process.argv[3]}`);
+    """],
+)
+
+js_binary(
+    name = "regexy",
+    entry_point = "regexy.js",
+)
+
+js_run_binary(
+    name = "_regexy-args",
+    args = [
+        "--arg1='/{{[{]?(.*?)[}]?}}/'",
+        "--arg2='/{%(.*?)%}/'",
+    ],
+    log_level = "debug",
+    silent_on_success = False,
+    stdout = "regexy-stdout",
+    tool = ":regexy",
+)
+
+build_test(
+    name = "regexy-args",
+    targets = [":_regexy-args"],
+)
+
+assert_contains(
+    name = "regexy-args-1",
+    actual = ":regexy-stdout",
+    expected = "--arg1=/{{[{]?(.*?)[}]?}}/",
+)
+
+assert_contains(
+    name = "regexy-args-2",
+    actual = ":regexy-stdout",
+    expected = "--arg2=/{%(.*?)%}/",
+)
+
+write_file(
+    name = "write_env_json",
+    out = "env_json.js",
+    content = ["""
+        console.log(process.env.JSON_ENV);
+        console.log(process.env.JSON_OBJ);
+        console.log(process.env.JSON_STR);
+        console.log(process.env.JSON_ENCODE);
+
+        if (JSON.parse(process.env.JSON_ENV)[0] !== 'twx') {
+            console.error('JSON_ENV value incorrect: ', process.env.JSON_ENV);
+            process.exit(1);
+        }
+        if (JSON.parse(process.env.JSON_OBJ).allow[0] !== 'twx') {
+            console.error('JSON_OBJ value incorrect: ', process.env.JSON_OBJ);
+            process.exit(1);
+        }
+        if (JSON.parse(process.env.JSON_STR).note !== 'he said "hi"') {
+            console.error('JSON_STR value incorrect: ', process.env.JSON_STR);
+            process.exit(1);
+        }
+        if (JSON.parse(process.env.JSON_ENCODE)[0] !== 'twx') {
+            console.error('JSON_ENCODE value incorrect: ', process.env.JSON_ENCODE);
+            process.exit(1);
+        }
+    """],
+)
+
+js_binary(
+    name = "env_json",
+    entry_point = "env_json.js",
+    env = {
+        "JSON_ENV": "[\"twx\"]",
+        "JSON_OBJ": "{\"allow\": [\"twx\"], \"deny\": []}",
+        "JSON_STR": "{\"note\": \"he said \\\"hi\\\"\"}",
+        "JSON_ENCODE": json.encode(["twx"]),
+    },
+)
+
+js_run_binary(
+    name = "_env_json",
+    log_level = "debug",
+    silent_on_success = False,
+    stdout = "env-json-stdout",
+    tool = ":env_json",
+)
+
+assert_contains(
+    name = "env_json_value",
+    actual = ":env-json-stdout",
+    expected = "[\"twx\"]",
+)
+
+# The generated JavaScript launcher, which is not a default output of the js_binary.
+filegroup(
+    name = "env_json_launcher_js",
+    srcs = [":env_json"],
+    output_group = "launcher_js",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_launcher_escaped",
+    actual = ":env_json",
+    expected = "export JSON_ENV=\"[\\\"twx\\\"]\"",
+    target_compatible_with = BASH_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_launcher_js_escaped",
+    actual = ":env_json_launcher_js",
+    expected = "setEnv(\"JSON_ENV\", \"[\\\"twx\\\"]\")",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_obj_value",
+    actual = ":env-json-stdout",
+    expected = "{\"allow\": [\"twx\"], \"deny\": []}",
+)
+
+assert_contains(
+    name = "env_json_str_value",
+    actual = ":env-json-stdout",
+    expected = "{\"note\": \"he said \\\"hi\\\"\"}",
+)
+
+assert_contains(
+    name = "env_json_encode_value",
+    actual = ":env-json-stdout",
+    expected = "[\"twx\"]",
+)
+
+assert_contains(
+    name = "env_json_obj_launcher_escaped",
+    actual = ":env_json",
+    expected = """ export JSON_OBJ="{\\\"allow\\\": [\\\"twx\\\"], \\\"deny\\\": []}" """.strip(),
+    target_compatible_with = BASH_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_obj_launcher_js_escaped",
+    actual = ":env_json_launcher_js",
+    expected = """ setEnv("JSON_OBJ", "{\\\"allow\\\": [\\\"twx\\\"], \\\"deny\\\": []}") """.strip(),
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_str_launcher_escaped",
+    actual = ":env_json",
+    expected = """ export JSON_STR="{\\\"note\\\": \\\"he said \\\\\\\"hi\\\\\\\"\\\"}" """.strip(),
+    target_compatible_with = BASH_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_str_launcher_js_escaped",
+    actual = ":env_json_launcher_js",
+    expected = """ setEnv("JSON_STR", "{\\\"note\\\": \\\"he said \\\\\\\"hi\\\\\\\"\\\"}") """.strip(),
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_encode_launcher_escaped",
+    actual = ":env_json",
+    expected = "export JSON_ENCODE=\"[\\\"twx\\\"]\"",
+    target_compatible_with = BASH_LAUNCHER_ONLY,
+)
+
+assert_contains(
+    name = "env_json_encode_launcher_js_escaped",
+    actual = ":env_json_launcher_js",
+    expected = "setEnv(\"JSON_ENCODE\", \"[\\\"twx\\\"]\")",
+    target_compatible_with = HERMETIC_LAUNCHER_ONLY,
+)
+
+##############################################################################################
+# Node module compile cache: off by default, but can be enabled by setting NODE_COMPILE_CACHE.
+# https://github.com/aspect-build/rules_js/issues/2937
+
+write_file(
+    name = "write_compile_cache",
+    out = "compile_cache.js",
+    # Ask Node to enable the cache (into a sandbox-relative dir so nothing leaks out) and
+    # report the exact status constant it returns.
+    content = ["""
+        const { enableCompileCache, constants } = require("node:module");
+        const { status } = enableCompileCache("node-compile-cache");
+        const name = Object.keys(constants.compileCacheStatus).find(
+            (key) => constants.compileCacheStatus[key] === status
+        );
+        console.log("COMPILE_CACHE_STATUS=" + name);
+    """],
+)
+
+# Default: js_run_binary is a sandboxed build action with ephemeral paths, so the
+# compile cache is disabled to avoid polluting disk.
+js_binary(
+    name = "compile_cache_default",
+    entry_point = "compile_cache.js",
+)
+
+js_run_binary(
+    name = "_compile_cache_default",
+    silent_on_success = False,
+    stdout = "compile-cache-default-stdout",
+    tool = ":compile_cache_default",
+)
+
+assert_contains(
+    name = "compile_cache_disabled_by_default_test",
+    actual = ":compile-cache-default-stdout",
+    expected = "COMPILE_CACHE_STATUS=DISABLED",
+)
+
+# Opt-in: an explicit NODE_COMPILE_CACHE (relative, so it stays inside the sandbox) means
+# the cache should be enabled. Prepares for #2938. This variable will cause node to enable
+# the cache at startup, so we will get a status of ALREADY_ENABLED.
+js_binary(
+    name = "compile_cache_optin",
+    entry_point = "compile_cache.js",
+    env = {"NODE_COMPILE_CACHE": "node-compile-cache"},
+)
+
+js_run_binary(
+    name = "_compile_cache_optin",
+    silent_on_success = False,
+    stdout = "compile-cache-optin-stdout",
+    tool = ":compile_cache_optin",
+)
+
+assert_contains(
+    name = "compile_cache_optin_test",
+    actual = ":compile-cache-optin-stdout",
+    expected = "COMPILE_CACHE_STATUS=ALREADY_ENABLED",
+)
+
+# bazel run: the cache is disabled here too for now (simulated via the env attribute);
+# a `bazel run` marker like BUILD_WORKSPACE_DIRECTORY must not re-enable it.
+js_binary(
+    name = "compile_cache_bazel_run",
+    entry_point = "compile_cache.js",
+    env = {"BUILD_WORKSPACE_DIRECTORY": "/fake/workspace"},
+)
+
+js_run_binary(
+    name = "_compile_cache_bazel_run",
+    silent_on_success = False,
+    stdout = "compile-cache-bazel-run-stdout",
+    tool = ":compile_cache_bazel_run",
+)
+
+assert_contains(
+    name = "compile_cache_bazel_run_test",
+    actual = ":compile-cache-bazel-run-stdout",
+    expected = "COMPILE_CACHE_STATUS=DISABLED",
+)
+
+# If both variables are set, then NODE_DISABLE_COMPILE_CACHE wins, following node's
+# behavior.
+js_binary(
+    name = "compile_cache_disable_wins_over_dir",
+    entry_point = "compile_cache.js",
+    env = {
+        "NODE_COMPILE_CACHE": "node-compile-cache",
+        "NODE_DISABLE_COMPILE_CACHE": "1",
+    },
+)
+
+js_run_binary(
+    name = "_compile_cache_disable_wins_over_dir",
+    silent_on_success = False,
+    stdout = "compile-cache-disable-wins-over-dir-stdout",
+    tool = ":compile_cache_disable_wins_over_dir",
+)
+
+assert_contains(
+    name = "compile_cache_disable_wins_over_dir_test",
+    actual = ":compile-cache-disable-wins-over-dir-stdout",
+    expected = "COMPILE_CACHE_STATUS=DISABLED",
+)

@@ -1,0 +1,153 @@
+"Internal implementation details"
+
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "js_binary.sh.tpl",
+    "js_binary.cjs.tpl",
+    "node_bin/node",
+    "node_bin_windows/node.bat",
+    "npm_bin/npm",
+    "npm_bin_windows/npm.bat",
+    "js_image_layer.mjs",
+])
+
+bzl_library(
+    name = "js_info_files",
+    srcs = ["js_info_files.bzl"],
+    deps = [
+        ":js_helpers",
+        "@bazel_tools//tools/build_defs/repo:cache.bzl",
+    ],
+)
+
+bzl_library(
+    name = "proto",
+    srcs = [
+        "proto.bzl",
+        "proto_common.bzl",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":js_helpers",
+        "//js:providers",
+        "@protobuf//bazel/common:proto_common_bzl",
+        "@protobuf//bazel/common:proto_info_bzl",
+    ],
+)
+
+bzl_library(
+    name = "js_binary",
+    srcs = ["js_binary.bzl"],
+    deps = [
+        ":bash",
+        ":js_helpers",
+        "//js/private/coverage:extensions",
+        "@bazel_lib//lib:copy_to_bin",
+        "@bazel_lib//lib:directory_path",
+        "@bazel_lib//lib:expand_make_vars",
+        "@bazel_lib//lib:paths",
+        "@bazel_lib//lib:windows_utils",
+        "@bazel_skylib//lib:dicts",
+        "@bazel_skylib//rules:common_settings",
+        "@bazel_tools//tools/build_defs/repo:cache.bzl",
+        "@hermetic_launcher//launcher:lib_bzl",
+    ],
+)
+
+bzl_library(
+    name = "js_helpers",
+    srcs = ["js_helpers.bzl"],
+    deps = [
+        ":js_info",
+        "//npm:providers",
+        "@bazel_lib//lib:copy_to_bin",
+    ],
+)
+
+bzl_library(
+    name = "js_library",
+    srcs = ["js_library.bzl"],
+    deps = [
+        ":js_helpers",
+        ":js_info",
+        ":proto",
+        "//js/private/coverage:extensions",
+        "@bazel_lib//lib:copy_to_bin",
+        "@bazel_skylib//lib:dicts",
+        "@bazel_tools//tools/build_defs/repo:cache.bzl",
+    ],
+)
+
+bzl_library(
+    name = "js_run_binary",
+    srcs = ["js_run_binary.bzl"],
+    deps = [
+        ":js_helpers",
+        ":js_info_files",
+        ":js_library",
+        "@bazel_lib//lib:copy_to_bin",
+        "@bazel_lib//lib:run_binary",
+        "@bazel_skylib//lib:dicts",
+    ],
+)
+
+bzl_library(
+    name = "js_run_devserver",
+    srcs = ["js_run_devserver.bzl"],
+    deps = [
+        ":js_binary",
+        ":js_helpers",
+        "@bazel_skylib//lib:dicts",
+        "@bazel_tools//tools/build_defs/repo:cache.bzl",
+    ],
+)
+
+bzl_library(
+    name = "js_info",
+    srcs = ["js_info.bzl"],
+    visibility = ["//js:__subpackages__"],
+)
+
+bzl_library(
+    name = "bash",
+    srcs = ["bash.bzl"],
+    visibility = ["//js:__subpackages__"],
+)
+
+bzl_library(
+    name = "js_image_layer",
+    srcs = ["js_image_layer.bzl"],
+    deps = [
+        "@bazel_skylib//lib:paths",
+        "@bazel_tools//tools/build_defs/repo:cache.bzl",
+        "@tar.bzl//tar",
+    ],
+)
+
+bzl_library(
+    name = "js_proto_toolchain",
+    srcs = ["js_proto_toolchain.bzl"],
+    visibility = ["//js:__subpackages__"],
+    deps = [
+        ":proto",
+        "@protobuf//bazel/common:proto_info_bzl",
+        "@protobuf//bazel/common:proto_lang_toolchain_info_bzl",
+    ],
+)
+
+bzl_library(
+    name = "rpc",
+    srcs = [
+        "rpc.bzl",
+    ],
+    visibility = ["//js:__subpackages__"],
+    deps = [
+        ":js_helpers",
+        ":proto",
+        "//js:providers",
+        "@protobuf//bazel/common:proto_info_bzl",
+    ],
+)
