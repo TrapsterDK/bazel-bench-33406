@@ -1,0 +1,32 @@
+[
+ {
+  "name": "bl-win",
+  "os": "windows-2025",
+  "repo": "bazel-contrib/bazel-lib",
+  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
+  "patch": "bazel-lib.patch",
+  "commands": "bazel test //lib/tests/windows_utils:runfiles_dir_test\nbazel test //...",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "bl-win-without-fix",
+  "os": "windows-2025",
+  "repo": "bazel-contrib/bazel-lib",
+  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
+  "patch": "bazel-lib-testonly.patch",
+  "commands": "bazel test //lib/tests/windows_utils:runfiles_dir_test",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "bl-linux",
+  "os": "ubuntu-latest",
+  "repo": "bazel-contrib/bazel-lib",
+  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
+  "patch": "bazel-lib.patch",
+  "commands": "bazel test //...",
+  "dir": "",
+  "bazel": ""
+ }
+]

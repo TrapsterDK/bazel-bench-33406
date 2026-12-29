@@ -1,0 +1,13 @@
+diff --git a/dart/tests/repositories_reproducible_test.bzl b/dart/tests/repositories_reproducible_test.bzl
+index 29c53482..5cf395e6 100644
+--- a/dart/tests/repositories_reproducible_test.bzl
++++ b/dart/tests/repositories_reproducible_test.bzl
+@@ -101,7 +101,7 @@ def _reader_context(os_name, arch, written, deleted, platform = "linux-x64", pro
+         execute = lambda *_args, **_kwargs: struct(return_code = 0, stdout = "", stderr = ""),
+         file = write,
+         original_name = "pubspec_reader-" + platform,
+-        os = struct(name = os_name, arch = arch),
++        os = struct(name = os_name, arch = arch, environ = {}),
+         path = lambda _: struct(dirname = struct(realpath = "/output_base/external/yaml"), exists = True),
+         read = lambda _: "",
+         repo_metadata = lambda reproducible: struct(reproducible = reproducible),
