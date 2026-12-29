@@ -1,42 +1,18 @@
 [
  {
-  "name": "portable-perl aarch64-macos",
+  "name": "portable-perl smoke test of released archives",
   "ref": "upstream-test/scripting-ppod",
-  "os": "macos-15",
+  "os": "windows-latest",
   "dir": ".",
   "bazel": "",
-  "commands": "./build/build-unix.sh --platform aarch64-macos\ntar tf dist/perl-*-aarch64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-aarch64-macos.tar.xz"
+  "commands": "mkdir -p rel && cd rel && curl -fsSLO https://github.com/bazel-contrib/portable-perl/releases/download/20261121/perl-5.44.0-x86_64-windows-msvc.tar.xz && 7z x -y perl-5.44.0-x86_64-windows-msvc.tar.xz > /dev/null && 7z x -y perl-5.44.0-x86_64-windows-msvc.tar > /dev/null && perl-5.44.0-x86_64-windows-msvc/bin/perl.exe ../test/smoke.pl --version 5.44.0 \nmkdir -p rel && cd rel && curl -fsSLO https://github.com/bazel-contrib/portable-perl/releases/download/20261121/perl-5.44.0-x86_64-windows-gnu.tar.xz && 7z x -y perl-5.44.0-x86_64-windows-gnu.tar.xz > /dev/null && 7z x -y perl-5.44.0-x86_64-windows-gnu.tar > /dev/null && perl-5.44.0-x86_64-windows-gnu/bin/perl.exe ../test/smoke.pl --version 5.44.0 "
  },
  {
-  "name": "portable-perl without aarch64-macos",
-  "ref": "upstream-test/scripting-ppod-without",
-  "os": "macos-15",
-  "dir": ".",
-  "bazel": "",
-  "commands": "./build/build-unix.sh --platform aarch64-macos\ntar tf dist/perl-*-aarch64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-aarch64-macos.tar.xz"
- },
- {
-  "name": "portable-perl x86_64-macos",
-  "ref": "upstream-test/scripting-ppod",
-  "os": "macos-15-intel",
-  "dir": ".",
-  "bazel": "",
-  "commands": "./build/build-unix.sh --platform x86_64-macos\ntar tf dist/perl-*-x86_64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-x86_64-macos.tar.xz"
- },
- {
-  "name": "portable-perl without x86_64-macos",
-  "ref": "upstream-test/scripting-ppod-without",
-  "os": "macos-15-intel",
-  "dir": ".",
-  "bazel": "",
-  "commands": "./build/build-unix.sh --platform x86_64-macos\ntar tf dist/perl-*-x86_64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-x86_64-macos.tar.xz"
- },
- {
-  "name": "portable-perl linux",
+  "name": "portable-perl smoke test of released archives",
   "ref": "upstream-test/scripting-ppod",
   "os": "ubuntu-latest",
   "dir": ".",
   "bazel": "",
-  "commands": "./build/build-linux.sh --platform x86_64-linux-gnu --verify\ntar tf dist/perl-*-x86_64-linux-gnu.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l"
+  "commands": "mkdir -p rel && cd rel && curl -fsSLO https://github.com/bazel-contrib/portable-perl/releases/download/20261121/perl-5.44.0-x86_64-linux-gnu.tar.xz && tar xf perl-5.44.0-x86_64-linux-gnu.tar.xz && perl-5.44.0-x86_64-linux-gnu/bin/perl ../test/smoke.pl --version 5.44.0 \nmkdir -p rel && cd rel && curl -fsSLO https://github.com/bazel-contrib/portable-perl/releases/download/20261121/perl-5.44.0-x86_64-linux-musl-static.tar.xz && tar xf perl-5.44.0-x86_64-linux-musl-static.tar.xz && perl-5.44.0-x86_64-linux-musl-static/bin/perl ../test/smoke.pl --version 5.44.0 --dynaloader 0"
  }
 ]
