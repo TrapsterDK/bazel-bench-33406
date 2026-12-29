@@ -11,7 +11,7 @@ index 085bef4ab91..5ba2aeeb9ff 100644
          "//src/main/java/com/google/devtools/build/lib/cmdline",
          "//src/main/java/com/google/devtools/build/lib/events",
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java b/src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java
-index c0031b7b439..5fd3047843e 100644
+index c0031b7b439..47884a8d677 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java
 @@ -27,6 +27,7 @@ import com.google.common.collect.ImmutableList;
@@ -56,43 +56,40 @@ index c0031b7b439..5fd3047843e 100644
        repositoryFetchFunction.setRemoteRepoContentsCache(remoteRepoContentsCache);
 +      Path externalRoot = env.getOutputBase().getRelative(LabelConstants.EXTERNAL_PATH_PREFIX);
 +      if (externalRoot.getFileSystem() instanceof RemoteExternalOverlayFileSystem overlay) {
-+        env.getEventBus().register(new RemoteHitSharer(overlay, externalRoot, env.getReporter()));
++        env.getEventBus().register(new RemoteHitSharer(overlay, env.getReporter()));
 +      }
        singleExtensionEvalFunction.setRepositoryRemoteExecutor(remoteExecutor);
  
        clock = env.getClock();
-@@ -801,6 +812,76 @@ public class BazelRepositoryModule extends BlazeModule {
+@@ -801,6 +812,66 @@ public class BazelRepositoryModule extends BlazeModule {
      return env.getDirectories().getWorkspace().getRelative(path);
    }
  
 +  /**
 +   * Adds the repos that the remote repo contents cache injected, and whose files the command read
 +   * from disk, to the local repo contents cache, so that other output bases share them. This
-+   * downloads nothing: a repo with files that aren't on disk stays recorded for a later command.
++   * downloads nothing and leaves the repos as they are.
 +   *
 +   * <p>This runs when the command precompletes rather than in {@link #afterCommand}, as the remote
 +   * module's afterCommand discards the injected contents that the files are compared with.
 +   */
 +  private final class RemoteHitSharer {
 +    private final RemoteExternalOverlayFileSystem overlay;
-+    private final Path externalRoot;
 +    private final Reporter reporter;
 +
-+    RemoteHitSharer(
-+        RemoteExternalOverlayFileSystem overlay, Path externalRoot, Reporter reporter) {
++    RemoteHitSharer(RemoteExternalOverlayFileSystem overlay, Reporter reporter) {
 +      this.overlay = overlay;
-+      this.externalRoot = externalRoot;
 +      this.reporter = reporter;
 +    }
 +
 +    @Subscribe
 +    public void commandPrecomplete(CommandPrecompleteEvent event) {
 +      LocalRepoContentsCache repoContentsCache = repositoryCache.getRepoContentsCache();
-+      // The hits stay for the next command of this server if this one is interrupted.
 +      if (Thread.currentThread().isInterrupted() || !repoContentsCache.isEnabled()) {
 +        return;
 +      }
-+      // Verifying the files of a large repo takes a while.
++      // Copying the files of a large repo takes a while. An interrupt of this thread interrupts
++      // these too.
 +      try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
 +        repoContentsCache
 +            .getRemoteHits()
@@ -106,24 +103,12 @@ index c0031b7b439..5fd3047843e 100644
 +        LocalRepoContentsCache repoContentsCache,
 +        RepositoryName repo,
 +        String predeclaredInputHash) {
++      boolean added = false;
 +      try {
-+        if (!overlay.hasFilesOnDisk(repo)) {
-+          return;
-+        }
-+        // Actions that aren't sandboxed may have added, changed or deleted files in the repo, which
-+        // must not reach other output bases.
-+        ImmutableList<PathFragment> paths = overlay.getPathsIfFilesOnDisk(repo);
-+        if (paths == null) {
-+          return;
-+        }
-+        overlay.ensureMaterialized(repo, "the repo contents cache");
-+        Path markerFile = externalRoot.getChild(repo.getMarkerFileName());
-+        // Missing if the repo has been fetched again meanwhile.
-+        if (markerFile.exists()) {
-+          repoContentsCache.linkIntoCache(
-+              externalRoot.getChild(repo.getName()), paths, markerFile, predeclaredInputHash);
-+        }
-+        repoContentsCache.forgetRemoteHit(repo);
++        added =
++            overlay.hasFilesOnDisk(repo)
++                && repoContentsCache.addToCache(
++                    predeclaredInputHash, dir -> overlay.copyIfFilesOnDisk(repo, dir));
 +      } catch (IOException e) {
 +        reporter.handle(
 +            Event.warn(
@@ -131,6 +116,11 @@ index c0031b7b439..5fd3047843e 100644
 +                    .formatted(repo.getNameWithAt(), e.getMessage())));
 +      } catch (InterruptedException e) {
 +        Thread.currentThread().interrupt();
++      }
++      // A later command can only compare a repo with what was injected while it is served from
++      // memory, which ends with the command that materializes it.
++      if (added || !overlay.isServedFromMemory(repo)) {
++        repoContentsCache.forgetRemoteHit(repo);
 +      }
 +    }
 +  }
@@ -161,10 +151,10 @@ index 40e4aac52d9..e4b776d0532 100644
        try (var span =
            Profiler.instance()
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/BUILD b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/BUILD
-index 5c74ee7e2df..e70c863da89 100644
+index 5c74ee7e2df..af5b4b20f6a 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/BUILD
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/BUILD
-@@ -21,10 +21,12 @@ java_library(
+@@ -21,6 +21,7 @@ java_library(
          "RepositoryCache.java",
      ],
      deps = [
@@ -172,16 +162,11 @@ index 5c74ee7e2df..e70c863da89 100644
          "//src/main/java/com/google/devtools/build/lib/server:idle_task",
          "//src/main/java/com/google/devtools/build/lib/unsafe:string",
          "//src/main/java/com/google/devtools/build/lib/util:file_system_lock",
-         "//src/main/java/com/google/devtools/build/lib/vfs",
-+        "//src/main/java/com/google/devtools/build/lib/vfs:pathfragment",
-         "//third_party/java/guava:base",
-         "//third_party/java/guava:collect",
-         "//third_party/java/guava:hash",
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-index 10e41eca626..e8d2e92e75e 100644
+index 10e41eca626..7eca25588d3 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-@@ -19,16 +19,20 @@ import static java.util.Comparator.comparingLong;
+@@ -19,8 +19,10 @@ import static java.util.Comparator.comparingLong;
  
  import com.google.common.base.Preconditions;
  import com.google.common.collect.ImmutableList;
@@ -192,17 +177,7 @@ index 10e41eca626..e8d2e92e75e 100644
  import com.google.devtools.build.lib.server.IdleTask;
  import com.google.devtools.build.lib.server.IdleTaskException;
  import com.google.devtools.build.lib.util.FileSystemLock;
- import com.google.devtools.build.lib.util.FileSystemLock.LockMode;
- import com.google.devtools.build.lib.vfs.DigestHashFunction;
- import com.google.devtools.build.lib.vfs.Dirent;
-+import com.google.devtools.build.lib.vfs.FileStatus;
- import com.google.devtools.build.lib.vfs.FileSystemUtils;
- import com.google.devtools.build.lib.vfs.Path;
-+import com.google.devtools.build.lib.vfs.PathFragment;
- import com.google.devtools.build.lib.vfs.Symlinks;
- import java.io.IOException;
- import java.time.Duration;
-@@ -38,6 +42,7 @@ import java.util.Comparator;
+@@ -38,6 +40,7 @@ import java.util.Comparator;
  import java.util.HashMap;
  import java.util.HashSet;
  import java.util.UUID;
@@ -210,7 +185,7 @@ index 10e41eca626..e8d2e92e75e 100644
  import javax.annotation.Nullable;
  
  /**
-@@ -81,6 +86,12 @@ public final class LocalRepoContentsCache {
+@@ -81,6 +84,12 @@ public final class LocalRepoContentsCache {
    @Nullable private Path path;
    @Nullable private FileSystemLock sharedLock;
  
@@ -223,7 +198,7 @@ index 10e41eca626..e8d2e92e75e 100644
    public void setPath(@Nullable Path path) {
      this.path = path;
    }
-@@ -185,6 +196,71 @@ public final class LocalRepoContentsCache {
+@@ -185,6 +194,66 @@ public final class LocalRepoContentsCache {
      return new CandidateRepo(cacheRecordedInputsFile, cacheRepoDir);
    }
  
@@ -242,84 +217,78 @@ index 10e41eca626..e8d2e92e75e 100644
 +    return ImmutableMap.copyOf(remoteHits);
 +  }
 +
++  /** Writes the contents of a new cache entry. */
++  @FunctionalInterface
++  public interface ContentsWriter {
++    /**
++     * Writes the files of a repo into the empty directory {@code dir}.
++     *
++     * @return the contents of the marker file of the repo, or null to add no entry
++     */
++    @Nullable
++    String write(Path dir) throws IOException, InterruptedException;
++  }
++
 +  /**
-+   * Adds a repo to the contents cache while leaving it in place, so that tools that read it aren't
-+   * disturbed. The files of the new entry are hard links to those of the repo, or copies if the
-+   * cache is on another file system.
++   * Adds an entry with what {@code writer} writes to the contents cache, without touching the repo
++   * that it is a copy of. Leaves nothing behind if the writer fails or returns null.
 +   *
-+   * @param paths what belongs to the repo, relative to its directory and with parents before
-+   *     children. Anything else in the directory is left out.
++   * @return whether an entry was added
 +   */
-+  public void linkIntoCache(
-+      Path repoDir,
-+      ImmutableList<PathFragment> paths,
-+      Path repoMarkerFile,
-+      String predeclaredInputHash)
-+      throws IOException {
++  public boolean addToCache(String predeclaredInputHash, ContentsWriter writer)
++      throws IOException, InterruptedException {
 +    Preconditions.checkState(path != null);
 +
 +    String uniqueEntryName = UUID.randomUUID().toString();
 +    Path cacheRepoDir = path.getRelative(predeclaredInputHash).getChild(uniqueEntryName);
 +    cacheRepoDir.createDirectoryAndParents();
++    boolean added = false;
 +    try {
-+      for (PathFragment relativePath : paths) {
-+        linkOrCopy(repoDir.getRelative(relativePath), cacheRepoDir.getRelative(relativePath));
++      String marker = writer.write(cacheRepoDir);
++      if (marker != null) {
++        // Other servers see the entry as soon as its marker file exists.
++        Path temporaryMarker = ensureTrashDir().getChild(UUID.randomUUID().toString());
++        FileSystemUtils.writeContentAsLatin1(temporaryMarker, marker);
++        temporaryMarker.renameTo(
++            cacheRepoDir.replaceName(uniqueEntryName + RECORDED_INPUTS_SUFFIX));
++        added = true;
 +      }
-+      // Other servers see the entry as soon as its marker file exists.
-+      Path temporaryMarker = ensureTrashDir().getChild(UUID.randomUUID().toString());
-+      FileSystemUtils.copyFile(repoMarkerFile, temporaryMarker);
-+      temporaryMarker.renameTo(
-+          cacheRepoDir.replaceName(uniqueEntryName + RECORDED_INPUTS_SUFFIX));
-+    } catch (IOException e) {
++    } finally {
 +      // Garbage collection only finds entries that have a marker file.
-+      cacheRepoDir.deleteTree();
-+      throw e;
-+    }
-+  }
-+
-+  private static void linkOrCopy(Path from, Path to) throws IOException {
-+    FileStatus status = from.stat(Symlinks.NOFOLLOW);
-+    if (status.isDirectory()) {
-+      to.createDirectory();
-+    } else if (status.isSymbolicLink()) {
-+      to.createSymbolicLink(from.readSymbolicLink());
-+    } else {
-+      try {
-+        from.createHardLink(to);
-+      } catch (IOException e) {
-+        FileSystemUtils.copyFile(from, to);
++      if (!added) {
++        cacheRepoDir.deleteTree();
 +      }
 +    }
++    return added;
 +  }
 +
    public void acquireSharedLock() throws IOException, InterruptedException {
      Preconditions.checkState(path != null);
      Preconditions.checkState(sharedLock == null, "this process already has the shared lock");
-diff --git a/src/main/java/com/google/devtools/build/lib/remote/BUILD b/src/main/java/com/google/devtools/build/lib/remote/BUILD
-index 3fbc38bfe5d..4a163160679 100644
---- a/src/main/java/com/google/devtools/build/lib/remote/BUILD
-+++ b/src/main/java/com/google/devtools/build/lib/remote/BUILD
-@@ -992,6 +992,7 @@ java_library(
-         "//src/main/java/com/google/devtools/build/lib/remote/util:futures",
-         "//src/main/java/com/google/devtools/build/lib/remote/util:tracing_metadata_utils",
-         "//src/main/java/com/google/devtools/build/lib/skyframe:sky_functions",
-+        "//src/main/java/com/google/devtools/build/lib/util:os",
-         "//src/main/java/com/google/devtools/build/lib/util:string",
-         "//src/main/java/com/google/devtools/build/lib/util:string_encoding",
-         "//src/main/java/com/google/devtools/build/lib/vfs",
 diff --git a/src/main/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystem.java b/src/main/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystem.java
-index 97906df66d2..ae4274a3c80 100644
+index 97906df66d2..2e1b276291c 100644
 --- a/src/main/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystem.java
 +++ b/src/main/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystem.java
-@@ -44,6 +44,7 @@ import com.google.devtools.build.lib.remote.util.DigestUtil;
- import com.google.devtools.build.lib.remote.util.TracingMetadataUtils;
- import com.google.devtools.build.lib.server.FailureDetails;
- import com.google.devtools.build.lib.skyframe.SkyFunctions;
-+import com.google.devtools.build.lib.util.OS;
- import com.google.devtools.build.lib.vfs.DetailedIOException;
- import com.google.devtools.build.lib.vfs.DigestHashFunction;
- import com.google.devtools.build.lib.vfs.Dirent;
-@@ -522,6 +523,103 @@ public final class RemoteExternalOverlayFileSystem extends FileSystem implements
+@@ -21,6 +21,7 @@ import static com.google.devtools.build.lib.remote.util.BulkTransfers.waitForBul
+ import static com.google.devtools.build.lib.remote.util.Futures.getFromFuture;
+ import static com.google.devtools.build.lib.util.StringEncoding.unicodeToInternal;
+ import static com.google.devtools.build.lib.util.StringUtilities.bytesCountToDisplayString;
++import static java.nio.charset.StandardCharsets.ISO_8859_1;
+ 
+ import build.bazel.remote.execution.v2.Digest;
+ import build.bazel.remote.execution.v2.Directory;
+@@ -68,8 +69,10 @@ import java.nio.channels.SeekableByteChannel;
+ import java.time.Duration;
+ import java.time.Instant;
+ import java.util.ArrayList;
++import java.util.Arrays;
+ import java.util.Collection;
+ import java.util.HashSet;
++import java.util.LinkedHashMap;
+ import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Set;
+@@ -522,6 +525,149 @@ public final class RemoteExternalOverlayFileSystem extends FileSystem implements
      markerFileSibling.renameTo(markerFile);
    }
  
@@ -345,144 +314,203 @@ index 97906df66d2..ae4274a3c80 100644
 +    return false;
 +  }
 +
++  /** Whether the contents of the given repo are still only served from memory. */
++  public boolean isServedFromMemory(RepositoryName repo) {
++    return markerFileContents.containsKey(repo.getName());
++  }
++
 +  /**
-+   * Returns the paths of everything in the given repo that was injected from the remote cache,
-+   * relative to its directory and with parents before children, if {@link #ensureMaterialized}
-+   * doesn't need to download any of it. Returns null if a file isn't on the native file system, if
-+   * anything there differs from what was injected, e.g. because an unsandboxed action changed it,
-+   * or if the injected contents are no longer in memory to compare with. Also returns null during
-+   * commands that don't use the remote cache, such as shutdown.
++   * Writes the given repo into the empty directory {@code target} as it was injected from the remote
++   * cache, if every file with contents is on the native file system with those contents. This
++   * downloads nothing and leaves the repo as it is. Files are copied rather than hard linked, so
++   * that changing a file of the repo, or moving it out of the output base, doesn't change the copy.
 +   *
-+   * <p>Files that are only on the native file system aren't part of the result.
++   * @return the contents of the marker file of the repo, or null if the repo wasn't copied, in which
++   *     case {@code target} may be incomplete. That is also the case if the injected contents are no
++   *     longer in memory to compare with, and during commands that don't use the remote cache.
 +   */
 +  @Nullable
-+  public ImmutableList<PathFragment> getPathsIfFilesOnDisk(RepositoryName repo) throws IOException {
++  public String copyIfFilesOnDisk(RepositoryName repo, Path target)
++      throws IOException, InterruptedException {
 +    var repoDir = externalDirectory.getChild(repo.getName());
-+    if (inputPrefetcher == null
++    if (cache == null
 +        || !externalFs.isDirectory(repoDir, /* followSymlinks= */ false)
 +        || !nativeFs.isDirectory(repoDir, /* followSymlinks= */ false)) {
 +      return null;
 +    }
-+    var paths = ImmutableList.<PathFragment>builder();
++    var dirs = new ArrayList<PathFragment>();
 +    var files = new ArrayList<PathFragment>();
-+    if (!collectPathsOnDisk(repoDir, materializedRepos.contains(repo.getName()), paths, files)) {
++    var symlinks = new ArrayList<PathFragment>();
++    // Copying can be slow, so only do it once no file is known to be missing.
++    if (!collectContents(repoDir, dirs, files, symlinks)) {
 +      return null;
 +    }
-+    // Reading files can be slow, so only do this once none of them is known to be missing.
-+    for (var file : files) {
-+      if (!inputPrefetcher.isAvailable(nativeFs.getPath(file), externalFs.getMetadata(file))) {
-+        return null;
-+      }
++    for (var dir : dirs) {
++      target.getRelative(dir.relativeTo(repoDir)).createDirectory();
 +    }
-+    return paths.build();
++    for (var file : files) {
++      if (Thread.interrupted()) {
++        throw new InterruptedException();
++      }
++      var metadata = externalFs.getMetadata(file);
++      var copy = target.getRelative(file.relativeTo(repoDir));
++      if (metadata.getSize() == 0) {
++        FileSystemUtils.createEmptyFile(copy);
++      } else {
++        FileSystemUtils.copyFile(nativeFs.getPath(file), copy);
++        // An action that isn't sandboxed may have changed the file.
++        if (!Arrays.equals(copy.getDigest(), metadata.getDigest())) {
++          return null;
++        }
++      }
++      copy.setExecutable(externalFs.isExecutable(file));
++    }
++    copySymlinks(repoDir, symlinks, target);
++    var markerFile = nativeFs.getPath(externalDirectory.getChild(repo.getMarkerFileName()));
++    var marker = markerFileContents.get(repo.getName());
++    return marker != null ? marker : FileSystemUtils.readContent(markerFile, ISO_8859_1);
 +  }
 +
-+  /** Returns false if a path below the given directory is missing or known to differ. */
-+  private boolean collectPathsOnDisk(
++  /** Returns false if a file with contents below the given directory is missing on disk. */
++  private boolean collectContents(
 +      PathFragment dir,
-+      boolean materialized,
-+      ImmutableList.Builder<PathFragment> paths,
-+      List<PathFragment> files)
-+      throws IOException {
++      List<PathFragment> dirs,
++      List<PathFragment> files,
++      List<PathFragment> symlinks)
++      throws IOException, InterruptedException {
 +    for (var dirent : externalFs.readdir(dir, /* followSymlinks= */ false)) {
-+      var child = dir.getChild(dirent.getName());
-+      paths.add(child.subFragment(externalDirectorySegmentCount + 1));
-+      var injected = externalFs.stat(child, /* followSymlinks= */ false);
-+      var onDisk = nativeFs.statIfFound(child, /* followSymlinks= */ false);
-+      if (onDisk == null) {
-+        // Materializing the repo creates everything else without a download, but only does so once.
-+        if (materialized || (injected.isFile() && injected.getSize() > 0)) {
-+          return false;
-+        }
-+      } else if (injected.isSymbolicLink()) {
-+        if (!onDisk.isSymbolicLink()
-+            || !nativeFs.readSymbolicLink(child).equals(externalFs.readSymbolicLink(child))) {
-+          return false;
-+        }
-+      } else if (injected.isDirectory()) {
-+        if (!onDisk.isDirectory()) {
-+          return false;
-+        }
-+      } else {
-+        if (!onDisk.isFile()
-+            || onDisk.getSize() != injected.getSize()
-+            // All files are executable on Windows.
-+            || (OS.getCurrent() != OS.WINDOWS
-+                && nativeFs.isExecutable(child) != externalFs.isExecutable(child))) {
-+          return false;
-+        }
-+        files.add(child);
++      if (Thread.interrupted()) {
++        throw new InterruptedException();
 +      }
-+      if (injected.isDirectory() && !collectPathsOnDisk(child, materialized, paths, files)) {
-+        return false;
++      var child = dir.getChild(dirent.getName());
++      switch (dirent.getType()) {
++        case DIRECTORY -> {
++          dirs.add(child);
++          if (!collectContents(child, dirs, files, symlinks)) {
++            return false;
++          }
++        }
++        case SYMLINK -> symlinks.add(child);
++        default -> {
++          files.add(child);
++          long size = externalFs.stat(child, /* followSymlinks= */ false).getSize();
++          if (size > 0) {
++            var onDisk = nativeFs.statIfFound(child, /* followSymlinks= */ false);
++            if (onDisk == null || !onDisk.isFile() || onDisk.getSize() != size) {
++              return false;
++            }
++          }
++        }
 +      }
 +    }
 +    return true;
++  }
++
++  private void copySymlinks(PathFragment repoDir, List<PathFragment> symlinks, Path target)
++      throws IOException {
++    var pending = new LinkedHashMap<Path, PathFragment>();
++    for (var symlink : symlinks) {
++      pending.put(
++          target.getRelative(symlink.relativeTo(repoDir)), externalFs.readSymbolicLink(symlink));
++    }
++    // Windows needs to know what a symlink points to when it creates one, so create a symlink to
++    // another one after that one.
++    while (!pending.isEmpty()) {
++      var ready = new ArrayList<Path>();
++      for (var entry : pending.entrySet()) {
++        if (!pending.containsKey(
++            entry.getKey().getParentDirectory().getRelative(entry.getValue()))) {
++          ready.add(entry.getKey());
++        }
++      }
++      for (var link : ready.isEmpty() ? ImmutableList.copyOf(pending.keySet()) : ready) {
++        var linkTarget = pending.remove(link);
++        var stat = link.getParentDirectory().getRelative(linkTarget).statIfFound();
++        link.createSymbolicLink(
++            linkTarget,
++            stat == null
++                ? SymlinkTargetType.UNSPECIFIED
++                : stat.isDirectory() ? SymlinkTargetType.DIRECTORY : SymlinkTargetType.FILE);
++      }
++    }
 +  }
 +
    /** Shows the ongoing materialization of a repo served from memory in the progress bar. */
    private record MaterializationProgress(
        RepositoryName repo, @Nullable String requester, boolean finished)
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-index 6bf5b839517..4e91618c5e4 100644
+index 6bf5b839517..cd50c69ef70 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-@@ -19,6 +19,7 @@ import static org.mockito.Mockito.doAnswer;
- import static org.mockito.Mockito.spy;
+@@ -14,6 +14,7 @@
+ package com.google.devtools.build.lib.bazel.repository.cache;
  
- import com.google.common.collect.Collections2;
-+import com.google.common.collect.ImmutableList;
- import com.google.devtools.build.lib.testutil.TestUtils;
- import com.google.devtools.build.lib.util.FileSystemLock;
- import com.google.devtools.build.lib.util.FileSystemLock.LockMode;
-@@ -136,4 +137,42 @@ public final class LocalRepoContentsCacheTest {
+ import static com.google.common.truth.Truth.assertThat;
++import static org.junit.Assert.assertThrows;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.spy;
+@@ -136,4 +137,45 @@ public final class LocalRepoContentsCacheTest {
      assertThat(new String(FileSystemUtils.readContentAsLatin1(liveMarker)))
          .isEqualTo("live marker");
    }
 +
 +  @Test
-+  public void linkIntoCache_linksOnlyTheGivenPaths() throws Exception {
-+    Path outputBase = TestUtils.createUniqueTmpDir(null);
-+    Path repoDir = outputBase.getRelative("external/repo");
-+    repoDir.getChild("sub").createDirectoryAndParents();
-+    FileSystemUtils.writeContentAsLatin1(repoDir.getRelative("sub/data"), "data");
-+    repoDir.getChild("link").createSymbolicLink(PathFragment.create("sub/data"));
-+    // As written by an action that isn't sandboxed.
-+    FileSystemUtils.writeContentAsLatin1(repoDir.getRelative("sub/added"), "added");
-+    Path marker = outputBase.getRelative("external/@repo.marker");
-+    FileSystemUtils.writeContentAsLatin1(marker, "marker");
++  public void addToCache_addsWhatTheWriterWrites() throws Exception {
 +    var cache = new LocalRepoContentsCache();
-+    cache.setPath(outputBase.getChild("cache"));
++    cache.setPath(TestUtils.createUniqueTmpDir(null));
 +
-+    cache.linkIntoCache(
-+        repoDir,
-+        ImmutableList.of(
-+            PathFragment.create("link"),
-+            PathFragment.create("sub"),
-+            PathFragment.create("sub/data")),
-+        marker,
-+        "hash");
++    boolean added =
++        cache.addToCache(
++            "hash",
++            dir -> {
++              FileSystemUtils.writeContentAsLatin1(dir.getChild("data"), "data");
++              return "marker";
++            });
 +
++    assertThat(added).isTrue();
 +    var candidate = cache.getCandidateRepos("hash").get(0);
 +    assertThat(new String(FileSystemUtils.readContentAsLatin1(candidate.recordedInputsFile())))
 +        .isEqualTo("marker");
-+    Path entry = candidate.contentsDir();
-+    assertThat(entry.getDirectoryEntries())
-+        .containsExactly(entry.getChild("link"), entry.getChild("sub"));
-+    assertThat(entry.getChild("sub").getDirectoryEntries())
-+        .containsExactly(entry.getRelative("sub/data"));
-+    assertThat(new String(FileSystemUtils.readContentAsLatin1(entry.getChild("link"))))
-+        .isEqualTo("data");
-+    // The repo itself stays as it was.
-+    assertThat(marker.exists()).isTrue();
-+    assertThat(repoDir.getRelative("sub/data").exists()).isTrue();
++    assertThat(candidate.contentsDir().getChild("data").exists()).isTrue();
++  }
++
++  @Test
++  public void addToCache_leavesNothingBehindUnlessTheWriterSucceeds() throws Exception {
++    Path cachePath = TestUtils.createUniqueTmpDir(null);
++    var cache = new LocalRepoContentsCache();
++    cache.setPath(cachePath);
++
++    assertThat(cache.addToCache("hash", dir -> null)).isFalse();
++    assertThrows(
++        InterruptedException.class,
++        () ->
++            cache.addToCache(
++                "hash",
++                dir -> {
++                  FileSystemUtils.writeContentAsLatin1(dir.getChild("data"), "data");
++                  throw new InterruptedException();
++                }));
++
++    assertThat(cache.getCandidateRepos("hash")).isEmpty();
++    assertThat(cachePath.getChild("hash").getDirectoryEntries()).isEmpty();
 +  }
  }
 diff --git a/src/test/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystemTest.java b/src/test/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystemTest.java
-index 96c623df1fa..330206a1448 100644
+index 96c623df1fa..96dc5f67e88 100644
 --- a/src/test/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystemTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/remote/RemoteExternalOverlayFileSystemTest.java
-@@ -49,6 +49,10 @@ import org.junit.runners.JUnit4;
+@@ -36,7 +36,9 @@ import com.google.devtools.build.lib.remote.util.DigestUtil;
+ import com.google.devtools.build.lib.remote.util.InMemoryCacheClient;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
+ import com.google.devtools.build.lib.vfs.FileSystemUtils;
++import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
++import com.google.devtools.build.lib.vfs.Symlinks;
+ import com.google.devtools.build.lib.vfs.SyscallCache;
+ import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
+ import com.google.devtools.build.skyframe.MemoizingEvaluator;
+@@ -49,6 +51,10 @@ import org.junit.runners.JUnit4;
  
  @RunWith(JUnit4.class)
  public final class RemoteExternalOverlayFileSystemTest {
@@ -494,15 +522,159 @@ index 96c623df1fa..330206a1448 100644
    public void injectUploadedRepo_keepsNativeFilesWhenInstallingMetadata() throws Exception {
      var digestUtil = new DigestUtil(SyscallCache.NO_CACHE, DigestHashFunction.SHA256);
 diff --git a/src/test/py/bazel/bzlmod/remote_repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/remote_repo_contents_cache_test.py
-index c384dc734d1..edb373b3573 100644
+index c384dc734d1..2d5fa2206b7 100644
 --- a/src/test/py/bazel/bzlmod/remote_repo_contents_cache_test.py
 +++ b/src/test/py/bazel/bzlmod/remote_repo_contents_cache_test.py
-@@ -272,6 +272,178 @@ class RemoteRepoContentsCacheTest(
+@@ -272,6 +272,325 @@ class RemoteRepoContentsCacheTest(
      self.assertIn('JUST FETCHED', '\n'.join(stderr))
      self.assertTrue(os.path.exists(os.path.join(repo_dir, 'BUILD')))
  
 +  def FilesBelow(self, directory):
 +    return [f for _, _, files in os.walk(directory) for f in files]
++
++  def ScratchRepoReadByLocalAction(self):
++    self.ScratchFile(
++        'MODULE.bazel',
++        [
++            'repo = use_repo_rule("//:repo.bzl", "repo")',
++            'repo(name = "my_repo")',
++        ],
++    )
++    self.ScratchFile(
++        'BUILD.bazel',
++        [
++            'genrule(',
++            '  name = "copy",',
++            '  srcs = [',
++            '    "@my_repo//:BUILD",',
++            '    "@my_repo//:data.txt",',
++            '    "@my_repo//:sub/nested.txt",',
++            '  ],',
++            '  outs = ["copy.txt"],',
++            # Not sandboxed, so this adds a file to the repo itself.
++            '  cmd = "cat $(SRCS) > $@ && " +',
++            '        "touch $$(dirname $(location @my_repo//:data.txt))/added",',
++            '  tags = ["local", "no-cache"],',
++            ')',
++            'genrule(',
++            '  name = "list",',
++            '  srcs = ["@my_repo//:all"],',
++            '  outs = ["list.txt"],',
++            '  cmd = "echo $(SRCS) > $@",',
++            ')',
++        ],
++    )
++    self.ScratchFile(
++        'repo.bzl',
++        [
++            'def _repo_impl(rctx):',
++            '  rctx.file("BUILD", "\\n".join([',
++            '    "exports_files([\'BUILD\', \'data.txt\', \'sub/nested.txt\'])",',
++            '    "filegroup(name=\'all\', srcs=glob([\'**\']),"',
++            '    + " visibility=[\'//visibility:public\'])",',
++            '  ]))',
++            '  rctx.file("data.txt", "hello")',
++            '  rctx.file("sub/nested.txt", "nested")',
++            '  rctx.symlink("sub", "dirlink")',
++            '  print("JUST FETCHED")',
++            '  return rctx.repo_metadata(reproducible=True)',
++            'repo = repository_rule(_repo_impl)',
++        ],
++    )
++
++  def PopulateRemoteCache(self):
++    cache = tempfile.mkdtemp(dir=os.environ['TEST_TMPDIR'])
++    _, _, stderr = self.RunBazel(
++        ['build', '//:copy', '--repo_contents_cache=' + cache]
++    )
++    self.assertIn('JUST FETCHED', '\n'.join(stderr))
++    self.RunBazel(['clean', '--expunge'])
++    return cache
++
++  def BuildFromRemoteCache(self, target, repo_contents_cache):
++    _, _, stderr = self.RunBazel(
++        ['build', target, '--repo_contents_cache=' + repo_contents_cache]
++    )
++    stderr = '\n'.join(stderr)
++    self.assertNotIn('JUST FETCHED', stderr)
++    return stderr
++
++  def EntriesOf(self, repo_contents_cache):
++    return [
++        directory
++        for directory, _, files in os.walk(repo_contents_cache)
++        if 'data.txt' in files
++    ]
++
++  def testSharedDirectorySymlinkOutlivesTheOutputBase(self):
++    self.ScratchRepoReadByLocalAction()
++    self.PopulateRemoteCache()
++    cache = tempfile.mkdtemp(dir=os.environ['TEST_TMPDIR'])
++    self.BuildFromRemoteCache('//:copy', cache)
++    self.RunBazel(['clean', '--expunge'])
++
++    entries = self.EntriesOf(cache)
++    self.assertLen(entries, 1)
++    with open(os.path.join(entries[0], 'dirlink', 'nested.txt')) as f:
++      self.assertEqual(f.read(), 'nested')
++
++  def testEditingAVendoredRepoDoesNotChangeTheSharedEntry(self):
++    self.ScratchRepoReadByLocalAction()
++    self.PopulateRemoteCache()
++    cache = tempfile.mkdtemp(dir=os.environ['TEST_TMPDIR'])
++    self.BuildFromRemoteCache('//:copy', cache)
++    self.RunBazel([
++        'vendor',
++        '--repo=@my_repo',
++        '--vendor_dir=vendor',
++        '--repo_contents_cache=' + cache,
++    ])
++
++    vendored = self.Path('vendor/+repo+my_repo/data.txt')
++    os.chmod(vendored, 0o644)
++    with open(vendored, 'a') as f:
++      f.write(' edited')
++
++    entries = self.EntriesOf(cache)
++    self.assertLen(entries, 1)
++    with open(os.path.join(entries[0], 'data.txt')) as f:
++      self.assertEqual(f.read(), 'hello')
++
++  def testSharingDoesNotChangeWhatGlobsSee(self):
++    self.ScratchRepoReadByLocalAction()
++    self.PopulateRemoteCache()
++    cache = tempfile.mkdtemp(dir=os.environ['TEST_TMPDIR'])
++    self.BuildFromRemoteCache('//:copy', cache)
++    self.assertLen(self.EntriesOf(cache), 1)
++    self.BuildFromRemoteCache('//:list', cache)
++
++    with open(self.Path('bazel-bin/list.txt')) as f:
++      listed = f.read()
++    self.assertIn('data.txt', listed)
++    self.assertNotIn('added', listed)
++
++  def testALaterCommandSharesTheHitIfSharingFailed(self):
++    self.ScratchRepoReadByLocalAction()
++    first_cache = self.PopulateRemoteCache()
++    cache = tempfile.mkdtemp(dir=os.environ['TEST_TMPDIR'])
++    # A file in the place of the directory for the entry makes sharing fail.
++    blockers = [
++        os.path.join(cache, name)
++        for name in os.listdir(first_cache)
++        if os.path.isdir(os.path.join(first_cache, name))
++        and not name.startswith('_')
++    ]
++    for blocker in blockers:
++      open(blocker, 'w').close()
++    stderr = self.BuildFromRemoteCache('//:copy', cache)
++    self.assertIn('could not add', stderr)
++    self.assertEqual(self.EntriesOf(cache), [])
++
++    for blocker in blockers:
++      os.remove(blocker)
++    self.BuildFromRemoteCache('//:copy', cache)
++
++    self.assertLen(self.EntriesOf(cache), 1)
 +
 +  def testHitReadByLocalActionIsSharedThroughLocalRepoContentsCache(self):
 +    self.ScratchFile(
@@ -631,6 +803,9 @@ index c384dc734d1..edb373b3573 100644
 +            'def _source_impl(rctx):',
 +            '  rctx.file("BUILD", "exports_files([\'data.txt\'])")',
 +            '  rctx.file("data.txt", "hello")',
++            '  rctx.file("sub/nested.txt", "nested")',
++            # On Windows, materializing this creates an absolute junction.
++            '  rctx.symlink("sub", "dirlink")',
 +            '  print("JUST FETCHED")',
 +            '  return rctx.repo_metadata(reproducible=True)',
 +            'source = repository_rule(_source_impl)',
