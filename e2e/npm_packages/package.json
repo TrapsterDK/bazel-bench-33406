@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@babel/core": "^7.22.0",
+    "@babel/plugin-transform-modules-commonjs": "^7.22.0",
+    "@e2e/lib": "workspace:*",
+    "@jest/globals": "29.3.1",
+    "babel-jest": "29.3.1",
+    "jest-cli": "29.5.0",
+    "jest-junit": "15.0.0"
+  }
+}

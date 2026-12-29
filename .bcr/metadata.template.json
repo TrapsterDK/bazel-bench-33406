@@ -1,0 +1,23 @@
+{
+  "homepage": "https://github.com/aspect-build/rules_jest",
+  "maintainers": [
+    {
+      "name": "Greg Magolan",
+      "email": "greg@aspect.build",
+      "github": "gregmagolan"
+    },
+    {
+      "name": "Jason Bedard",
+      "email": "jason@jbedard.ca",
+      "github": "jbedard"
+    },
+    {
+      "name": "Adam Cozzette",
+      "email": "adamc@aspect.build",
+      "github": "acozzette"
+    }
+  ],
+  "repository": ["github:aspect-build/rules_jest"],
+  "versions": [],
+  "yanked_versions": {}
+}
