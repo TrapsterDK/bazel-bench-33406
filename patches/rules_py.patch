@@ -101,13 +101,14 @@ index 4bdcc42fcd4cd0ee2c45f3a23f723beca5e6d2ca..9bad9f11865b09b769d069fff0317664
  
          # Pins post-install exclusions and the retained RECORD-derived topology.
 diff --git a/e2e/cases/MODULE.bazel b/e2e/cases/MODULE.bazel
-index 388b753b560709d9d13a8ef28a671256e6eb0211..34ff747f4e36a3e0147ccbb7dc623f616831957e 100644
+index 388b753b560709d9d13a8ef28a671256e6eb0211..20380c6458f3a4ac4cb51ce94cebf1076739b1e4 100644
 --- a/e2e/cases/MODULE.bazel
 +++ b/e2e/cases/MODULE.bazel
-@@ -30,6 +30,7 @@ interpreters.configure(
+@@ -30,6 +30,8 @@ interpreters.configure(
          "20260814",
      ],
  )
++
 +# Older than the minimum, for //minimum-python and the tests of version selection.
  interpreters.toolchain(
      python_version = "3.10",
@@ -946,3 +947,1071 @@ index 27545c584c25b152e87ff46c14080f6b91c8e17d..722f76eb99dada24c8753d916b62b3ce
 -wheels = [
 -    { url = "https://files.pythonhosted.org/packages/2e/54/647ade08bf0db230bfea292f893923872fd20be6ac6f53b2b936ba839d75/zipp-3.23.0-py3-none-any.whl", hash = "sha256:071652d6115ed432f5ce1d34c336c0adfd6a884660d1e9712a256d3d3bd4b14e", size = 10276, upload-time = "2025-06-08T17:06:38.034Z" },
 -]
+diff --git a/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel b/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel
+index 69c3f8d2750fe6531911d3799a2056b190ec9e08..62526fe839403f0442b7eff4196dbab127c86636 100644
+--- a/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel
++++ b/uv/private/pep517_whl/tests/cc_deps/executable/BUILD.bazel
+@@ -110,14 +110,6 @@ py_test(
+     deps = ["@pypi//bazel_runfiles"],
+ )
+ 
+-# build_helper.py prefers stdlib tomllib and only falls back to tomli below
+-# Python 3.11; the tomli dep is dead on a >=3.11 toolchain and lives only for the
+-# cp39 rules_py default toolchain these helper subprocesses run under.
+-_HELPER_SUBPROCESS_DEPS = [
+-    "@pypi//bazel_runfiles",
+-    "@pypi//tomli",
+-]
+-
+ # Negative: build_helper.py must reject cc_deps against a non-setuptools backend
+ # rather than silently drop the inputs. Runs the helper as a subprocess; the
+ # sdist tar and cc-deps params file are synthesized in the test.
+@@ -127,7 +119,7 @@ py_test(
+     data = ["//uv/private/pep517_whl/tools:build_helper.py"],
+     main = "backend_gate_test.py",
+     tags = ["skip-on-windows"],
+-    deps = _HELPER_SUBPROCESS_DEPS,
++    deps = ["@pypi//bazel_runfiles"],
+ )
+ 
+ # The rest of the runtime gate matrix + the setup.cfg [build_ext] REPLACE-merge,
+@@ -139,5 +131,5 @@ py_test(
+     data = ["//uv/private/pep517_whl/tools:build_helper.py"],
+     main = "gates_test.py",
+     tags = ["skip-on-windows"],
+-    deps = _HELPER_SUBPROCESS_DEPS,
++    deps = ["@pypi//bazel_runfiles"],
+ )
+diff --git a/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py b/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py
+index 3e5a4f6031ee602c3bb28b72613f0b078a203ca1..92dd2ee318786bd1718843c8d0d61f4ae50ae956 100644
+--- a/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py
++++ b/uv/private/pep517_whl/tests/cc_deps/executable/gates_test.py
+@@ -15,9 +15,7 @@ Each case asserts the gate's OWN message, so an unrelated exit 1 fails the test.
+ 
+ The subprocess env is built from scratch (PATH + a PYTHONPATH that only prepends
+ a controlled fake setuptools dist-info), so an ambient DIST_EXTRA_CONFIG /
+-SETUPTOOLS_USE_DISTUTILS on the host cannot perturb the helper. tomli still
+-resolves from this test's own venv (the runfiles interpreter), exactly as it
+-does for backend_gate_test.
++SETUPTOOLS_USE_DISTUTILS on the host cannot perturb the helper.
+ """
+ 
+ from __future__ import annotations
+diff --git a/uv/private/pep517_whl/tools/build_helper.py b/uv/private/pep517_whl/tools/build_helper.py
+index 0076a24f334b7033cb98c6689f6f9521af8c08c8..d9458edb8fb59987da9c134c4aa1e955bedb4a94 100644
+--- a/uv/private/pep517_whl/tools/build_helper.py
++++ b/uv/private/pep517_whl/tools/build_helper.py
+@@ -24,17 +24,13 @@ import shutil
+ import stat
+ import sys
+ import textwrap
++import tomllib
+ import zipfile
+ from os import chmod, defpath, listdir, makedirs, path, pathsep
+ from subprocess import CalledProcessError, check_call, check_output, list2cmdline, STDOUT, run
+ from tempfile import TemporaryFile, gettempdir
+ from urllib.parse import quote
+ 
+-try:
+-    tomllib = importlib.import_module("tomllib")
+-except ModuleNotFoundError:
+-    tomllib = importlib.import_module("tomli")
+-
+ _SETUPTOOLS_BACKENDS = (
+     None,
+     "setuptools.build_meta",
+diff --git a/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel b/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel
+index 7f997a09ce544f168dbee280b92ddab2076982a6..065f9c921a5db8384f458016424b619c326e38b2 100644
+--- a/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/pip_configurations.BUILD.bazel
+@@ -22,182 +22,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_9_universal2-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_9_universal2",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_9_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_9_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-macosx_11_0_arm64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_11_0_arm64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_ppc64le-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_ppc64le",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_s390x-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_s390x",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_5_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_5_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_ppc64le-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_ppc64le",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_s390x-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_s390x",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_1_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_1_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win32-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win32",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win_amd64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_amd64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-macosx_10_9_universal2-cp311",
+     match_all = [
+@@ -550,50 +374,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_5_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_5_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_2_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_2_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_2_i686-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_2_i686",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-musllinux_1_2_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:musllinux_1_2_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-manylinux_2_5_x86_64-cp311",
+     match_all = [
+@@ -1254,50 +1034,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_10_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_10_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_28_aarch64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_28_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win_arm64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_arm64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-macosx_10_10_x86_64-cp311",
+     match_all = [
+@@ -2662,50 +2398,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp310-macosx_10_12_x86_64-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:macosx_10_12_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-manylinux_2_17_armv7l-cp310",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_17_armv7l",
+-    "@rules_py//uv/private/constraints/abi:cp310",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win32-none",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win32",
+-    "@rules_py//uv/private/constraints/abi:none",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp310-win_amd64-none",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_amd64",
+-    "@rules_py//uv/private/constraints/abi:none",
+-    "@rules_py//uv/private/constraints/python:cp310",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ selects.config_setting_group(
+     name = "cp311-macosx_10_12_x86_64-cp311",
+     match_all = [
+@@ -2926,39 +2618,6 @@ selects.config_setting_group(
+ )
+ 
+ 
+-selects.config_setting_group(
+-    name = "cp313-manylinux_2_28_aarch64-cp313",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_aarch64",
+-    "@rules_py//uv/private/constraints/abi:cp313",
+-    "@rules_py//uv/private/constraints/python:cp313",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp313-manylinux_2_28_x86_64-cp313",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:manylinux_2_28_x86_64",
+-    "@rules_py//uv/private/constraints/abi:cp313",
+-    "@rules_py//uv/private/constraints/python:cp313",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-selects.config_setting_group(
+-    name = "cp313-win_arm64-cp313",
+-    match_all = [
+-    "@rules_py//uv/private/constraints/platform:win_arm64",
+-    "@rules_py//uv/private/constraints/abi:cp313",
+-    "@rules_py//uv/private/constraints/python:cp313",
+-],
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ exports_files(
+     ["BUILD.bazel"],
+     visibility = ["//visibility:public"],
+diff --git a/uv/private/uv_hub/snapshots/project.BUILD.bazel b/uv/private/uv_hub/snapshots/project.BUILD.bazel
+index d35d3790e2aa8558332fba6ed50bcf4719be3ceb..49dce362b04d2d84f4e53775c9f141a1a60a0fc5 100644
+--- a/uv/private/uv_hub/snapshots/project.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/project.BUILD.bazel
+@@ -344,47 +344,6 @@ alias(
+ )
+ 
+ 
+-# exceptiongroup
+-
+-
+-alias(
+-    name = "_package_exceptiongroup__0",
+-    actual = select({
+-        "//private/markers:marker_0": "//private/sccs:exceptiongroup__1_3_1",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_exceptiongroup_whl__0",
+-    actual = select({
+-        "//private/markers:marker_0": "@whl_install__rules_py__exceptiongroup__1_3_1//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "exceptiongroup",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_exceptiongroup__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "exceptiongroup_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_exceptiongroup_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ # fqdn
+ 
+ 
+@@ -511,47 +470,6 @@ alias(
+ )
+ 
+ 
+-# importlib_metadata
+-
+-
+-alias(
+-    name = "_package_importlib_metadata__0",
+-    actual = select({
+-        "//private/markers:marker_1": "//private/sccs:importlib_metadata__8_7_1",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_importlib_metadata_whl__0",
+-    actual = select({
+-        "//private/markers:marker_1": "@whl_install__rules_py__importlib_metadata__8_7_1//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "importlib_metadata",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_importlib_metadata__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "importlib_metadata_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_importlib_metadata_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ # iniconfig
+ 
+ 
+@@ -1392,47 +1310,6 @@ alias(
+ )
+ 
+ 
+-# tomli
+-
+-
+-alias(
+-    name = "_package_tomli__0",
+-    actual = select({
+-        "//private/markers:marker_0": "//private/sccs:tomli__2_4_0",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_tomli_whl__0",
+-    actual = select({
+-        "//private/markers:marker_0": "@whl_install__rules_py__tomli__2_4_0//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "tomli",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_tomli__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "tomli_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_tomli_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ # types_python_dateutil
+ 
+ 
+@@ -1601,47 +1478,6 @@ alias(
+ )
+ 
+ 
+-# zipp
+-
+-
+-alias(
+-    name = "_package_zipp__0",
+-    actual = select({
+-        "//private/markers:marker_2": "//private/sccs:zipp__3_23_0",
+-        "//conditions:default": "//private/sccs:empty",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "_package_zipp_whl__0",
+-    actual = select({
+-        "//private/markers:marker_2": "@whl_install__rules_py__zipp__3_23_0//:whl",
+-        "//conditions:default": ":empty_whl",
+-    }),
+-    visibility = ["//visibility:private"],
+-)
+-
+-
+-alias(
+-    name = "zipp",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_zipp__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+-alias(
+-    name = "zipp_whl",
+-    actual = select({
+-        "//private/dep_group:rules_py": ":_package_zipp_whl__0",
+-    }),
+-    visibility = ["//visibility:public"],
+-)
+-
+-
+ filegroup(
+     name = "gazelle_index_whls",
+     srcs = [
+@@ -1661,14 +1497,12 @@ filegroup(
+         "@whl_install__rules_py__coverage__7_6_10//:whl",
+         "@whl_install__rules_py__cowsay__6_1//:whl",
+         "@whl_install__rules_py__django__4_2_15//:whl",
+-        "@whl_install__rules_py__exceptiongroup__1_3_1//:whl",
+         "@whl_install__rules_py__fqdn__1_5_1//:whl",
+         "@whl_install__rules_py__ftfy__6_2_0//:whl",
+         "@whl_install__rules_py__future__1_0_0//:whl",
+         "@whl_install__rules_py__gitdb__4_0_12//:whl",
+         "@whl_install__rules_py__gitpython__3_1_43//:whl",
+         "@whl_install__rules_py__idna__3_7//:whl",
+-        "@whl_install__rules_py__importlib_metadata__8_7_1//:whl",
+         "@whl_install__rules_py__iniconfig__2_0_0//:whl",
+         "@whl_install__rules_py__isoduration__20_11_0//:whl",
+         "@whl_install__rules_py__jmespath__1_0_1//:whl",
+@@ -1708,7 +1542,6 @@ filegroup(
+         "@whl_install__rules_py__snakesay__0_10_3//:whl",
+         "@whl_install__rules_py__sqlparse__0_5_1//:whl",
+         "@whl_install__rules_py__swagger_spec_validator__3_0_3//:whl",
+-        "@whl_install__rules_py__tomli__2_4_0//:whl",
+         "@whl_install__rules_py__types_python_dateutil__2_9_0_20240316//:whl",
+         "@whl_install__rules_py__typing_extensions__4_12_2//:whl",
+         "@whl_install__rules_py__tzdata__2024_1//:whl",
+@@ -1717,7 +1550,6 @@ filegroup(
+         "@whl_install__rules_py__wcwidth__0_2_13//:whl",
+         "@whl_install__rules_py__webcolors__1_13//:whl",
+         "@whl_install__rules_py__websocket_client__1_8_0//:whl",
+-        "@whl_install__rules_py__zipp__3_23_0//:whl",
+     ],
+     visibility = ["//visibility:public"],
+ )
+diff --git a/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel b/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel
+index 297b3c86a8da8af63ebbc2d174ca083ae09cfdb7..5534f223a1ab9ab26634a087a081fc1821b6f9b7 100644
+--- a/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/project.private.markers.BUILD.bazel
+@@ -5,55 +5,20 @@ load("@rules_py//uv/private/markers:defs.bzl", "decide_marker")
+ 
+ decide_marker(
+     name = "marker_0",
+-    marker = "python_full_version < '3.11'",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_1",
+-    marker = "python_full_version < '3.10.2'",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_2",
+-    marker = "(python_full_version < '3.10.2') and (python_full_version < '3.12')",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_3",
+     marker = "os_name == 'nt'",
+     visibility = ["//:__subpackages__"],
+ )
+ 
+ 
+ decide_marker(
+-    name = "marker_4",
++    name = "marker_1",
+     marker = "sys_platform == 'win32'",
+     visibility = ["//:__subpackages__"],
+ )
+ 
+ 
+ decide_marker(
+-    name = "marker_5",
+-    marker = "(python_full_version < '3.11') and (python_full_version < '3.12')",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_6",
+-    marker = "python_full_version < '3.12'",
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-decide_marker(
+-    name = "marker_7",
++    name = "marker_2",
+     marker = "python_full_version >= '3.12'",
+     visibility = ["//:__subpackages__"],
+ )
+diff --git a/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel b/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel
+index 7b3383fd895905ab5108c02df911c22b62829a85..785f9a13fd4f1987ba6aaa18b5029a8a7328dc5d 100644
+--- a/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/project.private.sccs.BUILD.bazel
+@@ -26,21 +26,10 @@ py_library(
+ # scc: asgiref__3_8_1
+ 
+ 
+-alias(
+-    name = "_maybe__asgiref__3_8_1__typing_extensions",
+-    actual = select({
+-        "//private/markers:marker_0": "//:typing_extensions",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ py_library(
+     name = "asgiref__3_8_1",
+     deps = [
+         "@whl_install__rules_py__asgiref__3_8_1//:install",
+-        ":_maybe__asgiref__3_8_1__typing_extensions",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -149,27 +138,7 @@ py_library(
+ alias(
+     name = "_maybe__build__1_3_0__colorama",
+     actual = select({
+-        "//private/markers:marker_3": "//:colorama",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__build__1_3_0__importlib_metadata",
+-    actual = select({
+-        "//private/markers:marker_1": "//:importlib_metadata",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__build__1_3_0__tomli",
+-    actual = select({
+-        "//private/markers:marker_0": "//:tomli",
++        "//private/markers:marker_0": "//:colorama",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -181,10 +150,8 @@ py_library(
+     deps = [
+         "@whl_install__rules_py__build__1_3_0//:install",
+         ":_maybe__build__1_3_0__colorama",
+-        ":_maybe__build__1_3_0__importlib_metadata",
+         "//:packaging",
+         "//:pyproject_hooks",
+-        ":_maybe__build__1_3_0__tomli",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -220,7 +187,7 @@ py_library(
+ alias(
+     name = "_maybe__click__8_1_7__colorama",
+     actual = select({
+-        "//private/markers:marker_4": "//:colorama",
++        "//private/markers:marker_1": "//:colorama",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -279,7 +246,7 @@ py_library(
+ alias(
+     name = "_maybe__django__4_2_15__tzdata",
+     actual = select({
+-        "//private/markers:marker_4": "//:tzdata",
++        "//private/markers:marker_1": "//:tzdata",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -298,30 +265,6 @@ py_library(
+ )
+ 
+ 
+-# scc: exceptiongroup__1_3_1
+-
+-
+-alias(
+-    name = "_maybe__exceptiongroup__1_3_1__typing_extensions",
+-    actual = select({
+-        "//private/markers:marker_5": "//:typing_extensions",
+-        "//private/markers:marker_6": "//:typing_extensions",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-py_library(
+-    name = "exceptiongroup__1_3_1",
+-    deps = [
+-        "@whl_install__rules_py__exceptiongroup__1_3_1//:install",
+-        ":_maybe__exceptiongroup__1_3_1__typing_extensions",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ # scc: fqdn__1_5_1
+ 
+ 
+@@ -397,30 +340,6 @@ py_library(
+ )
+ 
+ 
+-# scc: importlib_metadata__8_7_1
+-
+-
+-alias(
+-    name = "_maybe__importlib_metadata__8_7_1__zipp",
+-    actual = select({
+-        "//private/markers:marker_2": "//:zipp",
+-        "//private/markers:marker_6": "//:zipp",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-py_library(
+-    name = "importlib_metadata__8_7_1",
+-    deps = [
+-        "@whl_install__rules_py__importlib_metadata__8_7_1//:install",
+-        ":_maybe__importlib_metadata__8_7_1__zipp",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ # scc: iniconfig__2_0_0
+ 
+ 
+@@ -522,21 +441,10 @@ py_library(
+ # scc: maturin__1_11_5
+ 
+ 
+-alias(
+-    name = "_maybe__maturin__1_11_5__tomli",
+-    actual = select({
+-        "//private/markers:marker_0": "//:tomli",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ py_library(
+     name = "maturin__1_11_5",
+     deps = [
+         "@whl_install__rules_py__maturin__1_11_5//:install",
+-        ":_maybe__maturin__1_11_5__tomli",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -572,7 +480,7 @@ py_library(
+ alias(
+     name = "_maybe__neptune__1_10_2__setuptools",
+     actual = select({
+-        "//private/markers:marker_7": "//:setuptools",
++        "//private/markers:marker_2": "//:setuptools",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -737,27 +645,7 @@ py_library(
+ alias(
+     name = "_maybe__pytest__8_1_1__colorama",
+     actual = select({
+-        "//private/markers:marker_4": "//:colorama",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__pytest__8_1_1__exceptiongroup",
+-    actual = select({
+-        "//private/markers:marker_0": "//:exceptiongroup",
+-        "//conditions:default": ":empty",
+-    }),
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+-alias(
+-    name = "_maybe__pytest__8_1_1__tomli",
+-    actual = select({
+-        "//private/markers:marker_0": "//:tomli",
++        "//private/markers:marker_1": "//:colorama",
+         "//conditions:default": ":empty",
+     }),
+     visibility = ["//:__subpackages__"],
+@@ -769,11 +657,9 @@ py_library(
+     deps = [
+         "@whl_install__rules_py__pytest__8_1_1//:install",
+         ":_maybe__pytest__8_1_1__colorama",
+-        ":_maybe__pytest__8_1_1__exceptiongroup",
+         "//:iniconfig",
+         "//:packaging",
+         "//:pluggy",
+-        ":_maybe__pytest__8_1_1__tomli",
+     ],
+     visibility = ["//:__subpackages__"],
+ )
+@@ -1023,18 +909,6 @@ py_library(
+ )
+ 
+ 
+-# scc: tomli__2_4_0
+-
+-
+-py_library(
+-    name = "tomli__2_4_0",
+-    deps = [
+-        "@whl_install__rules_py__tomli__2_4_0//:install",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ # scc: types_python_dateutil__2_9_0_20240316
+ 
+ 
+@@ -1131,18 +1005,6 @@ py_library(
+ )
+ 
+ 
+-# scc: zipp__3_23_0
+-
+-
+-py_library(
+-    name = "zipp__3_23_0",
+-    deps = [
+-        "@whl_install__rules_py__zipp__3_23_0//:install",
+-    ],
+-    visibility = ["//:__subpackages__"],
+-)
+-
+-
+ exports_files(
+     ["BUILD.bazel"],
+     visibility = ["//visibility:public"],
+diff --git a/uv/private/uv_hub/snapshots/pypi.defs.bzl b/uv/private/uv_hub/snapshots/pypi.defs.bzl
+index 057d428c37f260e204ef0c5c537d8f05eddddbc4..c1ecb4cf682097fb1c15771f86127241849e5a8d 100644
+--- a/uv/private/uv_hub/snapshots/pypi.defs.bzl
++++ b/uv/private/uv_hub/snapshots/pypi.defs.bzl
+@@ -44,14 +44,12 @@ _DEPS_BY_GROUP = {
+         "@@+uv+pypi//coverage:pkg",
+         "@@+uv+pypi//cowsay:pkg",
+         "@@+uv+pypi//django:pkg",
+-        "@@+uv+pypi//exceptiongroup:pkg",
+         "@@+uv+pypi//fqdn:pkg",
+         "@@+uv+pypi//ftfy:pkg",
+         "@@+uv+pypi//future:pkg",
+         "@@+uv+pypi//gitdb:pkg",
+         "@@+uv+pypi//gitpython:pkg",
+         "@@+uv+pypi//idna:pkg",
+-        "@@+uv+pypi//importlib_metadata:pkg",
+         "@@+uv+pypi//iniconfig:pkg",
+         "@@+uv+pypi//isoduration:pkg",
+         "@@+uv+pypi//jmespath:pkg",
+@@ -92,7 +90,6 @@ _DEPS_BY_GROUP = {
+         "@@+uv+pypi//snakesay:pkg",
+         "@@+uv+pypi//sqlparse:pkg",
+         "@@+uv+pypi//swagger_spec_validator:pkg",
+-        "@@+uv+pypi//tomli:pkg",
+         "@@+uv+pypi//types_python_dateutil:pkg",
+         "@@+uv+pypi//typing_extensions:pkg",
+         "@@+uv+pypi//tzdata:pkg",
+@@ -101,7 +98,6 @@ _DEPS_BY_GROUP = {
+         "@@+uv+pypi//wcwidth:pkg",
+         "@@+uv+pypi//webcolors:pkg",
+         "@@+uv+pypi//websocket_client:pkg",
+-        "@@+uv+pypi//zipp:pkg",
+     ],
+ }
+ 
+diff --git a/uv/private/uv_hub/snapshots/pypi.requirements.bzl b/uv/private/uv_hub/snapshots/pypi.requirements.bzl
+index 3eb65ff1ef81a08b1593b5b133a87e9ded6fd5b2..0f912ffa57db1c0b71c2cff788d294c6fd7f0fb8 100644
+--- a/uv/private/uv_hub/snapshots/pypi.requirements.bzl
++++ b/uv/private/uv_hub/snapshots/pypi.requirements.bzl
+@@ -1,9 +1,9 @@
+ 
+ load("@rules_py//uv/private:normalize_name.bzl", "normalize_name")
+ 
+-all_requirements = ["@@+uv+pypi//arrow:pkg", "@@+uv+pypi//asgiref:pkg", "@@+uv+pypi//attrs:pkg", "@@+uv+pypi//bazel_runfiles:pkg", "@@+uv+pypi//boto3:pkg", "@@+uv+pypi//botocore:pkg", "@@+uv+pypi//bravado:pkg", "@@+uv+pypi//bravado_core:pkg", "@@+uv+pypi//build:pkg", "@@+uv+pypi//certifi:pkg", "@@+uv+pypi//charset_normalizer:pkg", "@@+uv+pypi//click:pkg", "@@+uv+pypi//colorama:pkg", "@@+uv+pypi//coverage:pkg", "@@+uv+pypi//cowsay:pkg", "@@+uv+pypi//django:pkg", "@@+uv+pypi//exceptiongroup:pkg", "@@+uv+pypi//fqdn:pkg", "@@+uv+pypi//ftfy:pkg", "@@+uv+pypi//future:pkg", "@@+uv+pypi//gitdb:pkg", "@@+uv+pypi//gitpython:pkg", "@@+uv+pypi//idna:pkg", "@@+uv+pypi//importlib_metadata:pkg", "@@+uv+pypi//iniconfig:pkg", "@@+uv+pypi//isoduration:pkg", "@@+uv+pypi//jmespath:pkg", "@@+uv+pypi//jsonpointer:pkg", "@@+uv+pypi//jsonref:pkg", "@@+uv+pypi//jsonschema:pkg", "@@+uv+pypi//jsonschema_specifications:pkg", "@@+uv+pypi//maturin:pkg", "@@+uv+pypi//monotonic:pkg", "@@+uv+pypi//msgpack:pkg", "@@+uv+pypi//neptune:pkg", "@@+uv+pypi//numpy:pkg", "@@+uv+pypi//oauthlib:pkg", "@@+uv+pypi//packaging:pkg", "@@+uv+pypi//pandas:pkg", "@@+uv+pypi//pillow:pkg", "@@+uv+pypi//pkg:pkg", "@@+uv+pypi//pluggy:pkg", "@@+uv+pypi//psutil:pkg", "@@+uv+pypi//pyjwt:pkg", "@@+uv+pypi//pyproject_hooks:pkg", "@@+uv+pypi//pytest:pkg", "@@+uv+pypi//python_dateutil:pkg", "@@+uv+pypi//pytz:pkg", "@@+uv+pypi//pyyaml:pkg", "@@+uv+pypi//referencing:pkg", "@@+uv+pypi//requests:pkg", "@@+uv+pypi//requests_oauthlib:pkg", "@@+uv+pypi//rfc3339_validator:pkg", "@@+uv+pypi//rfc3986_validator:pkg", "@@+uv+pypi//rpds_py:pkg", "@@+uv+pypi//rules_py:pkg", "@@+uv+pypi//s3transfer:pkg", "@@+uv+pypi//setuptools:pkg", "@@+uv+pypi//simplejson:pkg", "@@+uv+pypi//six:pkg", "@@+uv+pypi//smmap:pkg", "@@+uv+pypi//snakesay:pkg", "@@+uv+pypi//sqlparse:pkg", "@@+uv+pypi//swagger_spec_validator:pkg", "@@+uv+pypi//tomli:pkg", "@@+uv+pypi//types_python_dateutil:pkg", "@@+uv+pypi//typing_extensions:pkg", "@@+uv+pypi//tzdata:pkg", "@@+uv+pypi//uri_template:pkg", "@@+uv+pypi//urllib3:pkg", "@@+uv+pypi//wcwidth:pkg", "@@+uv+pypi//webcolors:pkg", "@@+uv+pypi//websocket_client:pkg", "@@+uv+pypi//zipp:pkg"]
++all_requirements = ["@@+uv+pypi//arrow:pkg", "@@+uv+pypi//asgiref:pkg", "@@+uv+pypi//attrs:pkg", "@@+uv+pypi//bazel_runfiles:pkg", "@@+uv+pypi//boto3:pkg", "@@+uv+pypi//botocore:pkg", "@@+uv+pypi//bravado:pkg", "@@+uv+pypi//bravado_core:pkg", "@@+uv+pypi//build:pkg", "@@+uv+pypi//certifi:pkg", "@@+uv+pypi//charset_normalizer:pkg", "@@+uv+pypi//click:pkg", "@@+uv+pypi//colorama:pkg", "@@+uv+pypi//coverage:pkg", "@@+uv+pypi//cowsay:pkg", "@@+uv+pypi//django:pkg", "@@+uv+pypi//fqdn:pkg", "@@+uv+pypi//ftfy:pkg", "@@+uv+pypi//future:pkg", "@@+uv+pypi//gitdb:pkg", "@@+uv+pypi//gitpython:pkg", "@@+uv+pypi//idna:pkg", "@@+uv+pypi//iniconfig:pkg", "@@+uv+pypi//isoduration:pkg", "@@+uv+pypi//jmespath:pkg", "@@+uv+pypi//jsonpointer:pkg", "@@+uv+pypi//jsonref:pkg", "@@+uv+pypi//jsonschema:pkg", "@@+uv+pypi//jsonschema_specifications:pkg", "@@+uv+pypi//maturin:pkg", "@@+uv+pypi//monotonic:pkg", "@@+uv+pypi//msgpack:pkg", "@@+uv+pypi//neptune:pkg", "@@+uv+pypi//numpy:pkg", "@@+uv+pypi//oauthlib:pkg", "@@+uv+pypi//packaging:pkg", "@@+uv+pypi//pandas:pkg", "@@+uv+pypi//pillow:pkg", "@@+uv+pypi//pkg:pkg", "@@+uv+pypi//pluggy:pkg", "@@+uv+pypi//psutil:pkg", "@@+uv+pypi//pyjwt:pkg", "@@+uv+pypi//pyproject_hooks:pkg", "@@+uv+pypi//pytest:pkg", "@@+uv+pypi//python_dateutil:pkg", "@@+uv+pypi//pytz:pkg", "@@+uv+pypi//pyyaml:pkg", "@@+uv+pypi//referencing:pkg", "@@+uv+pypi//requests:pkg", "@@+uv+pypi//requests_oauthlib:pkg", "@@+uv+pypi//rfc3339_validator:pkg", "@@+uv+pypi//rfc3986_validator:pkg", "@@+uv+pypi//rpds_py:pkg", "@@+uv+pypi//rules_py:pkg", "@@+uv+pypi//s3transfer:pkg", "@@+uv+pypi//setuptools:pkg", "@@+uv+pypi//simplejson:pkg", "@@+uv+pypi//six:pkg", "@@+uv+pypi//smmap:pkg", "@@+uv+pypi//snakesay:pkg", "@@+uv+pypi//sqlparse:pkg", "@@+uv+pypi//swagger_spec_validator:pkg", "@@+uv+pypi//types_python_dateutil:pkg", "@@+uv+pypi//typing_extensions:pkg", "@@+uv+pypi//tzdata:pkg", "@@+uv+pypi//uri_template:pkg", "@@+uv+pypi//urllib3:pkg", "@@+uv+pypi//wcwidth:pkg", "@@+uv+pypi//webcolors:pkg", "@@+uv+pypi//websocket_client:pkg"]
+ 
+-all_whl_requirements_by_package = {"arrow": "@@+uv+pypi//arrow:whl", "asgiref": "@@+uv+pypi//asgiref:whl", "attrs": "@@+uv+pypi//attrs:whl", "bazel_runfiles": "@@+uv+pypi//bazel_runfiles:whl", "boto3": "@@+uv+pypi//boto3:whl", "botocore": "@@+uv+pypi//botocore:whl", "bravado": "@@+uv+pypi//bravado:whl", "bravado_core": "@@+uv+pypi//bravado_core:whl", "build": "@@+uv+pypi//build:whl", "certifi": "@@+uv+pypi//certifi:whl", "charset_normalizer": "@@+uv+pypi//charset_normalizer:whl", "click": "@@+uv+pypi//click:whl", "colorama": "@@+uv+pypi//colorama:whl", "coverage": "@@+uv+pypi//coverage:whl", "cowsay": "@@+uv+pypi//cowsay:whl", "django": "@@+uv+pypi//django:whl", "exceptiongroup": "@@+uv+pypi//exceptiongroup:whl", "fqdn": "@@+uv+pypi//fqdn:whl", "ftfy": "@@+uv+pypi//ftfy:whl", "future": "@@+uv+pypi//future:whl", "gitdb": "@@+uv+pypi//gitdb:whl", "gitpython": "@@+uv+pypi//gitpython:whl", "idna": "@@+uv+pypi//idna:whl", "importlib_metadata": "@@+uv+pypi//importlib_metadata:whl", "iniconfig": "@@+uv+pypi//iniconfig:whl", "isoduration": "@@+uv+pypi//isoduration:whl", "jmespath": "@@+uv+pypi//jmespath:whl", "jsonpointer": "@@+uv+pypi//jsonpointer:whl", "jsonref": "@@+uv+pypi//jsonref:whl", "jsonschema": "@@+uv+pypi//jsonschema:whl", "jsonschema_specifications": "@@+uv+pypi//jsonschema_specifications:whl", "maturin": "@@+uv+pypi//maturin:whl", "monotonic": "@@+uv+pypi//monotonic:whl", "msgpack": "@@+uv+pypi//msgpack:whl", "neptune": "@@+uv+pypi//neptune:whl", "numpy": "@@+uv+pypi//numpy:whl", "oauthlib": "@@+uv+pypi//oauthlib:whl", "packaging": "@@+uv+pypi//packaging:whl", "pandas": "@@+uv+pypi//pandas:whl", "pillow": "@@+uv+pypi//pillow:whl", "pkg": "@@+uv+pypi//pkg:whl", "pluggy": "@@+uv+pypi//pluggy:whl", "psutil": "@@+uv+pypi//psutil:whl", "pyjwt": "@@+uv+pypi//pyjwt:whl", "pyproject_hooks": "@@+uv+pypi//pyproject_hooks:whl", "pytest": "@@+uv+pypi//pytest:whl", "python_dateutil": "@@+uv+pypi//python_dateutil:whl", "pytz": "@@+uv+pypi//pytz:whl", "pyyaml": "@@+uv+pypi//pyyaml:whl", "referencing": "@@+uv+pypi//referencing:whl", "requests": "@@+uv+pypi//requests:whl", "requests_oauthlib": "@@+uv+pypi//requests_oauthlib:whl", "rfc3339_validator": "@@+uv+pypi//rfc3339_validator:whl", "rfc3986_validator": "@@+uv+pypi//rfc3986_validator:whl", "rpds_py": "@@+uv+pypi//rpds_py:whl", "rules_py": "@@+uv+pypi//rules_py:whl", "s3transfer": "@@+uv+pypi//s3transfer:whl", "setuptools": "@@+uv+pypi//setuptools:whl", "simplejson": "@@+uv+pypi//simplejson:whl", "six": "@@+uv+pypi//six:whl", "smmap": "@@+uv+pypi//smmap:whl", "snakesay": "@@+uv+pypi//snakesay:whl", "sqlparse": "@@+uv+pypi//sqlparse:whl", "swagger_spec_validator": "@@+uv+pypi//swagger_spec_validator:whl", "tomli": "@@+uv+pypi//tomli:whl", "types_python_dateutil": "@@+uv+pypi//types_python_dateutil:whl", "typing_extensions": "@@+uv+pypi//typing_extensions:whl", "tzdata": "@@+uv+pypi//tzdata:whl", "uri_template": "@@+uv+pypi//uri_template:whl", "urllib3": "@@+uv+pypi//urllib3:whl", "wcwidth": "@@+uv+pypi//wcwidth:whl", "webcolors": "@@+uv+pypi//webcolors:whl", "websocket_client": "@@+uv+pypi//websocket_client:whl", "zipp": "@@+uv+pypi//zipp:whl"}
++all_whl_requirements_by_package = {"arrow": "@@+uv+pypi//arrow:whl", "asgiref": "@@+uv+pypi//asgiref:whl", "attrs": "@@+uv+pypi//attrs:whl", "bazel_runfiles": "@@+uv+pypi//bazel_runfiles:whl", "boto3": "@@+uv+pypi//boto3:whl", "botocore": "@@+uv+pypi//botocore:whl", "bravado": "@@+uv+pypi//bravado:whl", "bravado_core": "@@+uv+pypi//bravado_core:whl", "build": "@@+uv+pypi//build:whl", "certifi": "@@+uv+pypi//certifi:whl", "charset_normalizer": "@@+uv+pypi//charset_normalizer:whl", "click": "@@+uv+pypi//click:whl", "colorama": "@@+uv+pypi//colorama:whl", "coverage": "@@+uv+pypi//coverage:whl", "cowsay": "@@+uv+pypi//cowsay:whl", "django": "@@+uv+pypi//django:whl", "fqdn": "@@+uv+pypi//fqdn:whl", "ftfy": "@@+uv+pypi//ftfy:whl", "future": "@@+uv+pypi//future:whl", "gitdb": "@@+uv+pypi//gitdb:whl", "gitpython": "@@+uv+pypi//gitpython:whl", "idna": "@@+uv+pypi//idna:whl", "iniconfig": "@@+uv+pypi//iniconfig:whl", "isoduration": "@@+uv+pypi//isoduration:whl", "jmespath": "@@+uv+pypi//jmespath:whl", "jsonpointer": "@@+uv+pypi//jsonpointer:whl", "jsonref": "@@+uv+pypi//jsonref:whl", "jsonschema": "@@+uv+pypi//jsonschema:whl", "jsonschema_specifications": "@@+uv+pypi//jsonschema_specifications:whl", "maturin": "@@+uv+pypi//maturin:whl", "monotonic": "@@+uv+pypi//monotonic:whl", "msgpack": "@@+uv+pypi//msgpack:whl", "neptune": "@@+uv+pypi//neptune:whl", "numpy": "@@+uv+pypi//numpy:whl", "oauthlib": "@@+uv+pypi//oauthlib:whl", "packaging": "@@+uv+pypi//packaging:whl", "pandas": "@@+uv+pypi//pandas:whl", "pillow": "@@+uv+pypi//pillow:whl", "pkg": "@@+uv+pypi//pkg:whl", "pluggy": "@@+uv+pypi//pluggy:whl", "psutil": "@@+uv+pypi//psutil:whl", "pyjwt": "@@+uv+pypi//pyjwt:whl", "pyproject_hooks": "@@+uv+pypi//pyproject_hooks:whl", "pytest": "@@+uv+pypi//pytest:whl", "python_dateutil": "@@+uv+pypi//python_dateutil:whl", "pytz": "@@+uv+pypi//pytz:whl", "pyyaml": "@@+uv+pypi//pyyaml:whl", "referencing": "@@+uv+pypi//referencing:whl", "requests": "@@+uv+pypi//requests:whl", "requests_oauthlib": "@@+uv+pypi//requests_oauthlib:whl", "rfc3339_validator": "@@+uv+pypi//rfc3339_validator:whl", "rfc3986_validator": "@@+uv+pypi//rfc3986_validator:whl", "rpds_py": "@@+uv+pypi//rpds_py:whl", "rules_py": "@@+uv+pypi//rules_py:whl", "s3transfer": "@@+uv+pypi//s3transfer:whl", "setuptools": "@@+uv+pypi//setuptools:whl", "simplejson": "@@+uv+pypi//simplejson:whl", "six": "@@+uv+pypi//six:whl", "smmap": "@@+uv+pypi//smmap:whl", "snakesay": "@@+uv+pypi//snakesay:whl", "sqlparse": "@@+uv+pypi//sqlparse:whl", "swagger_spec_validator": "@@+uv+pypi//swagger_spec_validator:whl", "types_python_dateutil": "@@+uv+pypi//types_python_dateutil:whl", "typing_extensions": "@@+uv+pypi//typing_extensions:whl", "tzdata": "@@+uv+pypi//tzdata:whl", "uri_template": "@@+uv+pypi//uri_template:whl", "urllib3": "@@+uv+pypi//urllib3:whl", "wcwidth": "@@+uv+pypi//wcwidth:whl", "webcolors": "@@+uv+pypi//webcolors:whl", "websocket_client": "@@+uv+pypi//websocket_client:whl"}
+ 
+ all_whl_requirements = all_whl_requirements_by_package.values()
+ 
+diff --git a/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel b/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel
+index 94a511ce57aa364b68d8fbc579fc0652d3319774..c793a878b8f067f801b60c196ea90f213a592986 100644
+--- a/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel
++++ b/uv/private/uv_hub/snapshots/whl_install.numpy.BUILD.bazel
+@@ -39,14 +39,6 @@ select_chain(
+        "@rules_py_pip_configurations//:cp311-musllinux_1_1_x86_64-cp311": "@whl__numpy__60dedbb91afcbfdc//:whl",
+        "@rules_py_pip_configurations//:cp311-win32-cp311": "@whl__numpy__1af303d6b2210eb8//:whl",
+        "@rules_py_pip_configurations//:cp311-win_amd64-cp311": "@whl__numpy__cd25bcecc4974d09//:whl",
+-       "@rules_py_pip_configurations//:cp310-macosx_11_0_arm64-cp310": "@whl__numpy__2e4ee3380d6de9c9//:whl",
+-       "@rules_py_pip_configurations//:cp310-macosx_10_9_x86_64-cp310": "@whl__numpy__9ff0f4f29c51e280//:whl",
+-       "@rules_py_pip_configurations//:cp310-manylinux_2_17_aarch64-cp310": "@whl__numpy__d209d8969599b27a//:whl",
+-       "@rules_py_pip_configurations//:cp310-manylinux_2_17_x86_64-cp310": "@whl__numpy__ffa75af20b44f8db//:whl",
+-       "@rules_py_pip_configurations//:cp310-musllinux_1_1_aarch64-cp310": "@whl__numpy__62b8e4b1e28009ef//:whl",
+-       "@rules_py_pip_configurations//:cp310-musllinux_1_1_x86_64-cp310": "@whl__numpy__a4abb4f9001ad285//:whl",
+-       "@rules_py_pip_configurations//:cp310-win32-cp310": "@whl__numpy__bfe25acf8b437eb2//:whl",
+-       "@rules_py_pip_configurations//:cp310-win_amd64-cp310": "@whl__numpy__b97fe8060236edf3//:whl",
+    },
+    default_target = ":whl_default",
+    visibility = ["//visibility:public"],
