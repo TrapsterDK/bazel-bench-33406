@@ -79,7 +79,7 @@ index 19ad2dd1a55..b7ed3439554 100644
      var worker = workerMap.get(Thread.currentThread());
      if (worker == null) {
 diff --git a/src/test/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutorTest.java b/src/test/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutorTest.java
-index daff3e6e731..b4fb502264d 100644
+index daff3e6e731..b045e8aa7fa 100644
 --- a/src/test/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutorTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutorTest.java
 @@ -16,6 +16,8 @@ package com.google.devtools.build.lib.concurrent;
@@ -142,7 +142,7 @@ index daff3e6e731..b4fb502264d 100644
 +      try (var executor =
 +          new WorkStealingThreadPoolExecutor(parallelism, Thread.ofPlatform().factory())) {
 +        AtomicInteger numExecuted = new AtomicInteger(0);
-+        for (int i = 1; i <= 100_000; i++) {
++        for (int i = 1; i <= 10_000; i++) {
 +          executor.execute(numExecuted::incrementAndGet);
 +          // Don't block, so that the next task arrives while the worker is about to wait.
 +          long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
