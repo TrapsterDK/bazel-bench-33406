@@ -1,0 +1,27 @@
+diff --git a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
+index bef756ad553..d88ed5e5980 100644
+--- a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
++++ b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
+@@ -1187,9 +1187,8 @@ class RepoContentsCacheTest(test_base.TestBase):
+         ],
+     )
+     self.RunBazel(['build', '@my_repo//:haha'])
+-    self.assertTrue(self.hasCacheEntry())
+-    for recorded_inputs in self.recordedInputsFiles():
+-      os.utime(recorded_inputs, (1000000000, 1000000000))
++    entry = os.readlink(self.repoDir('my_repo'))
++    self.assertTrue(os.path.exists(entry))
+     # The server that fetched the repo would keep it.
+     self.RunBazel(['shutdown'])
+ 
+@@ -1206,7 +1205,9 @@ class RepoContentsCacheTest(test_base.TestBase):
+     )
+     self.assertNotEqual(exit_code, 0)
+     self.assertIn('No space left on device', '\n'.join(stderr))
+-    self.waitUntil(lambda: not self.hasCacheEntry())
++    # Other entries can stay: on Windows, the tests set --python_path, an alias
++    # of a flag in rules_python, so this server links the entry of that repo.
++    self.waitUntil(lambda: not os.path.exists(entry))
+ 
+   def testGc_multipleServers(self):
+     module_bazel_lines = [

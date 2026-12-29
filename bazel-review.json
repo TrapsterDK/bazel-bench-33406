@@ -1,3 +1,4 @@
 [
- {"name": "worker windows-2022, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-windows", "os": "windows-2022"}
+ {"name": "worker windows-2022, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-windows", "os": "windows-2022"},
+ {"name": "cache of linked repos windows-2022", "repo": "bazelbuild/bazel", "base": "d93fcde236de02781f61b6a963425c1427e8dbbf", "script": "cache-linked", "os": "windows-2022"}
 ]
