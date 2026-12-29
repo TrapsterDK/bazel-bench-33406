@@ -1,0 +1,386 @@
+diff --git a/examples/base_layout/BUILD.bazel b/examples/base_layout/BUILD.bazel
+new file mode 100644
+index 0000000..bc158a6
+--- /dev/null
++++ b/examples/base_layout/BUILD.bazel
+@@ -0,0 +1,48 @@
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
++load("@rules_oci//oci:defs.bzl", "oci_image")
++load("@tar.bzl", "tar")
++
++write_file(
++    name = "hello",
++    out = "hello.txt",
++    content = ["hello"],
++)
++
++tar(
++    name = "layer",
++    srcs = [":hello"],
++)
++
++oci_image(
++    name = "base",
++    architecture = "amd64",
++    os = "linux",
++    tars = [":layer"],
++)
++
++# image.sh must write a fresh, writable oci-layout when it starts from a base.
++# On Windows a copy keeps the read-only attribute of its Bazel input, and regctl
++# then fails to rewrite the file.
++sh_test(
++    name = "writable_oci_layout_test",
++    srcs = ["writable_oci_layout_test.bash"],
++    args = [
++        "$(rootpath //oci/private:image.sh)",
++        "$(JQ_BIN)",
++        "$(COREUTILS_BIN)",
++        "$(REGCTL_BIN)",
++        "$(rootpath :base)",
++    ],
++    data = [
++        ":base",
++        "//oci/private:image.sh",
++        "@coreutils_toolchains//:resolved_toolchain",
++        "@jq_toolchains//:resolved_toolchain",
++        "@oci_regctl_toolchains//:current_toolchain",
++    ],
++    toolchains = [
++        "@coreutils_toolchains//:resolved_toolchain",
++        "@jq_toolchains//:resolved_toolchain",
++        "@oci_regctl_toolchains//:current_toolchain",
++    ],
++)
+diff --git a/examples/base_layout/writable_oci_layout_test.bash b/examples/base_layout/writable_oci_layout_test.bash
+new file mode 100755
+index 0000000..824adcc
+--- /dev/null
++++ b/examples/base_layout/writable_oci_layout_test.bash
+@@ -0,0 +1,62 @@
++#!/usr/bin/env bash
++# Runs image.sh on top of a base image, with a coreutils wrapper whose `cp` keeps
++# a read-only source read-only, as cp does on Windows. A copied oci-layout is then
++# read-only and regctl cannot rewrite it.
++set -o pipefail -o errexit -o nounset
++
++readonly TEMPLATE="$1"
++readonly JQ="$PWD/${2/external\//../}"
++readonly COREUTILS="$PWD/${3/external\//../}"
++readonly REGCTL="$PWD/${4/external\//../}"
++readonly BASE="$5"
++
++# This relies on Bazel outputs being read-only and the test not running as root:
++# with writable outputs the copy stays writable, and root can write to a
++# read-only file anyway, so the test would pass even without the fix.
++readonly SHIM_DIR="$TEST_TMPDIR/shim"
++mkdir -p "$SHIM_DIR"
++# image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
++cat >"$SHIM_DIR/coreutils" <<SHIM
++#!/bin/sh
++set -e
++"$COREUTILS" "\$@"
++if [ "\$1" = cp ]; then
++    src=""
++    dest=""
++    for arg in "\$@"; do
++        src="\$dest"
++        dest="\$arg"
++    done
++    if [ ! -w "\$src" ]; then
++        "$COREUTILS" chmod a-w "\$dest"
++    fi
++fi
++SHIM
++chmod +x "$SHIM_DIR/coreutils"
++
++readonly OUTPUT="$TEST_TMPDIR/image"
++readonly SCRIPT="$TEST_TMPDIR/image.sh"
++sed \
++    -e "s#{{jq_path}}#$(dirname "$JQ")#" \
++    -e "s#{{regctl_path}}#$(dirname "$REGCTL")#" \
++    -e "s#{{coreutils_path}}#$SHIM_DIR#" \
++    -e "s#{{output}}#$OUTPUT#" \
++    -e "s#{{treeartifact_symlinks}}#0#" \
++    "$TEMPLATE" >"$SCRIPT"
++chmod +x "$SCRIPT"
++
++# image.sh discards regctl's errors, so say what most likely went wrong.
++if ! "$SCRIPT" "--from=$BASE"; then
++    echo "image.sh failed; regctl cannot rewrite a read-only oci-layout:" >&2
++    ls -l "$OUTPUT/oci-layout" >&2
++    exit 1
++fi
++
++if [[ -z "$(find "$OUTPUT/oci-layout" -perm -u+w)" ]]; then
++    echo "$OUTPUT/oci-layout is not writable" >&2
++    exit 1
++fi
++if [[ "$("$JQ" -r .imageLayoutVersion "$OUTPUT/oci-layout")" != "1.0.0" ]]; then
++    echo "unexpected oci-layout content" >&2
++    exit 1
++fi
+diff --git a/oci/private/BUILD.bazel b/oci/private/BUILD.bazel
+index 785813e..d3bd9a6 100644
+--- a/oci/private/BUILD.bazel
++++ b/oci/private/BUILD.bazel
+@@ -50,6 +50,7 @@ bzl_library(
+         "//docs:__pkg__",
+         "//oci:__subpackages__",
+     ],
++    deps = [":util"],
+ )
+ 
+ # package_metadata doesn't have any bzl_library targets
+diff --git a/oci/private/image.bzl b/oci/private/image.bzl
+index 1692fc3..e00e25a 100644
+--- a/oci/private/image.bzl
++++ b/oci/private/image.bzl
+@@ -111,7 +111,7 @@ def _calculate_descriptor(ctx, idx, layer, zstd, jq, coreutils, regctl):
+     args.add(descriptor)
+     args.add(layer.owner)
+     ctx.actions.run(
+-        executable = util.maybe_wrap_launcher_for_windows(ctx, ctx.executable._descriptor_sh),
++        executable = util.maybe_wrap_launcher_for_windows(ctx, ctx.executable._descriptor_sh, name = "_wrap/%s/descriptor_%s" % (ctx.label.name, idx)),
+         inputs = [layer],
+         outputs = [descriptor],
+         arguments = [args],
+@@ -124,6 +124,7 @@ def _calculate_descriptor(ctx, idx, layer, zstd, jq, coreutils, regctl):
+             ]),
+         },
+         tools = [
++            ctx.executable._descriptor_sh,
+             jq.jqinfo.bin,
+             zstd.zstdinfo.binary,
+             coreutils.coreutils_info.bin,
+diff --git a/oci/private/image.sh b/oci/private/image.sh
+index 94349f3..1ec5004 100644
+--- a/oci/private/image.sh
++++ b/oci/private/image.sh
+@@ -52,7 +52,7 @@ function base_from() {
+       coreutils cat "$blob" >"$OUTPUT/blobs/$relative_to_blobs"
+     fi
+   done
+-  coreutils cp --no-preserve=mode "$path/oci-layout" "$OUTPUT/oci-layout"
++  coreutils cat "$path/oci-layout" >"$OUTPUT/oci-layout"
+   jq '.manifests[0].annotations["org.opencontainers.image.ref.name"] = "intermediate"' "$path/index.json" >"$OUTPUT/index.json"
+ }
+ 
+diff --git a/oci/private/image_index.bzl b/oci/private/image_index.bzl
+index 40389f5..e156bbf 100644
+--- a/oci/private/image_index.bzl
++++ b/oci/private/image_index.bzl
+@@ -1,5 +1,7 @@
+ "Implementation details for oci_image_index rule"
+ 
++load(":util.bzl", "util")
++
+ _DOC = """Build a multi-architecture OCI compatible container image.
+ 
+ It takes number of `oci_image` targets to create a fat multi-architecture image conforming to [OCI Image Index Specification](https://github.com/opencontainers/image-spec/blob/main/image-index.md).
+@@ -90,7 +92,7 @@ A list of platform targets to build the image for. If specified, only one image
+     "_allowlist_function_transition": attr.label(
+         default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
+     ),
+-}
++} | util.IS_EXEC_PLATFORM_WINDOWS_ATTRS
+ 
+ def _expand_image_to_args(image, expander):
+     args = [
+@@ -134,8 +136,8 @@ def _oci_image_index_impl(ctx):
+         inputs = inputs,
+         arguments = [args],
+         outputs = [output],
+-        executable = launcher,
+-        tools = [jq.jqinfo.bin, coreutils.coreutils_info.bin],
++        executable = util.maybe_wrap_launcher_for_windows(ctx, launcher),
++        tools = [launcher, jq.jqinfo.bin, coreutils.coreutils_info.bin],
+         mnemonic = "OCIIndex",
+         progress_message = "OCI Index %{label}",
+         toolchain = None,
+@@ -150,5 +152,6 @@ oci_image_index = rule(
+     toolchains = [
+         "@aspect_bazel_lib//lib:jq_toolchain_type",
+         "@aspect_bazel_lib//lib:coreutils_toolchain_type",
++        "@bazel_tools//tools/sh:toolchain_type",
+     ],
+ )
+diff --git a/oci/private/util.bzl b/oci/private/util.bzl
+index 8df6e38..db5912f 100644
+--- a/oci/private/util.bzl
++++ b/oci/private/util.bzl
+@@ -189,7 +189,7 @@ def _warning(rctx, message):
+         "\033[0;33mWARNING:\033[0m {}".format(message),
+     ], quiet = False)
+ 
+-def _maybe_wrap_launcher_for_windows(ctx, bash_launcher):
++def _maybe_wrap_launcher_for_windows(ctx, bash_launcher, name = None):
+     """Windows cannot directly execute a shell script.
+ 
+     Wrap with a .bat file that executes the shell script with a bash command.
+@@ -201,11 +201,24 @@ def _maybe_wrap_launcher_for_windows(ctx, bash_launcher):
+     - add IS_EXEC_PLATFORM_WINDOWS_ATTRS to the rule attrs
+     - make sure the bash_launcher is in the inputs to the action
+     - @bazel_tools//tools/sh:toolchain_type should appear in the rules toolchains
++
++    Args:
++        ctx: the rule context
++        bash_launcher: the shell script to wrap
++        name: package-relative path of the wrapper, without the .bat extension. Needed when
++            wrapping more than one launcher in a rule instance. Defaults to wrap_<target name>.
++
++    Returns:
++        The launcher to use as the action executable.
+     """
+     if not is_windows_exec(ctx):
+         return bash_launcher
+ 
+-    win_launcher = ctx.actions.declare_file("wrap_%s.bat" % ctx.label.name)
++    win_launcher = ctx.actions.declare_file("%s.bat" % (name or "wrap_" + ctx.label.name))
++    if bash_launcher.path.startswith(win_launcher.dirname + "/"):
++        launcher = "%parent_dir%" + paths.relativize(bash_launcher.path, win_launcher.dirname)
++    else:
++        launcher = bash_launcher.path
+     ctx.actions.write(
+         output = win_launcher,
+         content = r"""@echo off
+@@ -215,16 +228,10 @@ for %%a in ("{bash_bin}") do set "bash_bin_dir=%%~dpa"
+ set PATH=%bash_bin_dir%;%PATH%
+ set "parent_dir=%~dp0"
+ set "parent_dir=!parent_dir:\=/!"
+-set args=%*
+-rem Escape \ and * in args before passing it with double quote
+-if defined args (
+-  set args=!args:\=\\\\!
+-  set args=!args:"=\"!
+-)
+-"{bash_bin}" -c "%parent_dir%{launcher} !args!"
++"{bash_bin}" "{launcher}" %*
+ """.format(
+             bash_bin = ctx.toolchains["@bazel_tools//tools/sh:toolchain_type"].path,
+-            launcher = paths.relativize(bash_launcher.path, win_launcher.dirname),
++            launcher = launcher,
+         ),
+         is_executable = True,
+     )
+diff --git a/oci/tests/windows_args_tests.bzl b/oci/tests/windows_args_tests.bzl
+new file mode 100644
+index 0000000..b061a26
+--- /dev/null
++++ b/oci/tests/windows_args_tests.bzl
+@@ -0,0 +1,25 @@
++"Analysis test for the arguments that the .bat wrapper passes on when the exec platform is Windows"
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _windows_args_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    bats = [
++        action.content
++        for action in analysistest.target_actions(env)
++        for out in action.outputs.to_list()
++        if out.extension == "bat"
++    ]
++    asserts.equals(env, 1, len(bats))
++
++    # Bazel has already quoted the arguments, so the wrapper must not escape them again.
++    command = bats[0].splitlines()[-1]
++    asserts.true(env, command.endswith('.sh" %*'), "expected unchanged arguments, got: " + command)
++    return analysistest.end(env)
++
++windows_args_test = analysistest.make(
++    _windows_args_test_impl,
++    config_settings = {
++        "//command_line_option:extra_execution_platforms": str(Label("//oci/tests:windows_exec")),
++    },
++)
+diff --git a/oci/tests/windows_wrap_tests.bzl b/oci/tests/windows_wrap_tests.bzl
+new file mode 100644
+index 0000000..7449013
+--- /dev/null
++++ b/oci/tests/windows_wrap_tests.bzl
+@@ -0,0 +1,39 @@
++"Analysis tests for the .bat wrappers created when the exec platform is Windows"
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _bat_writes(env):
++    return {
++        out.short_path: action
++        for action in analysistest.target_actions(env)
++        for out in action.outputs.to_list()
++        if out.extension == "bat"
++    }
++
++def _windows_wrappers_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    bats = _bat_writes(env)
++    asserts.equals(env, ctx.attr.expected_wrappers, sorted(bats.keys()))
++    for bat, launcher in ctx.attr.expected_launchers.items():
++        if bat not in bats:
++            continue
++        command = '-c "{} !args!"'.format(launcher)
++        asserts.true(
++            env,
++            command in bats[bat].content,
++            "expected {} to run `{}`, got:\n{}".format(bat, command, bats[bat].content),
++        )
++    return analysistest.end(env)
++
++windows_wrappers_test = analysistest.make(
++    _windows_wrappers_test_impl,
++    attrs = {
++        "expected_launchers": attr.string_dict(
++            doc = "The launcher each wrapper, by short path, passes to bash",
++        ),
++        "expected_wrappers": attr.string_list(),
++    },
++    config_settings = {
++        "//command_line_option:extra_execution_platforms": str(Label("//oci/tests:windows_exec")),
++    },
++)
+diff --git a/examples/copied_blobs/BUILD.bazel b/examples/copied_blobs/BUILD.bazel
+index 29fe21c..80dddd0 100644
+--- a/examples/copied_blobs/BUILD.bazel
++++ b/examples/copied_blobs/BUILD.bazel
+@@ -48,3 +48,14 @@ sh_test(
+         "@oci_regctl_toolchains//:current_toolchain",
+     ],
+ )
++
++oci_image(
++    name = "derived",
++    base = ":base",
++    tars = [":layer"],
++)
++
++oci_image(
++    name = "renamed",
++    base = ":base",
++)
+diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
+index e13c2e4..c970172 100755
+--- a/examples/copied_blobs/copied_blobs_test.bash
++++ b/examples/copied_blobs/copied_blobs_test.bash
+@@ -14,8 +14,10 @@ readonly LAYER="$6"
+ # This relies on Bazel outputs being read-only and the test not running as root:
+ # with writable outputs the copy stays writable, and root can write to a
+ # read-only file anyway, so the test would pass even without the fix.
+-readonly SHIM_DIR="$TEST_TMPDIR/shim"
+-mkdir -p "$SHIM_DIR"
++mkdir -p "$TEST_TMPDIR/shim"
++# Git Bash has TEST_TMPDIR as C:/..., and the colon would split the PATH of image.sh.
++SHIM_DIR="$(cd "$TEST_TMPDIR/shim" && pwd)"
++readonly SHIM_DIR
+ # image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
+ cat >"$SHIM_DIR/coreutils" <<SHIM
+ #!/bin/sh
+@@ -46,7 +48,7 @@ function build() {
+         -e "s#{{treeartifact_symlinks}}#0#" \
+         "$TEMPLATE" >"$script"
+     chmod +x "$script"
+-    "$script" "$@"
++    bash -x "$script" "$@"
+ }
+ 
+ function manifest() {
