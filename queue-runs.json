@@ -1,26 +1,26 @@
 [
  {
-  "name": "d-interface-compile-revert",
-  "ref": "upstream-test/queue-d-interface-only",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "git fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private/rules/compile.bzl\nbazel test --lockfile_mode=update //d/tests/interface_only_library:all"
- },
- {
-  "name": "d-interface",
-  "ref": "upstream-test/queue-d-interface-only",
+  "name": "go-premature-3",
+  "ref": "upstream-test/queue-go-premature",
   "os": "windows-2025",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel test --lockfile_mode=update //d/tests/interface_only_library:all"
+  "commands": "/c/msys64/usr/bin/pacman.exe -S --noconfirm --needed mingw-w64-x86_64-gcc\nBAZEL_SH=C:/msys64/usr/bin/bash.exe bazel test '--action_env=PATH=C:\\msys64\\mingw64\\bin;C:\\msys64\\usr\\bin;C:\\Windows\\system32;C:\\Windows' --test_env=PATH --test_env=LOCALAPPDATA '--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17' -- //tests/core/go_test:all -//tests/core/go_test:data_test -//tests/core/go_test:pwd_test\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_go dcedf932fdc9f6fd42e3d0db13e193bcec2144e6 && git checkout -q FETCH_HEAD -- go/tools/builders/generate_test_main.go\nBAZEL_SH=C:/msys64/usr/bin/bash.exe bazel test '--action_env=PATH=C:\\msys64\\mingw64\\bin;C:\\msys64\\usr\\bin;C:\\Windows\\system32;C:\\Windows' --test_env=PATH --test_env=LOCALAPPDATA '--test_env=GO_BAZEL_TEST_BAZELFLAGS=--cpu=x64_windows --compiler=mingw-gcc --extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows_mingw --action_env=PATH --host_platform=@@rules_go+//go/toolchain:windows_amd64_cgo --cxxopt=-std=c++17 --host_cxxopt=-std=c++17' //tests/core/go_test:premature_exit_test"
  },
  {
-  "name": "d-path-mapping-base",
-  "ref": "upstream-test/queue-d-path-mapping",
+  "name": "js-cjs-look",
+  "ref": "upstream-test/queue-js-cjs",
   "os": "ubuntu-24.04",
-  "dir": ".",
+  "dir": "e2e/bzlmod",
   "bazel": "",
-  "commands": "git fetch -q --depth 1 https://github.com/bazel-contrib/rules_d b787624123eac58c9bb8d03a9d76aa1db9a27d64 && git checkout -q FETCH_HEAD -- d/private\ngit status --short\nbazel test --lockfile_mode=update --experimental_output_paths=strip //d/tests/path_mapping/..."
+  "commands": "printf '\\njs_test(name = \"cov_cjs\", entry_point = \"cov.cjs\", data = [\"package.json\"])\\n' >> BUILD.bazel && echo 'console.log(1)' > cov.cjs\nbazel coverage //:cov_cjs && find -L bazel-bin/cov_cjs_/cov_cjs.runfiles -path '*js/private/coverage/*' && ls -l bazel-testlogs/cov_cjs/ && grep -c '^SF:' bazel-testlogs/cov_cjs/coverage.dat\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_js 546b4dd6b2454c23382d7d8265e4991a3ae9382f && git checkout -q FETCH_HEAD -- ../../js/private/js_binary.bzl && git -C ../.. diff HEAD --stat\nbazel coverage //:cov_cjs && find -L bazel-bin/cov_cjs_/cov_cjs.runfiles -path '*js/private/coverage/*' && ls -l bazel-testlogs/cov_cjs/ && grep -c '^SF:' bazel-testlogs/cov_cjs/coverage.dat"
+ },
+ {
+  "name": "js-cjs-legacy",
+  "ref": "upstream-test/queue-js-cjs",
+  "os": "windows-2025",
+  "dir": "e2e/bzlmod",
+  "bazel": "",
+  "commands": "printf '\\njs_test(name = \"cov_cjs\", entry_point = \"cov.cjs\", data = [\"package.json\"])\\n' >> BUILD.bazel && echo 'console.log(1)' > cov.cjs\nbazel --nowindows_enable_symlinks coverage --enable_runfiles --legacy_external_runfiles --test_output=all //:cov_cjs\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_js 546b4dd6b2454c23382d7d8265e4991a3ae9382f && git checkout -q FETCH_HEAD -- ../../js/private/js_binary.bzl\nbazel --nowindows_enable_symlinks coverage --enable_runfiles --legacy_external_runfiles --test_output=all //:cov_cjs"
  }
 ]
