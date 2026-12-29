@@ -1,0 +1,4 @@
+<plugin>
+  <name>dependency-analyzer</name>
+  <classname>io.bazel.rulesscala.dependencyanalyzer.DependencyAnalyzer</classname>
+</plugin>

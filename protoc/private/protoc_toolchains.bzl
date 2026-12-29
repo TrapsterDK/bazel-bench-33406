@@ -1,0 +1,149 @@
+"""Prebuilt protoc toolchains repo rule
+
+Provides prebuilt protocol compiler toolchains.
+"""
+
+load("@com_google_protobuf//:protobuf_version.bzl", "PROTOC_VERSION")
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
+load(":private/protoc_integrity.bzl", "PROTOC_BUILDS", "PROTOC_DOWNLOAD_URL")
+load(
+    ":private/toolchain_impl.bzl",
+    "PROTOC_TOOLCHAIN_ENABLED",
+    "PROTOC_TOOLCHAIN_TYPE",
+)
+
+# Temporary measure until native Windows ARM64 builds exist.
+_WIN_AARCH_64_PLATFORM = "win-aarch_64"
+
+def _default_platform():
+    host_platform = sorted(HOST_CONSTRAINTS)
+    for platform, info in PROTOC_BUILDS.items():
+        if sorted(info["exec_compat"]) == host_platform:
+            return platform
+
+    if host_platform == ["@platforms//cpu:aarch64", "@platforms//os:windows"]:
+        return _WIN_AARCH_64_PLATFORM
+
+    fail(
+        "no protoc build found for host platform with constraints: " +
+        ", ".join(HOST_CONSTRAINTS),
+    )
+
+def _adjust_protoc_platform(platform):
+    return platform if platform != _WIN_AARCH_64_PLATFORM else "win64"
+
+def _platform_build(platform):
+    orig_platform = platform
+    platform = _adjust_protoc_platform(platform)
+
+    if platform not in PROTOC_BUILDS:
+        fail("no protoc build found for platform: " + orig_platform)
+
+    protoc_build = PROTOC_BUILDS[platform]
+
+    if PROTOC_VERSION not in protoc_build["integrity"]:
+        fail(
+            "no protoc %s build found for platform: %s" %
+            (PROTOC_VERSION, orig_platform),
+        )
+    elif orig_platform == _WIN_AARCH_64_PLATFORM:
+        return protoc_build | {
+            "exec_compat": [
+                "@platforms//os:windows",
+                "@platforms//cpu:aarch64",
+            ],
+        }
+    return protoc_build
+
+def _download_build(repository_ctx, platform, protoc_build):
+    repository_ctx.download_and_extract(
+        url = PROTOC_DOWNLOAD_URL.format(
+            platform = _adjust_protoc_platform(platform),
+            version = PROTOC_VERSION,
+        ),
+        output = platform,
+        integrity = protoc_build["integrity"][PROTOC_VERSION],
+    )
+
+def _emit_platform_entry(platform, protoc_build):
+    return '    "{platform}": [\n{specs}\n    ],'.format(
+        platform = platform,
+        specs = "\n".join([
+            '        "%s",' % s
+            for s in protoc_build["exec_compat"]
+        ]),
+    )
+
+def _generate_protoc_platforms(repository_ctx, builds):
+    content = ["PROTOC_PLATFORMS = {"]
+    content.extend([_emit_platform_entry(p, b) for p, b in builds])
+    content.append("}\n")
+
+    repository_ctx.file(
+        "platforms.bzl",
+        content = "\n".join(content),
+        executable = False,
+    )
+
+def _scala_protoc_toolchains_impl(repository_ctx):
+    builds = []
+    build_file_content = ""
+
+    if PROTOC_TOOLCHAIN_ENABLED:
+        platforms = [_default_platform()]
+        platforms += repository_ctx.attr.platforms
+        builds = {p: _platform_build(p) for p in platforms}.items()
+        build_file_content = _PROTOC_TOOLCHAIN_BUILD
+
+    for platform, build in builds:
+        _download_build(repository_ctx, platform, build)
+
+    _generate_protoc_platforms(repository_ctx, builds)
+
+    # Always generate a root package, even if it's empty, to ensure
+    # `register_toolchains("@rules_scala_protoc_toolchains//:all")` works.
+    repository_ctx.file(
+        "BUILD",
+        content = build_file_content,
+        executable = False,
+    )
+
+scala_protoc_toolchains = repository_rule(
+    implementation = _scala_protoc_toolchains_impl,
+    doc = (
+        "Prepares the prebuilt protoc toolchain used by " +
+        "`--incompatible_enable_proto_toolchain_resolution`"
+    ),
+    attrs = {
+        "platforms": attr.string_list(
+            doc = (
+                "Operating system and architecture identifiers for " +
+                "prebuilt protocol compiler releases, taken from " +
+                "protocolbuffers/protobuf releases file name suffixes. If " +
+                "unspecified, will use the identifier matching the " +
+                "`HOST_CONSTRAINTS` from `@platforms//host:constraints.bzl`." +
+                " Only takes effect when" +
+                "`--incompatible_enable_proto_toolchain_resolution` is " +
+                "`True`."
+            ),
+        ),
+    },
+)
+
+_PROTOC_TOOLCHAIN_BUILD = """load(":platforms.bzl", "PROTOC_PLATFORMS")
+load(
+    "@com_google_protobuf//bazel/toolchains:proto_toolchain.bzl",
+    "proto_toolchain",
+)
+
+[
+    proto_toolchain(
+        name = platform,
+        exec_compatible_with = specs,
+        proto_compiler = ":%s/bin/protoc%s" % (
+            platform, ".exe" if platform.startswith("win") else ""
+        ),
+    )
+    for platform, specs in PROTOC_PLATFORMS.items()
+]
+""".format(protoc_toolchain_type = PROTOC_TOOLCHAIN_TYPE)
