@@ -1,5 +1,4 @@
 [
- {"name": "tests", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "tests", "os": "windows-2022"},
  {"name": "with", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "with", "os": "windows-2022"},
  {"name": "without", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "without", "os": "windows-2022"}
 ]

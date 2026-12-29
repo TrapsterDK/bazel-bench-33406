@@ -8,7 +8,7 @@ for p in "$@"; do
   git apply "$D/$p.patch" || exit 1
 done
 bz build //src:bazel || exit 1
-cp -L bazel-bin/src/bazel.exe /c/race-bazel.exe || exit 1
+cp -L bazel-bin/src/bazel /c/race-bazel.exe || exit 1
 bz shutdown
 cp -r "$D/race" /c/race && cd /c/race || exit 1
 race() {

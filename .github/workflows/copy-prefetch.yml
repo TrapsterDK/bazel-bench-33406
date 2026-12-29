@@ -62,3 +62,10 @@ jobs:
         shell: bash
         working-directory: bazel
         run: bash "../bench/copy-prefetch/${{ matrix.script }}.sh"
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.script != 'tests'
+        with:
+          name: bazel-${{ matrix.name }}
+          path: C:\race-bazel.exe
+          if-no-files-found: ignore
+          retention-days: 3
