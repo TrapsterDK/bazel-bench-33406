@@ -1,0 +1,159 @@
+//! A mutational stage.
+//!
+//! A port of LibAFL's `perform_mutational`, the loop behind its `StdMutationalStage` and `StdPowerMutationalStage`.
+
+use libafl::{
+    HasMetadata,
+    corpus::{Corpus, CorpusId},
+    mutators::{MutationResult, Mutator},
+    schedulers::{TestcaseScore, testcase_score::CorpusPowerTestcaseScore},
+    stages::mutational::DEFAULT_MUTATIONAL_MAX_ITERATIONS,
+    state::{HasCorpus, HasRand},
+};
+use libafl_bolts::{nonzero, rands::Rand};
+
+use crate::fuzzer::Error;
+
+/// How many mutations a stage makes of an entry.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Iterations {
+    /// 1 to 128 at random, as `StdMutationalStage` does.
+    Random,
+    /// The entry's power score, as `StdPowerMutationalStage` does.
+    Power,
+}
+
+/// A stage mutating one corpus entry at a time.
+#[derive(Debug)]
+pub(super) struct MutationalStage<M> {
+    mutator: M,
+    iterations: Iterations,
+    /// The entry being mutated, and how many mutations are left.
+    current: Option<(CorpusId, usize)>,
+}
+
+impl<M> MutationalStage<M> {
+    pub(super) fn new(mutator: M, iterations: Iterations) -> Self {
+        Self {
+            mutator,
+            iterations,
+            current: None,
+        }
+    }
+
+    /// Start mutating corpus entry `id`.
+    pub(super) fn start<I, S>(&mut self, state: &mut S, id: CorpusId) -> Result<(), Error>
+    where
+        S: HasCorpus<I> + HasMetadata + HasRand,
+    {
+        let iterations = match self.iterations {
+            Iterations::Random => {
+                1 + state
+                    .rand_mut()
+                    .below(nonzero!(DEFAULT_MUTATIONAL_MAX_ITERATIONS))
+            }
+            Iterations::Power => {
+                let mut testcase = state.corpus().get(id)?.borrow_mut();
+                CorpusPowerTestcaseScore::compute(state, &mut testcase)? as usize
+            }
+        };
+        self.current = Some((id, iterations));
+        Ok(())
+    }
+
+    /// The next mutation of the entry, or `None` once they're all done.
+    pub(super) fn next<I, S>(&mut self, state: &mut S) -> Result<Option<I>, Error>
+    where
+        I: Clone,
+        M: Mutator<I, S>,
+        S: HasCorpus<I>,
+    {
+        while let Some((id, left)) = &mut self.current {
+            if *left == 0 {
+                self.current = None;
+                break;
+            }
+            *left -= 1;
+            let mut input = state.corpus().cloned_input_for_id(*id)?;
+            // A mutation that changed nothing isn't run.
+            if self.mutator.mutate(state, &mut input)? == MutationResult::Mutated {
+                return Ok(Some(input));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Tell the mutator what the execution of the last mutation added to the corpus.
+    pub(super) fn post_exec<I, S>(
+        &mut self,
+        state: &mut S,
+        added: Option<CorpusId>,
+    ) -> Result<(), Error>
+    where
+        M: Mutator<I, S>,
+    {
+        self.mutator.post_exec(state, added)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use libafl::{
+        corpus::{InMemoryCorpus, Testcase},
+        inputs::BytesInput,
+        state::StdState,
+    };
+    use libafl_bolts::{Named, rands::StdRand};
+
+    use super::*;
+
+    /// A mutator whose mutations change nothing.
+    struct Unchanged;
+
+    impl Named for Unchanged {
+        fn name(&self) -> &Cow<'static, str> {
+            &Cow::Borrowed("Unchanged")
+        }
+    }
+
+    impl<S> Mutator<BytesInput, S> for Unchanged {
+        fn mutate(
+            &mut self,
+            _state: &mut S,
+            _input: &mut BytesInput,
+        ) -> Result<MutationResult, libafl::Error> {
+            Ok(MutationResult::Skipped)
+        }
+
+        fn post_exec(
+            &mut self,
+            _state: &mut S,
+            _new_corpus_id: Option<CorpusId>,
+        ) -> Result<(), libafl::Error> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn mutations_that_change_nothing_are_not_run() {
+        let mut state = StdState::new(
+            StdRand::with_seed(1),
+            InMemoryCorpus::<BytesInput>::new(),
+            InMemoryCorpus::<BytesInput>::new(),
+            &mut (),
+            &mut (),
+        )
+        .unwrap();
+        let id = state
+            .corpus_mut()
+            .add(Testcase::new(BytesInput::new(b"entry".to_vec())))
+            .unwrap();
+
+        let mut stage = MutationalStage::new(Unchanged, Iterations::Random);
+        stage.start(&mut state, id).unwrap();
+        assert_eq!(stage.next(&mut state).unwrap(), None);
+    }
+}
