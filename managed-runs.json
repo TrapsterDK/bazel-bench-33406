@@ -1,18 +1,30 @@
 [
  {
-  "name": "flutter-dev-root-pairs",
-  "ref": "upstream-test/managed-flutter-dev-root",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "cp -r . ../fixed && git fetch -q --depth 1 https://github.com/aran/rules_flutter e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2 && git checkout -q FETCH_HEAD -- flutter/private/flutter_dev_root_repo.bzl && git diff --cached --stat && cp -r . ../base\nfor w in fixed base; do (cd ../$w && bazel build //flutter/pub && bazel build --nobuild //flutter/pub && bazel shutdown) 2>&1 | grep -E 'Analyzed|ERROR'; done\nfor i in 1 2 3 4 5 6 7 8 9 10; do for w in fixed base; do cd ../$w; TIMEFORMAT=\"$w analysis %R s\"; time bazel build --nobuild //flutter/pub 2>&1 | grep -iE 'analyzed|error'; bazel shutdown; done; done"
+  "name": "scala-9.3.3-v23-fixed",
+  "os": "windows-2022",
+  "ref": "upstream-test/managed-scala-coverage-fixed",
+  "bazel": "9.3.3",
+  "commands": "bash probe-2063.sh v23 default --enable_runfiles\nbash probe-2063.sh bundled default"
  },
  {
-  "name": "flutter-dev-root-pairs",
-  "ref": "upstream-test/managed-flutter-dev-root",
-  "os": "macos-15-intel",
-  "dir": ".",
-  "bazel": "",
-  "commands": "cp -r . ../fixed && git fetch -q --depth 1 https://github.com/aran/rules_flutter e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2 && git checkout -q FETCH_HEAD -- flutter/private/flutter_dev_root_repo.bzl && git diff --cached --stat && cp -r . ../base\nfor w in fixed base; do (cd ../$w && bazel build //flutter/pub && bazel build --nobuild //flutter/pub && bazel shutdown) 2>&1 | grep -E 'Analyzed|ERROR'; done\nfor i in 1 2 3 4 5 6 7 8 9 10; do for w in fixed base; do cd ../$w; TIMEFORMAT=\"$w analysis %R s\"; time bazel build --nobuild //flutter/pub 2>&1 | grep -iE 'analyzed|error'; bazel shutdown; done; done"
+  "name": "scala-9.3.3-v23-base",
+  "os": "windows-2022",
+  "ref": "upstream-test/managed-scala-coverage-base",
+  "bazel": "9.3.3",
+  "commands": "bash probe-2063.sh v23 default --enable_runfiles\nbash probe-2063.sh bundled default"
+ },
+ {
+  "name": "scala-8.9.0-fixed",
+  "os": "windows-2022",
+  "ref": "upstream-test/managed-scala-coverage-fixed",
+  "bazel": "8.9.0",
+  "commands": "bash probe-2063.sh v23 default --enable_runfiles\nbash probe-2063.sh bundled default --enable_runfiles"
+ },
+ {
+  "name": "scala-7.7.1-analysis",
+  "os": "windows-2022",
+  "ref": "upstream-test/managed-scala-coverage-fixed",
+  "bazel": "7.7.1",
+  "commands": "bazel test --lockfile_mode=update //test/coverage_windows_launcher:coverage_launcher_test //test/coverage_windows_launcher:no_coverage_launcher_test\ngit fetch -q --depth 1 origin upstream-test/managed-scala-coverage-base && git checkout -q FETCH_HEAD -- scala src && bazel test --lockfile_mode=update //test/coverage_windows_launcher:coverage_launcher_test //test/coverage_windows_launcher:no_coverage_launcher_test"
  }
 ]
