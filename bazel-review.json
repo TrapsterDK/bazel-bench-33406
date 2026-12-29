@@ -1,4 +1,6 @@
 [
  {"name": "worker windows-2022, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-windows", "os": "windows-2022"},
- {"name": "cache of linked repos windows-2022", "repo": "bazelbuild/bazel", "base": "d93fcde236de02781f61b6a963425c1427e8dbbf", "script": "cache-linked", "os": "windows-2022"}
+ {"name": "limits of the repo contents cache, cache", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-cache", "os": "ubuntu-24.04"},
+ {"name": "limits of the repo contents cache, callers of the cache", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-callers", "os": "ubuntu-24.04"},
+ {"name": "limits of the repo contents cache, integration tests", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-python", "os": "ubuntu-24.04"}
 ]

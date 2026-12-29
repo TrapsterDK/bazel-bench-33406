@@ -1,0 +1,125 @@
+"""Removes one fix from the Bazel checkout in the current directory, or lists all of them."""
+
+import sys
+
+CACHE = 'src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java'
+UNREPORTED = 'src/main/java/com/google/devtools/build/lib/bazel/repository/cache/UnreportedFreeSpace.java'
+MODULE = 'src/main/java/com/google/devtools/build/lib/bazel/BazelRepositoryModule.java'
+FETCH = 'src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryFetchFunction.java'
+DOWNLOAD = 'src/main/java/com/google/devtools/build/lib/bazel/repository/downloader/DownloadManager.java'
+DISPATCHER = 'src/main/java/com/google/devtools/build/lib/runtime/BlazeCommandDispatcher.java'
+
+IDLE_TASK = """        if (minFreeSpace > 0) {
+          env.addIdleTask(
+              repositoryCache.getRepoContentsCache().createFreeSpaceIdleTask(minFreeSpace));
+        }
+"""
+LOCKED = """              "interrupted while waiting for the lock on the repo contents cache", e);
+        }
+"""
+FREE_SPACE = """  private boolean freeSpace(long minFreeSpace) throws InterruptedException, IOException {
+    root.createDirectoryAndParents();
+"""
+KEPT_BY_CHECK = """        if (leasedAtStart.contains(entry.candidate().id()) || isLinked(entry.candidate())) {
+"""
+LEASED = """    if (leased.contains(candidate.id())) {
+      return 0;
+    }
+"""
+
+# Name: (file, [(old text, new text)]).
+MUTATIONS = {
+    'size-limit-deletes-linked': (CACHE, [('          || isLinked(entry.candidate())\n', '')]),
+    'free-space-deletes-linked': (
+        CACHE, [(KEPT_BY_CHECK, KEPT_BY_CHECK.replace(' || isLinked(entry.candidate())', ''))]),
+    'free-space-measures-leased': (
+        CACHE, [(KEPT_BY_CHECK, KEPT_BY_CHECK.replace('leasedAtStart.contains(entry.candidate().id()) || ', ''))]),
+    'free-space-deletes-leased': (
+        CACHE, [(KEPT_BY_CHECK, KEPT_BY_CHECK.replace('leasedAtStart.contains(entry.candidate().id()) || ', '')),
+                (LEASED, '')]),
+    'free-space-does-nothing': (
+        CACHE, [(FREE_SPACE, FREE_SPACE + '    if (minFreeSpace > 0) {\n      return true;\n    }\n')]),
+    'free-space-ignores-what-is-free': (
+        CACHE, [('    if (unreportedFreeSpace.missing(minFreeSpace, usableSpace.of(root)) == 0) {\n', '    if (minFreeSpace < 0) {\n'),
+                ('      if (missing == 0) {\n        return true;\n      }\n      logger', '      logger')]),
+    'free-space-keeps-trash': (
+        CACHE, [('      // An interrupted garbage collection may have left enough there.\n      deleteTrash(trashDir);\n', '')]),
+    'free-space-deletes-trash-last': (
+        CACHE, [('        // A new command interrupts this, so free the space of each entry before the next one.\n        deleteTrash(trashDir);\n', '')]),
+    'free-space-follows-trash-symlink': (
+        CACHE, [('      if (!isOwnDirectory(trashDir)) {\n        return true;\n      }\n', '')]),
+    'recorded-inputs-deleted-first': (
+        CACHE, [('    boolean moved = deleteEntryIfMovable(candidate, trashDir);\n',
+                 '    deleteEntry(candidate, trashDir);\n    boolean moved = !candidate.contentsDir().exists();\n')]),
+    'contents-moved-first': (
+        CACHE, [('    candidate.recordedInputsFile().renameTo(stagedInputs);\n', ''),
+                ('      stagedInputs.renameTo(candidate.recordedInputsFile());\n', ''),
+                ('      stagedInputs.delete();\n', '      candidate.recordedInputsFile().delete();\n')]),
+    'unmoved-counts-as-freed': (CACHE, [('    return moved ? entry.size() : 0;\n', '    return entry.size();\n')]),
+    'unknown-space-is-a-full-disk': (
+        CACHE, [('    if (usable == 0 && file.getTotalSpace() == 0) {\n', '    if (usable < 0) {\n')]),
+    'freed-by-others-ignored': (CACHE, [('    return usable >= minFreeSpace ? 0 : Math', '    return Math')]),
+    'no-check-when-added': (
+        CACHE, [('    recordLink(repoName, newEntry);\n    freeSpaceDuringCommand();\n', '    recordLink(repoName, newEntry);\n')]),
+    'never-gives-up': (CACHE, [('      if (!nothingLeftToDelete) {\n', '      if (minFreeSpace > 0) {\n')]),
+    'keeps-used-within-two-hours': (
+        CACHE, [(KEPT_BY_CHECK, KEPT_BY_CHECK.replace(
+            ')) {\n', ')\n            || entry.mtimeNanos() > (System.currentTimeMillis() - 7_200_000L) * 1_000_000L) {\n'))]),
+    'two-servers-at-once': (
+        CACHE, [('        FileSystemLock.tryGet(root.getChild(FREE_SPACE_LOCK_PATH), LockMode.EXCLUSIVE)) {\n',
+                 '        FileSystemLock.get(root.getChild("other"), LockMode.SHARED)) {\n')]),
+    'late-space-not-counted': (UNREPORTED, [('    return missing - bytes;\n', '    return missing;\n')]),
+    'late-space-counted-if-it-grew': (UNREPORTED, [('usable > usableAtStart ? 0 : ', '')]),
+    'late-space-not-capped': (UNREPORTED, [('Math.min(unreported, deleted)', 'unreported')]),
+    'late-space-capped-by-usable': (
+        UNREPORTED, [('Math.min(unreported, deleted)', 'Math.min(unreported, Math.min(deleted, usable))')]),
+    'idle-task-added-after-lock': (MODULE, [(IDLE_TASK, ''), (LOCKED, LOCKED + IDLE_TASK)]),
+    'no-idle-task': (MODULE, [(IDLE_TASK, '')]),
+    'links-not-released': (
+        MODULE, [('        forgetLinksOfUndefinedRepos(skyframeExecutor.getEvaluator());\n',
+                  '        if (skyframeExecutor.getEvaluator() == null) {\n'
+                  '          forgetLinksOfUndefinedRepos(skyframeExecutor.getEvaluator());\n        }\n')]),
+    'values-kept': (
+        MODULE, [('            k.functionName().equals(SkyFunctions.REPOSITORY_DIRECTORY)\n',
+                  '            k.functionName() == null\n')]),
+    'no-check-before-fetch': (FETCH, [('      repoContentsCache.freeSpaceDuringCommand();\n', '')]),
+    'no-check-before-download': (
+        DOWNLOAD, [('    freeSpaceCheck.run();\n    for (int attempt', '    for (int attempt')]),
+    'no-check-after-download': (DOWNLOAD, [('            freeSpaceCheck.run();\n', '')]),
+    'no-checks-during-command': (
+        CACHE, [('    if (minFreeSpace <= 0 || root == null) {\n', '    if (minFreeSpace != 0 || root == null) {\n')]),
+    'invalid-options-keep-idle-tasks': (
+        DISPATCHER, [('    return parseResults.detailedExitCode().isSuccess()\n', '    return parseResults != null\n')]),
+}
+
+
+def exit_site(text, index):
+  """Drops the idle tasks at one of the places where a command fails early."""
+  marker = 'result = earlyExitResult('
+  parts = text.split(marker)
+  assert len(parts) == 7, len(parts)
+  exit_code = parts[index].split(', parseResults')[0]
+  parts[index] = exit_code + ')' + parts[index].split('env)', 1)[1]
+  before = marker.join(parts[:index])
+  return before + 'result = BlazeCommandResult.detailedExitCode(' + marker.join(parts[index:])
+
+
+def main():
+  name = sys.argv[1]
+  if name.startswith('early-exit-'):
+    path = DISPATCHER
+    with open(path) as f:
+      text = exit_site(f.read(), int(name.removeprefix('early-exit-')))
+  else:
+    path, edits = MUTATIONS[name]
+    with open(path) as f:
+      text = f.read()
+    for old, new in edits:
+      assert text.count(old) == 1, (name, text.count(old), old)
+      text = text.replace(old, new)
+  with open(path, 'w') as f:
+    f.write(text)
+
+
+if __name__ == '__main__':
+  main()

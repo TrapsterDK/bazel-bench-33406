@@ -1,0 +1,82 @@
+diff --git a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
+index 7bfa7800f17..d88ed5e5980 100644
+--- a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
++++ b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
+@@ -899,8 +899,9 @@ class RepoContentsCacheTest(test_base.TestBase):
+   def testWorkerRestartedAfterTheDiskWasLow(self):
+     args, old_entry = self.startWorkerThatUsesRepo()
+ 
+-    # No disk has this much free space, so another server deletes all entries it
+-    # doesn't link, also the JDK that the idle workers of this one run from.
++    # No disk has this much free space, so another server, which doesn't link
++    # these entries, deletes them all, also the JDK that the idle workers of
++    # this one run from.
+     other_dir = self.ScratchDir('other')
+     self.ScratchFile('other/MODULE.bazel')
+     self.CopyFile(self.Path('.bazelrc'), 'other/.bazelrc')
+@@ -908,7 +909,8 @@ class RepoContentsCacheTest(test_base.TestBase):
+         ['help', '--repo_contents_cache_gc_min_free_space=1000000T'],
+         cwd=other_dir,
+     )
+-    self.waitUntil(lambda: not os.path.exists(old_entry))
++    self.waitUntil(lambda: not self.hasCacheEntry())
++    self.assertFalse(os.path.exists(old_entry))
+ 
+     self.assertWorkerUsesNewRepo(args)
+ 
+@@ -1160,12 +1162,13 @@ class RepoContentsCacheTest(test_base.TestBase):
+     # The command may add entries of other repos that it needs itself.
+     self.assertFalse(os.path.exists(cached_repo[0]))
+ 
+-  def testGc_minFreeSpace_afterOptionParsingFailed(self):
++  def testGc_minFreeSpace_afterTheRepoOfAStarlarkFlagWasNotFetched(self):
+     self.ScratchFile(
+         'MODULE.bazel',
+         [
+             'repo = use_repo_rule("//:repo.bzl", "repo")',
+             'repo(name = "my_repo")',
++            'repo(name = "flags", error = "No space left on device")',
+         ],
+     )
+     self.ScratchFile('BUILD.bazel')
+@@ -1173,9 +1176,14 @@ class RepoContentsCacheTest(test_base.TestBase):
+         'repo.bzl',
+         [
+             'def _repo_impl(rctx):',
++            '  if rctx.attr.error:',
++            '    fail(rctx.attr.error)',
+             '  rctx.file("BUILD", "filegroup(name=\'haha\')")',
+             '  return rctx.repo_metadata(reproducible=True)',
+-            'repo = repository_rule(_repo_impl)',
++            'repo = repository_rule(',
++            '  _repo_impl,',
++            '  attrs = {"error": attr.string()},',
++            ')',
+         ],
+     )
+     self.RunBazel(['build', '@my_repo//:haha'])
+@@ -1184,20 +1192,19 @@ class RepoContentsCacheTest(test_base.TestBase):
+     # The server that fetched the repo would keep it.
+     self.RunBazel(['shutdown'])
+ 
+-    # The command fails while it parses its options, before it fetches a repo,
+-    # which would check the free space too. If nothing checked it, a full disk
+-    # that makes option parsing fail would stay full.
++    # The command fails while it parses its options. If the check didn't run
++    # then, the disk would stay full and every other attempt fail as well.
+     exit_code, _, stderr = self.RunBazel(
+         [
+             'build',
+             '--repo_contents_cache_gc_min_free_space=1000000T',
+-            '--//:undefined=1',
++            '--@flags//:flag=1',
+             '@my_repo//:haha',
+         ],
+         allow_failure=True,
+     )
+     self.assertNotEqual(exit_code, 0)
+-    self.assertIn('Error loading option //:undefined', '\n'.join(stderr))
++    self.assertIn('No space left on device', '\n'.join(stderr))
+     # Other entries can stay: on Windows, the tests set --python_path, an alias
+     # of a flag in rules_python, so this server links the entry of that repo.
+     self.waitUntil(lambda: not os.path.exists(entry))

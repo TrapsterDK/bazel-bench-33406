@@ -1,0 +1,397 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryFetchFunction.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryFetchFunction.java
+index 59fd79eb704..6ba03271926 100644
+--- a/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryFetchFunction.java
++++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryFetchFunction.java
+@@ -41,12 +41,10 @@ import com.google.devtools.build.lib.cmdline.RepositoryMapping;
+ import com.google.devtools.build.lib.cmdline.RepositoryName;
+ import com.google.devtools.build.lib.cmdline.StarlarkThreadContext;
+ import com.google.devtools.build.lib.events.Event;
+-import com.google.devtools.build.lib.events.ExtendedEventHandler;
+ import com.google.devtools.build.lib.pkgcache.PathPackageLocator;
+ import com.google.devtools.build.lib.profiler.Profiler;
+ import com.google.devtools.build.lib.profiler.ProfilerTask;
+ import com.google.devtools.build.lib.profiler.SilentCloseable;
+-import com.google.devtools.build.lib.repository.RepoContentsMovedEvent;
+ import com.google.devtools.build.lib.repository.RepositoryFailedEvent;
+ import com.google.devtools.build.lib.repository.RepositoryFetchProgress;
+ import com.google.devtools.build.lib.rules.repository.RepoRecordedInput;
+@@ -76,7 +74,6 @@ import com.google.devtools.build.skyframe.WorkerSkyKeyComputeState;
+ import java.io.IOException;
+ import java.util.Optional;
+ import java.util.concurrent.CancellationException;
+-import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.ExecutionException;
+ import java.util.function.Supplier;
+ import javax.annotation.Nullable;
+@@ -97,10 +94,6 @@ public final class RepositoryFetchFunction implements SkyFunction {
+   private final Supplier<ImmutableMap<String, String>> repoEnvSupplier;
+   private final Supplier<ImmutableMap<String, String>> nonstrictRepoEnvSupplier;
+ 
+-  /** The directory with the contents of each repo when this server last set it up. */
+-  private final ConcurrentHashMap<RepositoryName, PathFragment> contentsOfRepo =
+-      new ConcurrentHashMap<>();
+-
+   private double timeoutScaling = 1.0;
+   @Nullable private DownloadManager downloadManager;
+   @Nullable private ProcessWrapper processWrapper = null;
+@@ -176,11 +169,7 @@ public final class RepositoryFetchFunction implements SkyFunction {
+         }
+         case RepoDefinitionValue.RepoOverride(PathFragment repoPath) -> {
+           repoContentsCache.forgetLink(repositoryName.getName());
+-          return reportMovedContents(
+-              setupOverride(repoPath, env, repoRoot, repositoryName),
+-              repositoryName,
+-              repoRoot,
+-              env.getListener());
++          return setupOverride(repoPath, env, repoRoot, repositoryName);
+         }
+         case RepoDefinitionValue.Found(RepoDefinition rd) -> {
+           repoDefinition = rd;
+@@ -196,12 +185,8 @@ public final class RepositoryFetchFunction implements SkyFunction {
+               "starlark-repository-" + repositoryName.getName(),
+               (workerEnv) -> {
+                 var value =
+-                    reportMovedContents(
+-                        computeInternal(
+-                            workerEnv, repositoryName, starlarkSemantics, repoRoot, repoDefinition),
+-                        repositoryName,
+-                        repoRoot,
+-                        workerEnv.getListener());
++                    computeInternal(
++                        workerEnv, repositoryName, starlarkSemantics, repoRoot, repoDefinition);
+                 // An ongoing progress event has no matching finished event if computeInternal
+                 // returns null for deps in error, or finds the repo up to date after the
+                 // CancellationException retry below. A null return is final because the worker
+@@ -229,35 +214,6 @@ public final class RepositoryFetchFunction implements SkyFunction {
+     }
+   }
+ 
+-  /**
+-   * Posts a {@link RepoContentsMovedEvent} if the repo has been set up and its contents are in
+-   * another directory than the last time.
+-   *
+-   * @param value the result of setting up the repo, which this returns
+-   */
+-  @Nullable
+-  private RepositoryDirectoryValue reportMovedContents(
+-      @Nullable RepositoryDirectoryValue value,
+-      RepositoryName repositoryName,
+-      Path repoRoot,
+-      ExtendedEventHandler listener) {
+-    if (!(value instanceof Success)) {
+-      return value;
+-    }
+-    PathFragment contents;
+-    try {
+-      contents = repoRoot.readSymbolicLink();
+-    } catch (IOException e) {
+-      // Not a symlink, so the contents are in place.
+-      contents = repoRoot.asFragment();
+-    }
+-    PathFragment previousContents = contentsOfRepo.put(repositoryName, contents);
+-    if (previousContents != null && !previousContents.equals(contents)) {
+-      listener.post(new RepoContentsMovedEvent(repositoryName));
+-    }
+-    return value;
+-  }
+-
+   /**
+    * The actual SkyFunction logic, run in a worker thread. Note that, although the worker thread
+    * never sees Skyframe restarts, {@code env.valuesMissing()} can still be true due to deps in
+diff --git a/src/main/java/com/google/devtools/build/lib/repository/BUILD b/src/main/java/com/google/devtools/build/lib/repository/BUILD
+index 8d06d1db152..65ffdc63fc5 100644
+--- a/src/main/java/com/google/devtools/build/lib/repository/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/repository/BUILD
+@@ -14,7 +14,6 @@ filegroup(
+ java_library(
+     name = "repository_events",
+     srcs = [
+-        "RepoContentsMovedEvent.java",
+         "RepositoryFailedEvent.java",
+         "RepositoryFetchProgress.java",
+     ],
+diff --git a/src/main/java/com/google/devtools/build/lib/repository/RepoContentsMovedEvent.java b/src/main/java/com/google/devtools/build/lib/repository/RepoContentsMovedEvent.java
+deleted file mode 100644
+index c6519e63bf9..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/repository/RepoContentsMovedEvent.java
++++ /dev/null
+@@ -1,24 +0,0 @@
+-// Copyright 2026 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-package com.google.devtools.build.lib.repository;
+-
+-import com.google.devtools.build.lib.cmdline.RepositoryName;
+-import com.google.devtools.build.lib.events.ExtendedEventHandler.Postable;
+-
+-/**
+- * Posted when a repo is set up and its contents are in another directory than the last time this
+- * server set it up, for example because the repo contents cache deleted the old directory or a
+- * forced fetch added a new one. Processes that outlive a command may still use the old directory.
+- */
+-public record RepoContentsMovedEvent(RepositoryName repo) implements Postable {}
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/BUILD b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+index 649444f9ec4..01e9692d965 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+@@ -126,7 +126,6 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/exec:spawn_strategy_registry",
+         "//src/main/java/com/google/devtools/build/lib/exec/local",
+         "//src/main/java/com/google/devtools/build/lib/exec/local:options",
+-        "//src/main/java/com/google/devtools/build/lib/repository:repository_events",
+         "//src/main/java/com/google/devtools/build/lib/runtime:blaze_command_cluster",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:linux_sandbox_util",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:sandbox_options",
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/Worker.java b/src/main/java/com/google/devtools/build/lib/worker/Worker.java
+index e927951ffab..2709da26d1a 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/Worker.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/Worker.java
+@@ -141,14 +141,6 @@ public abstract class Worker {
+     status.maybeUpdateStatus(WorkerProcessStatus.Status.ALIVE);
+   }
+ 
+-  /**
+-   * Marks this worker as invalid, so that it can finish its current request but isn't used for
+-   * another one.
+-   */
+-  void retire() {
+-    status.maybeUpdateStatus(WorkerProcessStatus.Status.PENDING_KILL_DUE_TO_UNKNOWN);
+-  }
+-
+   /**
+    * Destroys this worker. Once this has been called, we assume it's safe to clean up related
+    * directories.
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerModule.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerModule.java
+index f7df68673fe..153f128362a 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerModule.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerModule.java
+@@ -20,7 +20,6 @@ import com.google.common.base.Preconditions;
+ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.ImmutableSet;
+-import com.google.common.eventbus.Subscribe;
+ import com.google.devtools.build.lib.buildtool.BuildRequest;
+ import com.google.devtools.build.lib.buildtool.BuildResult;
+ import com.google.devtools.build.lib.events.Event;
+@@ -28,7 +27,6 @@ import com.google.devtools.build.lib.exec.ExecutionOptions;
+ import com.google.devtools.build.lib.exec.SpawnStrategyRegistry;
+ import com.google.devtools.build.lib.exec.local.LocalEnvProvider;
+ import com.google.devtools.build.lib.exec.local.LocalExecutionOptions;
+-import com.google.devtools.build.lib.repository.RepoContentsMovedEvent;
+ import com.google.devtools.build.lib.runtime.BlazeModule;
+ import com.google.devtools.build.lib.runtime.BlazeWorkspace;
+ import com.google.devtools.build.lib.runtime.CommandEnvironment;
+@@ -249,25 +247,6 @@ public class WorkerModule extends BlazeModule {
+         new WorkerSpawnStrategy(spawnRunner, executionOptions), "worker");
+   }
+ 
+-  /**
+-   * Replaces all workers, since one of them may run from the old contents of the repo, for example
+-   * from a JDK, and they can be deleted at any time. The key of the worker is the same if the new
+-   * contents are, because it has the paths in the exec root and not the directories they link to.
+-   *
+-   * <p>Such a worker can still be active: if a command is interrupted, a sandboxed worker finishes
+-   * its request in the background and returns to the pool during a later command.
+-   *
+-   * <p>This doesn't pick the workers that use the repo. Their keys only have the exec paths of tool
+-   * files, and a tool can use the repo through a symlink in the output tree, or get a path into it
+-   * as an argument.
+-   */
+-  @Subscribe
+-  public void repoContentsMoved(RepoContentsMovedEvent event) {
+-    if (workerPool != null) {
+-      workerPool.retireWorkers();
+-    }
+-  }
+-
+   @Override
+   public void buildComplete(BuildResult result) {
+     WorkerOptions options = env != null ? env.getOptions().getOptions(WorkerOptions.class) : null;
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexerManager.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexerManager.java
+index 20f4883f460..90a9e7ffe68 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexerManager.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexerManager.java
+@@ -39,12 +39,6 @@ public class WorkerMultiplexerManager {
+    */
+   private static final Map<WorkerKey, InstanceInfo> multiplexerInstance = new HashMap<>();
+ 
+-  /**
+-   * Multiplexers that {@link #getInstance} doesn't return anymore, but that still have {@code
+-   * WorkerProxy} objects talking to them.
+-   */
+-  private static final Map<WorkerMultiplexer, InstanceInfo> retiredInstances = new HashMap<>();
+-
+   private WorkerMultiplexerManager() {}
+ 
+   /**
+@@ -88,37 +82,6 @@ public class WorkerMultiplexerManager {
+     for (InstanceInfo m : multiplexerInstance.values()) {
+       m.workerMultiplexer.setReporter(reporter);
+     }
+-    for (WorkerMultiplexer m : retiredInstances.keySet()) {
+-      m.setReporter(reporter);
+-    }
+-  }
+-
+-  /**
+-   * Makes the next {@link #getInstance} call for the key create a new multiplexer. The given one is
+-   * destroyed when its last {@code WorkerProxy} is removed.
+-   */
+-  static synchronized void retireInstance(WorkerKey key, WorkerMultiplexer multiplexer) {
+-    InstanceInfo instanceInfo = multiplexerInstance.get(key);
+-    // Another proxy of the same multiplexer may have retired it already.
+-    if (instanceInfo != null && instanceInfo.getWorkerMultiplexer() == multiplexer) {
+-      multiplexerInstance.remove(key);
+-      retiredInstances.put(multiplexer, instanceInfo);
+-    }
+-  }
+-
+-  /** Removes a {@code WorkerProxy} that talks to the given multiplexer, which may be retired. */
+-  static synchronized void removeInstance(WorkerKey key, WorkerMultiplexer multiplexer)
+-      throws UserExecException {
+-    InstanceInfo instanceInfo = retiredInstances.get(multiplexer);
+-    if (instanceInfo == null) {
+-      removeInstance(key);
+-      return;
+-    }
+-    instanceInfo.decreaseRefCount();
+-    if (instanceInfo.getRefCount() == 0) {
+-      multiplexer.destroyMultiplexer();
+-      retiredInstances.remove(multiplexer);
+-    }
+   }
+ 
+   /** Removes a {@code WorkerProxy} instance and reference count since it is no longer in use. */
+@@ -204,10 +167,6 @@ public class WorkerMultiplexerManager {
+       i.workerMultiplexer.destroyMultiplexer();
+     }
+     multiplexerInstance.clear();
+-    for (WorkerMultiplexer m : retiredInstances.keySet()) {
+-      m.destroyMultiplexer();
+-    }
+-    retiredInstances.clear();
+   }
+ 
+   /** Injects a given WorkerMultiplexer into the instance map with refcount 0. For testing only. */
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+index d9b14cfb8cc..b309e0044a9 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+@@ -64,12 +64,6 @@ public interface WorkerPool {
+   ImmutableSet<Integer> evictWorkers(ImmutableSet<Integer> workerIdsToEvict)
+       throws InterruptedException;
+ 
+-  /**
+-   * Makes sure that no action that borrows a worker from now on gets a process that exists already.
+-   * Destroys the idle workers, and each active one when it is returned. Doesn't shrink the pool.
+-   */
+-  void retireWorkers();
+-
+   /** Returns the idle workers in the pool (note that these workers can still become active). */
+   ImmutableSet<Integer> getIdleWorkers() throws InterruptedException;
+ 
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+index 880b9451072..25df6aba979 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+@@ -106,13 +106,6 @@ public class WorkerPoolImpl implements WorkerPool {
+     return workerIdsToEvict.stream().filter(evictedWorkerIds::contains).collect(toImmutableSet());
+   }
+ 
+-  @Override
+-  public void retireWorkers() {
+-    for (WorkerKeyPool pool : pools.values()) {
+-      pool.retireWorkers();
+-    }
+-  }
+-
+   @Override
+   public ImmutableSet<Integer> getIdleWorkers() throws InterruptedException {
+     return pools.values().stream()
+@@ -225,9 +218,6 @@ public class WorkerPoolImpl implements WorkerPool {
+ 
+     private final Set<Worker> activeSet = new HashSet<>();
+ 
+-    /** The active workers that are destroyed when they are returned, without shrinking the pool. */
+-    private final Set<Worker> retiredWorkers = new HashSet<>();
+-
+     public WorkerKeyPool(WorkerKey key, int max) {
+       this.key = key;
+       this.max = max;
+@@ -251,21 +241,6 @@ public class WorkerPoolImpl implements WorkerPool {
+       return evictedWorkerIds;
+     }
+ 
+-    private synchronized void retireWorkers() {
+-      for (Worker worker : idleWorkers) {
+-        invalidateWorker(worker, /* shouldShrinkPool= */ false);
+-        logger.atInfo().log(
+-            "Destroyed idle %s worker (id %d, key hash %d).",
+-            worker.getWorkerKey().getMnemonic(),
+-            worker.getWorkerId(),
+-            worker.getWorkerKey().hashCode());
+-      }
+-      for (Worker worker : activeSet) {
+-        worker.retire();
+-        retiredWorkers.add(worker);
+-      }
+-    }
+-
+     private synchronized int getNumActive() {
+       return acquired.get();
+     }
+@@ -325,9 +300,7 @@ public class WorkerPoolImpl implements WorkerPool {
+         worker = factory.create(key);
+       }
+ 
+-      synchronized (this) {
+-        activeSet.add(worker);
+-      }
++      activeSet.add(worker);
+       return worker;
+     }
+ 
+@@ -374,10 +347,8 @@ public class WorkerPoolImpl implements WorkerPool {
+                 worker.getWorkerKey().getMnemonic(), worker.getWorkerId()));
+       }
+ 
+-      boolean retired = retiredWorkers.remove(worker);
+-
+       // We don't want to shrink the pool to 0.
+-      if (shouldShrinkPool && !retired && getEffectiveMax() > 1) {
++      if (shouldShrinkPool && getEffectiveMax() > 1) {
+         // When shrinking, there is no effective change in the availability, so there is no need to
+         // signal a waiting thread to proceed.
+         acquired.decrementAndGet();
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerProxy.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerProxy.java
+index 17a470e3d8a..e423a6b283b 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerProxy.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerProxy.java
+@@ -77,16 +77,10 @@ class WorkerProxy extends Worker {
+     workerMultiplexer.createProcess(workDir, clientEnv);
+   }
+ 
+-  @Override
+-  void retire() {
+-    super.retire();
+-    WorkerMultiplexerManager.retireInstance(workerKey, workerMultiplexer);
+-  }
+-
+   @Override
+   synchronized void destroy() {
+     try {
+-      WorkerMultiplexerManager.removeInstance(workerKey, workerMultiplexer);
++      WorkerMultiplexerManager.removeInstance(workerKey);
+     } catch (UserExecException e) {
+       logger.atWarning().withCause(e).log("Exception");
+     }
