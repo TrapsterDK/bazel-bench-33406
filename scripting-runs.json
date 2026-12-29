@@ -1,83 +1,42 @@
 [
  {
-  "name": "PHP-Fuzzer PHP 7.4",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
+  "name": "portable-perl aarch64-macos",
+  "ref": "upstream-test/scripting-ppod",
+  "os": "macos-15",
   "dir": ".",
   "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "7.4"
+  "commands": "./build/build-unix.sh --platform aarch64-macos\ntar tf dist/perl-*-aarch64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-aarch64-macos.tar.xz"
  },
  {
-  "name": "PHP-Fuzzer PHP 8.0",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
+  "name": "portable-perl without aarch64-macos",
+  "ref": "upstream-test/scripting-ppod-without",
+  "os": "macos-15",
   "dir": ".",
   "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "8.0"
+  "commands": "./build/build-unix.sh --platform aarch64-macos\ntar tf dist/perl-*-aarch64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-aarch64-macos.tar.xz"
  },
  {
-  "name": "PHP-Fuzzer PHP 8.1",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
+  "name": "portable-perl x86_64-macos",
+  "ref": "upstream-test/scripting-ppod",
+  "os": "macos-15-intel",
   "dir": ".",
   "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "8.1"
+  "commands": "./build/build-unix.sh --platform x86_64-macos\ntar tf dist/perl-*-x86_64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-x86_64-macos.tar.xz"
  },
  {
-  "name": "PHP-Fuzzer PHP 8.2",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
+  "name": "portable-perl without x86_64-macos",
+  "ref": "upstream-test/scripting-ppod-without",
+  "os": "macos-15-intel",
   "dir": ".",
   "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "8.2"
+  "commands": "./build/build-unix.sh --platform x86_64-macos\ntar tf dist/perl-*-x86_64-macos.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l\n./build/verify-unix.sh --archive dist/perl-*-x86_64-macos.tar.xz"
  },
  {
-  "name": "PHP-Fuzzer PHP 8.3",
-  "ref": "upstream-test/scripting-php",
+  "name": "portable-perl linux",
+  "ref": "upstream-test/scripting-ppod",
   "os": "ubuntu-latest",
   "dir": ".",
   "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit\nvendor/bin/phpstan analyse --no-progress",
-  "php": "8.3"
- },
- {
-  "name": "PHP-Fuzzer PHP 8.4",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
-  "dir": ".",
-  "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "8.4"
- },
- {
-  "name": "PHP-Fuzzer PHP 8.5",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
-  "dir": ".",
-  "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "8.5"
- },
- {
-  "name": "PHP-Fuzzer PHP 8.6",
-  "ref": "upstream-test/scripting-php",
-  "os": "ubuntu-latest",
-  "dir": ".",
-  "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit",
-  "php": "8.6"
- },
- {
-  "name": "PHP-Fuzzer without PHP 8.3",
-  "ref": "upstream-test/scripting-php-without",
-  "os": "ubuntu-latest",
-  "dir": ".",
-  "bazel": "",
-  "commands": "composer install --no-progress\nvendor/bin/phpunit\nvendor/bin/phpstan analyse --no-progress",
-  "php": "8.3"
+  "commands": "./build/build-linux.sh --platform x86_64-linux-gnu --verify\ntar tf dist/perl-*-x86_64-linux-gnu.tar.xz > /tmp/l; echo \"PODMODULES $(grep -ci \"/pod/.*\\.pm$\" /tmp/l)\"; grep \"\\.pod$\" /tmp/l"
  }
 ]
