@@ -1,0 +1,59 @@
+load("@aspect_rules_jest//jest:defs.bzl", "jest_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//npm:defs.bzl", "npm_package")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+
+npm_link_all_packages(name = "node_modules")
+
+# Basic js with 1 npm dep
+js_library(
+    name = "lib",
+    srcs = ["index.js"],
+    deps = [
+        ":node_modules/@aspect-test/a",
+    ],
+)
+
+# Basic npm package wrapping the js
+npm_package(
+    name = "pkg",
+    srcs = [
+        "package.json",
+        ":lib",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# Library of tests
+js_library(
+    name = "test_lib",
+    srcs = glob(["*.spec.js"]),
+    deps = [
+        ":lib",
+        ":node_modules/uvu",
+    ],
+)
+
+# Jest test runners
+jest_test(
+    name = "test_cjs",
+    config = "//:jest.config.cjs",
+    data = [
+        "babel.config.json",
+        ":test_lib",
+    ],
+    node_modules = "//:node_modules",
+)
+
+jest_test(
+    name = "test_esm",
+    config = "//:jest.config.esm",
+    data = [
+        "package.json",  # required for jest to determine this package .js is esm
+        ":test_lib",
+    ],
+    node_modules = "//:node_modules",
+    node_options = [
+        "--experimental-vm-modules",
+    ],
+)

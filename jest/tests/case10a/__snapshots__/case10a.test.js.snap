@@ -1,0 +1,7 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`the config + setup files run 1`] = `42`;
+
+exports[`the config + setup files run 2`] = `true`;
+
+exports[`the config + setup files run 3`] = `true`;
