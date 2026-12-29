@@ -1,0 +1,12 @@
+load("@bazel_skylib//rules:native_binary.bzl", "native_test")
+load("@rules_d//d:defs.bzl", "d_binary")
+
+d_binary(
+    name = "simple",
+    srcs = ["simple.d"],
+)
+
+native_test(
+    name = "simple_as_binary",
+    src = ":simple",
+)
