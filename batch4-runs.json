@@ -1,42 +1,10 @@
 [
  {
-  "name": "scala-sdeps-default",
-  "ref": "upstream-test/batch4-scala-sdeps",
+  "name": "kcov-times",
+  "ref": "upstream-test/batch4-kcov",
   "os": "ubuntu-24.04",
   "dir": ".",
   "bazel": "",
-  "commands": "bazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test\nbazel test --lockfile_mode=update //test/compiler_dependency_tracker/...\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_scala ce436061f31534eb468dcf4e173a07efdc4ed439 && git checkout -q FETCH_HEAD -- src/java/io/bazel/rulesscala/scalac/deps_tracking_reporter\nbazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test\n./lint.sh check"
- },
- {
-  "name": "scala-sdeps-2.12.12",
-  "ref": "upstream-test/batch4-scala-sdeps",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test --repo_env=SCALA_VERSION=2.12.12\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_scala ce436061f31534eb468dcf4e173a07efdc4ed439 && git checkout -q FETCH_HEAD -- src/java/io/bazel/rulesscala/scalac/deps_tracking_reporter\nbazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test --repo_env=SCALA_VERSION=2.12.12"
- },
- {
-  "name": "scala-sdeps-3.3.9",
-  "ref": "upstream-test/batch4-scala-sdeps",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test --repo_env=SCALA_VERSION=3.3.9\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_scala ce436061f31534eb468dcf4e173a07efdc4ed439 && git checkout -q FETCH_HEAD -- src/java/io/bazel/rulesscala/scalac/deps_tracking_reporter\nbazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test --repo_env=SCALA_VERSION=3.3.9"
- },
- {
-  "name": "scala-sdeps-3.10.1",
-  "ref": "upstream-test/batch4-scala-sdeps",
-  "os": "ubuntu-24.04",
-  "dir": ".",
-  "bazel": "",
-  "commands": "bazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test --repo_env=SCALA_VERSION=3.10.1\ngit fetch -q --depth 1 https://github.com/bazel-contrib/rules_scala ce436061f31534eb468dcf4e173a07efdc4ed439 && git checkout -q FETCH_HEAD -- src/java/io/bazel/rulesscala/scalac/deps_tracking_reporter\nbazel test --lockfile_mode=update --extra_toolchains=//test/compiler_dependency_tracker:ast_plus_warn //test/compiler_dependency_tracker/sdeps:sdeps_test --repo_env=SCALA_VERSION=3.10.1"
- },
- {
-  "name": "ts-external",
-  "ref": "upstream-test/batch4-ts-external",
-  "os": "windows-2025",
-  "dir": "e2e/external_dep",
-  "bazel": "",
-  "commands": "bazel test --enable_runfiles //...\ngit fetch -q --depth 1 https://github.com/aspect-build/rules_ts f18190fd5cd5250c509ac29de6974fbb7ae5f625 && git checkout -q FETCH_HEAD -- ../../ts/private/ts_config.bzl\nbazel test --enable_runfiles //..."
+  "commands": "sudo apt-get update -q > /dev/null && sudo apt-get install -yq binutils-dev libcurl4-openssl-dev libdw-dev libiberty-dev libssl-dev > /dev/null\nmkdir /tmp/fixed /tmp/base && cp -r . /tmp/base/ && cp -r . /tmp/fixed/\ncd /tmp/base && git fetch -q --depth 1 https://github.com/SimonKagstrom/kcov be7ab35ce166b78ac6ba4477b16fdd1b7c70a9c3 && git checkout -q FETCH_HEAD -- src/filter.cc && git diff --cached --stat\nfor d in base fixed; do cmake -S /tmp/$d -B /tmp/$d/build > /dev/null; cmake --build /tmp/$d/build -j4 | tail -1; done\nmkdir /tmp/zig && curl -fsSL https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz | tar -xJ --strip-components=1 -C /tmp/zig && /tmp/zig/zig version\necho 'test \"add\" { try @import(\"std\").testing.expectEqual(3, 1 + 2); }' > /tmp/add_test.zig && cd /tmp && /tmp/zig/zig test add_test.zig -fllvm --test-no-exec -femit-bin=/tmp/add_test && /tmp/add_test\nfor i in 1 2 3; do rm -rf /tmp/out-base-zig; TIMEFORMAT='base zig replace %R s'; time /tmp/base/build/src/kcov --replace-src-path=$PWD/src/:$PWD/src/ /tmp/out-base-zig /tmp/add_test > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-base-zig-plain; TIMEFORMAT='base zig plain %R s'; time /tmp/base/build/src/kcov /tmp/out-base-zig-plain /tmp/add_test > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-fixed-zig; TIMEFORMAT='fixed zig replace %R s'; time /tmp/fixed/build/src/kcov --replace-src-path=$PWD/src/:$PWD/src/ /tmp/out-fixed-zig /tmp/add_test > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-fixed-zig-plain; TIMEFORMAT='fixed zig plain %R s'; time /tmp/fixed/build/src/kcov /tmp/out-fixed-zig-plain /tmp/add_test > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-base-kcov; TIMEFORMAT='base kcov replace %R s'; time /tmp/base/build/src/kcov --replace-src-path=$PWD/src/:$PWD/src/ /tmp/out-base-kcov /tmp/fixed/build/src/kcov --help > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-base-kcov-plain; TIMEFORMAT='base kcov plain %R s'; time /tmp/base/build/src/kcov /tmp/out-base-kcov-plain /tmp/fixed/build/src/kcov --help > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-fixed-kcov; TIMEFORMAT='fixed kcov replace %R s'; time /tmp/fixed/build/src/kcov --replace-src-path=$PWD/src/:$PWD/src/ /tmp/out-fixed-kcov /tmp/fixed/build/src/kcov --help > /dev/null || true; done\nfor i in 1 2 3; do rm -rf /tmp/out-fixed-kcov-plain; TIMEFORMAT='fixed kcov plain %R s'; time /tmp/fixed/build/src/kcov /tmp/out-fixed-kcov-plain /tmp/fixed/build/src/kcov --help > /dev/null || true; done\nfor n in zig kcov; do for d in base fixed; do cat /tmp/out-$d-$n/*/cobertura.xml | sed -E 's/timestamp=\"[0-9]+\"//' | sha256sum; done; done\nfor d in base fixed; do grep -h covered /tmp/out-$d-zig/*/coverage.json | tail -4; done"
  }
 ]
