@@ -1,0 +1,139 @@
+# See CONTRIBUTING.md for instructions.
+# Hooks run with prek (https://github.com/j178/prek), which reads this
+# pre-commit format. See https://pre-commit.com/hooks.html for more hooks
+
+# The commit message hook runs in the commit-msg stage, and the other hooks
+# must not run on commit messages. The manual stage runs every check without
+# .bazel_env, for Windows (see below).
+default_stages: [pre-commit, manual]
+# One `prek install` sets up both stages
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+      - id: check-useless-excludes
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: check-toml
+      - id: check-yaml
+      - id: destroyed-symlinks
+      - id: detect-private-key
+        # A throwaway self-signed certificate and key for the TLS tests.
+        exclude: ^tools/dev_tool/test/tls_fixture\.dart$
+      - id: end-of-file-fixer
+        # `flutter create` output is kept as generated.
+        exclude: ^e2e/.+/(android|ios|linux|macos|web|windows)/
+      - id: trailing-whitespace
+        # A patch's blank context lines are a single space; stripping it
+        # stops the hunk from applying.
+        exclude: \.patch$
+  # The hooks overhead supplies, at the versions it pins: the commit message
+  # policy in AGENTS.md (a conventional-commit subject and the `Changelog:`
+  # trailer rules), the download digest check (every `download*` in a
+  # repository rule passes its digest through rules_dart's `pinned_sha256`),
+  # buildifier, yamlfmt, typos and actionlint. They run
+  # overhead's tools from
+  # .bazel_env/bin, without Bazel. Set that up once in each checkout and
+  # worktree, and after bumping overhead's pin (a hook failing with "No such
+  # file or directory" means it is missing):
+  #   bazel run @overhead//:bazel_env
+  # CI builds .bazel_env and runs these. The manual-stage copies run the same
+  # tools through `bazel run`, for Windows, where bazel_env does not run;
+  # multitool's Windows launchers need the runfiles tree, and they are .bat
+  # files, which cmd.exe limits to 8191 characters of command line; prek would
+  # batch by the OS limit (32k), so the manual hooks take 20 files at a time:
+  #   bazel run --enable_runfiles @overhead//lint:prek -- run --hook-stage manual --all-files
+  - repo: local
+    hooks:
+      - id: commit-message
+        name: commit message policy
+        entry: .bazel_env/bin/check-commit-messages
+        language: system
+        stages: [commit-msg]
+      - id: check-downloads
+        name: download digests
+        entry: .bazel_env/bin/check-downloads --guard=@rules_dart//dart:digest.bzl%pinned_sha256
+        language: system
+        files: \.bzl$
+        # Downloads a checkout's own file:// archive to learn its digest.
+        exclude: ^e2e/packages/asset_bundle/tools/registry\.bzl$
+        stages: [pre-commit]
+      - id: buildifier
+        name: buildifier
+        entry: .bazel_env/bin/buildifier -mode=fix -lint=fix
+        language: system
+        files: '^(.*/)?(.*\.bzl|.*\.sky|.*\.bazel|BUILD|.*\.BUILD|BUILD\..*\.oss|WORKSPACE|WORKSPACE\.bzlmod|WORKSPACE\.oss|WORKSPACE\..*\.oss)$'
+        stages: [pre-commit]
+      - id: buildifier-lint
+        name: buildifier lint
+        entry: .bazel_env/bin/buildifier -mode=check -lint=warn
+        language: system
+        files: '^(.*/)?(.*\.bzl|.*\.sky|.*\.bazel|BUILD|.*\.BUILD|BUILD\..*\.oss|WORKSPACE|WORKSPACE\.bzlmod|WORKSPACE\.oss|WORKSPACE\..*\.oss)$'
+        stages: [pre-commit]
+      - id: yamlfmt
+        name: yamlfmt
+        entry: .bazel_env/bin/yamlfmt
+        language: system
+        types: [yaml]
+        stages: [pre-commit]
+      - id: typos
+        name: typos
+        entry: .bazel_env/bin/typos --force-exclude
+        language: system
+        types: [text]
+        stages: [pre-commit]
+      - id: actionlint
+        name: actionlint
+        entry: .bazel_env/bin/actionlint
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        types: [yaml]
+        stages: [pre-commit]
+      - id: check-downloads
+        name: download digests
+        entry: bazel run --enable_runfiles --ui_event_filters=-info --noshow_progress --show_result=0 @overhead//downloads:check -- --guard=@rules_dart//dart:digest.bzl%pinned_sha256
+        language: system
+        files: \.bzl$
+        exclude: ^e2e/packages/asset_bundle/tools/registry\.bzl$
+        pass_filenames: 20
+        stages: [manual]
+      - id: yamlfmt
+        name: yamlfmt
+        entry: bazel run --enable_runfiles --ui_event_filters=-info --noshow_progress --show_result=0 @overhead//lint:yamlfmt --
+        language: system
+        types: [yaml]
+        pass_filenames: 20
+        stages: [manual]
+      - id: typos
+        name: typos
+        entry: bazel run --enable_runfiles --ui_event_filters=-info --noshow_progress --show_result=0 @overhead//lint:typos -- --force-exclude
+        language: system
+        types: [text]
+        pass_filenames: 20
+        stages: [manual]
+      - id: actionlint
+        name: actionlint
+        entry: bazel run --enable_runfiles --ui_event_filters=-info --noshow_progress --show_result=0 @overhead//lint:actionlint --
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        types: [yaml]
+        pass_filenames: 20
+        stages: [manual]
+      - id: buildifier
+        name: buildifier
+        entry: bazel run --enable_runfiles --ui_event_filters=-info --noshow_progress --show_result=0 @overhead//lint:buildifier -- -mode=fix -lint=fix
+        language: system
+        files: '^(.*/)?(.*\.bzl|.*\.sky|.*\.bazel|BUILD|.*\.BUILD|BUILD\..*\.oss|WORKSPACE|WORKSPACE\.bzlmod|WORKSPACE\.oss|WORKSPACE\..*\.oss)$'
+        pass_filenames: 20
+        stages: [manual]
+      - id: buildifier-lint
+        name: buildifier lint
+        entry: bazel run --enable_runfiles --ui_event_filters=-info --noshow_progress --show_result=0 @overhead//lint:buildifier -- -mode=check -lint=warn
+        language: system
+        files: '^(.*/)?(.*\.bzl|.*\.sky|.*\.bazel|BUILD|.*\.BUILD|BUILD\..*\.oss|WORKSPACE|WORKSPACE\.bzlmod|WORKSPACE\.oss|WORKSPACE\..*\.oss)$'
+        pass_filenames: 20
+        stages: [manual]

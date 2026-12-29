@@ -1,0 +1,2284 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "string_list_flag")
+load("@rules_java//java:java_library.bzl", "java_library")
+load("//flutter:engine.bzl", "flutter_missing_slice")
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+load(":apple_engine.bzl", "flutter_macos_engine_dsym")
+load(":apple_xcode.bzl", "apple_binary_stripping")
+load(":flutter_module.bzl", "flutter_kernel_sdk")
+load(":flutter_sdk_record.bzl", "flutter_sdk_record", "flutter_web_sdk_record")
+
+# Resolved for an x86_64 iOS simulator build (toolchains_repo.bzl).
+flutter_missing_slice(
+    name = "ios_x86_64_unsupported",
+    message = "rules_flutter builds iOS for arm64 only: devices, and the Apple " +
+              "Silicon simulator (--ios_multi_cpus=sim_arm64). An x86_64 " +
+              "simulator, which an Intel Mac runs, is not supported: " +
+              "rules_flutter supports Apple Silicon hosts only.",
+    # Analysed only through toolchain resolution: built on its own, it fails.
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+# What `com.google.guava:listenablefuture` is in `@rules_flutter_maven`: the
+# 1.0 jar on the compile classpath only. See the override in MODULE.bazel.
+java_library(
+    name = "listenablefuture_compile_only",
+    neverlink = True,
+    visibility = ["//visibility:public"],
+    exports = ["@rules_flutter_maven//:original_com_google_guava_listenablefuture"],
+)
+
+# Compilation mode config_settings for select() in macros.
+# compilation_mode is preserved across platform transitions (e.g. iOS).
+config_setting(
+    name = "dbg",
+    values = {"compilation_mode": "dbg"},
+    visibility = ["//visibility:public"],
+)
+
+# The configuration a plugin's `Package.swift` calls Release
+# (`.when(configuration: .release)`): `flutter build` builds Xcode's Release
+# configuration in profile and release mode, and Bazel builds both with `-c opt`.
+config_setting(
+    name = "swiftpm_release",
+    values = {"compilation_mode": "opt"},
+    visibility = ["//visibility:public"],
+)
+
+# The app a plugin's `Package.swift` is evaluated for, when the manifest decides
+# its settings from the app (`swiftpm_app_settings.bzl`): the app's Info.plist
+# and the environment the app gives its manifests. An Apple app's plugin
+# aggregator sets both, on the edge to the libraries of such plugins only.
+label_flag(
+    name = "swiftpm_app_info_plist",
+    build_setting_default = ":swiftpm_no_app_Info.plist",
+    # It describes the app, and no build tool reads it: `scope = "target"`
+    # keeps it out of the exec configuration, so setting it rebuilds no tool.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+string_list_flag(
+    name = "swiftpm_app_environment",
+    build_setting_default = [],
+    # It describes the app, and no build tool reads it: `scope = "target"`
+    # keeps it out of the exec configuration, so setting it rebuilds no tool.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# Profile mode: `-c opt` with `--@rules_flutter//flutter:profile`. Selects the
+# profile engine and gen_snapshot. The flag under any other `-c` matches
+# neither this nor `//flutter:release`; `flutter_application` refuses it.
+config_setting(
+    name = "profile",
+    flag_values = {"//flutter:profile": "true"},
+    values = {"compilation_mode": "opt"},
+    visibility = ["//visibility:public"],
+)
+
+# `--apple_generate_dsym`: rules_apple makes an app's dSYMs, and the app takes
+# the engine's too.
+config_setting(
+    name = "apple_generate_dsym",
+    values = {"apple_generate_dsym": "true"},
+    visibility = ["//visibility:public"],
+)
+
+# `--objc_enable_binary_stripping` in `-c opt`: rules_apple strips an app's
+# binary, and the native libraries the app bundles beside it are stripped too.
+config_setting(
+    name = "objc_binary_stripping",
+    values = {
+        "compilation_mode": "opt",
+        "objc_enable_binary_stripping": "true",
+    },
+)
+
+apple_binary_stripping(
+    name = "apple_binary_stripping",
+    strip = select({
+        ":objc_binary_stripping": True,
+        "//conditions:default": False,
+    }),
+    visibility = ["//visibility:public"],
+)
+
+# The dSYM of the macOS engine of the build mode: the release engine's, from
+# the engine source's xcframework slice, and none in debug and profile, as
+# `flutter build macos` copies it in release only. A macOS app imports it
+# only under `--apple_generate_dsym` (`MACOS_ENGINE_DSYM`), so no other build
+# reads the xcframework.
+flutter_macos_engine_dsym(
+    name = "macos_engine_dsym",
+    visibility = ["//visibility:public"],
+    xcframework = select({
+        ":dbg": None,
+        ":profile": None,
+        "//conditions:default": "@flutter_macos_engine//:xcframework",
+    }),
+)
+
+# The Android platforms an APK can be built for, for select() in macros. An
+# android_binary builds its dependencies once for each of --@rules_android//flags:android_platforms,
+# and a dependency picks what it packages by the platform it is built for.
+config_setting(
+    name = "android_arm",
+    constraint_values = [
+        "@platforms//os:android",
+        "@platforms//cpu:armv7",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "android_arm64",
+    constraint_values = [
+        "@platforms//os:android",
+        "@platforms//cpu:aarch64",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "android_x64",
+    constraint_values = [
+        "@platforms//os:android",
+        "@platforms//cpu:x86_64",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The engine a module AAR's Maven repository carries for the ABI of the
+# platform it is built for: the stripped jar of an SDK whose engine is not the
+# release's, nothing for the release's (flutter_android_aar.bzl). On any other
+# platform it is incompatible, so that `bazel build //...` skips it.
+alias(
+    name = "aar_engine",
+    actual = select({
+        ":android_arm": "@flutter_android_engine_arm//:aar_engine",
+        ":android_arm64": "@flutter_android_engine_arm64//:aar_engine",
+        ":android_x64": "@flutter_android_engine_x64//:aar_engine",
+        "//conditions:default": ":no_aar_engine",
+    }),
+)
+
+filegroup(
+    name = "no_aar_engine",
+    target_compatible_with = ["@platforms//:incompatible"],
+)
+
+bzl_library(
+    name = "common",
+    srcs = ["common.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_entrypoint",
+        ":application_version",
+        ":flutter_aot_compile",
+        ":flutter_asset_bundle",
+        ":flutter_compile",
+        ":flutter_info_forwarding",
+        ":flutter_library",
+        ":flutter_shader_compile",
+        ":native_dynamic_deps_aspect",
+        ":notices",
+        ":plugin_registrant",
+        ":plugin_resolution",
+        ":program_analysis",
+        ":sdk_defines",
+        ":validation",
+        "//flutter:providers",
+        "@bazel_skylib//rules:common_settings",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "bundle_parts",
+    srcs = ["bundle_parts.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "exec_groups",
+    srcs = ["exec_groups.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "path_mapping",
+    srcs = ["path_mapping.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:utils"],
+)
+
+bzl_library(
+    name = "dbg_transition",
+    srcs = ["dbg_transition.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "debug_build",
+    srcs = ["debug_build.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":dbg_transition"],
+)
+
+bzl_library(
+    name = "artifact_urls",
+    srcs = ["artifact_urls.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+# What an app records of the Flutter SDK it was built with, and the check that
+# the pieces belong together (nothing for the release).
+flutter_sdk_record(
+    name = "sdk_record",
+    mode = select({
+        ":dbg": "debug",
+        ":profile": "profile",
+        "//conditions:default": "release",
+    }),
+    visibility = ["//flutter:__subpackages__"],
+)
+
+# The same for a web app: the web SDK's platform kernels against the Dart SDK
+# whose compilers read them.
+flutter_web_sdk_record(
+    name = "web_sdk_record",
+    visibility = ["//flutter:__subpackages__"],
+    web_sdk = "@flutter_web_sdk//:sdk",
+)
+
+# The Flutter SDK as `flutter_module_aspect` compiles kernel modules against it.
+flutter_kernel_sdk(
+    name = "flutter_kernel_sdk",
+    # Unset when the flag is off, so the SDK source it builds from is not fetched.
+    outline_tool = select({
+        "@rules_dart//dart:is_outline_kernel": "@flutter_outline_tool//:outline_tool",
+        "//conditions:default": None,
+    }),
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "flutter_module",
+    srcs = ["flutter_module.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "versions",
+    srcs = ["versions.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":artifact_urls"],
+)
+
+bzl_library(
+    name = "toolchains_repo",
+    srcs = ["toolchains_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":engine_out_dirs",
+        ":flutter_web_sdk_repo",
+    ],
+)
+
+bzl_library(
+    name = "repositories",
+    srcs = ["repositories.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+        ":engine_helpers",
+        ":flutter_android_engine_repo",
+        ":flutter_cross_repo",
+        ":flutter_desktop_engine_repo",
+        ":flutter_ios_engine_repo",
+        ":flutter_linux_sysroot_repo",
+        ":flutter_macos_xcframework_repo",
+        ":flutter_profile_repo",
+        ":flutter_sdk_toolchains_repo",
+        ":flutter_sky_engine_repo",
+        ":flutter_stock_engine_repo",
+        ":flutter_version_pin_repo",
+        ":flutter_web_sdk_repo",
+        ":toolchains_repo",
+        ":versions",
+    ],
+)
+
+bzl_library(
+    name = "asset_variants",
+    srcs = ["asset_variants.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_asset_bundle",
+    srcs = ["flutter_asset_bundle.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":asset_variants",
+        ":exec_groups",
+        ":flutter_info_forwarding",
+        ":flutter_library",
+        ":notices",
+        ":path_mapping",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_cross_repo",
+    srcs = ["flutter_cross_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+        ":engine_helpers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_dev_root_repo",
+    srcs = ["flutter_dev_root_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+        ":framework_source",
+        ":sdk_defines",
+    ],
+)
+
+bzl_library(
+    name = "flutter_sky_engine_repo",
+    srcs = ["flutter_sky_engine_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+        ":package_metadata_content",
+    ],
+)
+
+bzl_library(
+    name = "lock_entry_kind",
+    srcs = ["lock_entry_kind.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "resolved_package",
+    srcs = ["resolved_package.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_info_forwarding",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_resolved_package",
+    srcs = ["flutter_resolved_package.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_pub_index",
+    srcs = ["flutter_pub_index.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_pub_library_repo",
+    srcs = ["flutter_pub_library_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":failing_targets",
+        ":flutter_pub_index",
+        ":lock_entry_kind",
+        "@rules_dart//dart/pub:pub_graph",
+        "@rules_dart//dart/pub:pub_lock_package",
+    ],
+)
+
+bzl_library(
+    name = "framework_source",
+    srcs = ["framework_source.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":failing_targets",
+        "@rules_dart//dart/pub:pub_versions",
+    ],
+)
+
+bzl_library(
+    name = "flutter_face_repo",
+    srcs = ["flutter_face_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_sdks_repo",
+    srcs = ["flutter_sdks_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_material_fonts_repo",
+    srcs = ["flutter_material_fonts_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":framework_source",
+        ":versions",
+        "@rules_dart//dart:digest",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub",
+    srcs = ["flutter_pub.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":host_platform_transition",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "host_platform_transition",
+    srcs = ["host_platform_transition.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tools/dev_tool/android_sdk:__pkg__",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_application",
+    srcs = ["flutter_android_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_strip",
+        ":assemble_directory",
+        ":common",
+        ":exec_groups",
+        ":flutter_native_assets",
+        ":mobile_engine_check",
+        ":native_libraries",
+        ":program_analysis",
+        "//flutter:providers",
+        "@bazel_skylib//rules:common_settings",
+        "@rules_android//providers:providers_bzl",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_build",
+    srcs = ["flutter_android_build.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "android_debug_info",
+    srcs = ["android_debug_info.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_android_bundle_install",
+    srcs = ["flutter_android_bundle_install.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_debug_info",
+        ":exec_groups",
+        ":host_platform_transition",
+        "@rules_android//providers:providers_bzl",
+        "@rules_dart//dart:utils",
+        "@rules_java//java/common",
+    ],
+)
+
+bzl_library(
+    name = "rule_edges",
+    srcs = ["rule_edges.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_android_aar",
+    srcs = ["flutter_android_aar.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":common",
+        ":exec_groups",
+        ":flutter_android_application",
+        ":flutter_android_engine_jar",
+        ":flutter_android_plugin_libs",
+        ":host_platform_transition",
+        ":program_analysis",
+        ":rule_edges",
+        ":sdk_origin",
+        "//flutter:providers",
+        "@rules_android//providers:providers_bzl",
+        "@rules_dart//dart:utils",
+        "@rules_java//java/common",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_release",
+    srcs = ["flutter_android_release.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_debug_info",
+        ":exec_groups",
+        ":host_platform_transition",
+        ":release_transition",
+        "@rules_android//providers:providers_bzl",
+        "@rules_dart//dart:utils",
+        "@rules_java//java/common",
+    ],
+)
+
+bzl_library(
+    name = "release_transition",
+    srcs = ["release_transition.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "android_strip",
+    srcs = ["android_strip.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        "@rules_cc//cc:action_names",
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_engine_jar",
+    srcs = ["flutter_android_engine_jar.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_strip",
+        ":common",
+        "//flutter:engine",
+        "@rules_android//providers:providers_bzl",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_manifest_merge",
+    srcs = ["flutter_android_manifest_merge.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_version",
+        ":application_version",
+        ":exec_groups",
+        ":flutter_android_application",
+        "//flutter:providers",
+        "@rules_android//providers:providers_bzl",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_plist_merge",
+    srcs = ["flutter_plist_merge.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_application",
+    srcs = ["flutter_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":code_asset_libraries",
+        ":common",
+        ":dev_config",
+        ":exec_groups",
+        ":flutter_aot_compile",
+        ":flutter_native_assets",
+        ":link_hooks",
+        ":native_libraries",
+        ":plugin_resolution",
+        ":program_analysis",
+        "//flutter:dev_files",
+        "//flutter:providers",
+        "@apple_support//lib:apple_support",
+        "@bazel_skylib//lib:dicts",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_application_variant",
+    srcs = ["flutter_application_variant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":code_asset_libraries",
+        ":common",
+        ":exec_groups",
+        ":flutter_application",
+        ":flutter_native_assets",
+        ":program_analysis",
+        ":required_packages",
+        "//flutter:providers",
+        "@apple_support//lib:apple_support",
+        "@bazel_skylib//lib:structs",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_integration_bootstrap",
+    srcs = ["flutter_integration_bootstrap.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_entrypoint",
+        ":program_analysis",
+        ":required_packages",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "test_tags",
+    srcs = ["test_tags.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_integration_test",
+    srcs = ["flutter_integration_test.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":dbg_transition",
+        ":exec_groups",
+        ":flutter_android_emulator",
+        ":flutter_linux_runtime",
+        ":flutter_web_test_fonts",
+        ":program_analysis",
+        ":test_tags",
+        "//flutter:providers",
+        "@rules_android//providers:providers_bzl",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "apple_app",
+    srcs = ["apple_app.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":program_analysis",
+        ":swiftpm_app_settings",
+        "@rules_apple//apple:providers",
+    ],
+)
+
+bzl_library(
+    name = "apple_version_check",
+    srcs = ["apple_version_check.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_version",
+        ":application_version",
+        ":exec_groups",
+        "//flutter:providers",
+        "@rules_apple//apple:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "ios_signing_check",
+    srcs = ["ios_signing_check.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@apple_support//lib:apple_support"],
+)
+
+bzl_library(
+    name = "apple_xcode",
+    srcs = ["apple_xcode.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "@apple_support//lib:apple_support",
+        "@bazel_skylib//lib:dicts",
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_ios_application",
+    srcs = ["flutter_ios_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_xcode",
+        ":assemble_directory",
+        ":constants",
+        ":exec_groups",
+        ":flutter_native_assets",
+        ":mobile_engine_check",
+        ":native_libraries",
+        ":program_analysis",
+        "//flutter:providers",
+        "@apple_support//lib:apple_support",
+        "@bazel_skylib//lib:dicts",
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_macos_application",
+    srcs = ["flutter_macos_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_xcode",
+        ":assemble_directory",
+        ":exec_groups",
+        ":flutter_native_assets",
+        ":native_libraries",
+        ":program_analysis",
+        "//flutter:providers",
+        "@apple_support//lib:apple_support",
+        "@bazel_skylib//lib:dicts",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_ios_registrant",
+    srcs = ["flutter_ios_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":plugin_registrant",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_macos_registrant",
+    srcs = ["flutter_macos_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":plugin_registrant",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_linux_registrant",
+    srcs = ["flutter_linux_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":plugin_registrant",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_windows_registrant",
+    srcs = ["flutter_windows_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":plugin_registrant",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_aot_compile",
+    srcs = ["flutter_aot_compile.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "@bazel_skylib//rules:common_settings",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_aot_snapshot",
+    srcs = ["flutter_aot_snapshot.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":common",
+        ":exec_groups",
+        ":flutter_aot_compile",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_compile",
+    srcs = ["flutter_compile.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_entrypoint",
+        ":flutter_module",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "cc_runner_compile",
+    srcs = ["cc_runner_compile.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_cc//cc/common:cc_common",
+    ],
+)
+
+bzl_library(
+    name = "flutter_linux_application",
+    srcs = ["flutter_linux_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":cc_runner_compile",
+        ":common",
+        ":engine_helpers",
+        ":exec_groups",
+        ":flutter_desktop_plugin_info",
+        ":mobile_engine_check",
+        ":native_libraries",
+        ":path_mapping",
+        ":plugin_registrant",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_windows_application",
+    srcs = ["flutter_windows_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":cc_runner_compile",
+        ":common",
+        ":engine_helpers",
+        ":exec_groups",
+        ":flutter_desktop_plugin_info",
+        ":flutter_windows_resources",
+        ":mobile_engine_check",
+        ":native_libraries",
+        ":path_mapping",
+        ":plugin_registrant",
+        "//flutter:providers",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_shader_compile",
+    srcs = ["flutter_shader_compile.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        ":path_mapping",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_web_compile",
+    srcs = ["flutter_web_compile.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":common",
+        ":exec_groups",
+        ":path_mapping",
+    ],
+)
+
+bzl_library(
+    name = "flutter_web_application",
+    srcs = ["flutter_web_application.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_entrypoint",
+        ":app_version",
+        ":application_version",
+        ":common",
+        ":dev_config",
+        ":exec_groups",
+        ":flutter_web_branch",
+        ":flutter_web_compile",
+        ":flutter_web_test_fonts",
+        ":link_hooks",
+        ":path_mapping",
+        ":plugin_registrant",
+        ":plugin_resolution",
+        ":program_analysis",
+        ":sdk_defines",
+        ":validation",
+        ":web_service_worker",
+        "//flutter:providers",
+        "@bazel_skylib//rules:common_settings",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_web_test_fonts",
+    srcs = ["flutter_web_test_fonts.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_info",
+        ":flutter_web_test_fonts_repo",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_web_branch",
+    srcs = ["flutter_web_branch.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_entrypoint",
+        "//flutter:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_kernel",
+    srcs = ["flutter_kernel.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":common",
+        ":exec_groups",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_info",
+    srcs = ["flutter_info.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_info_forwarding",
+    srcs = ["flutter_info_forwarding.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_info",
+        ":flutter_pub_member_info",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub_member_info",
+    srcs = ["flutter_pub_member_info.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_library",
+    srcs = ["flutter_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_font",
+        ":flutter_info",
+        ":flutter_info_forwarding",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_font",
+    srcs = ["flutter_font.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["//flutter:providers"],
+)
+
+bzl_library(
+    name = "flutter_material_icons",
+    srcs = ["flutter_material_icons.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_info",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_web_sdk_repo",
+    srcs = ["flutter_web_sdk_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "app_version",
+    srcs = ["app_version.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_apple_bundle_version",
+    srcs = ["flutter_apple_bundle_version.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_version",
+        ":application_version",
+        "@rules_apple//apple:providers",
+    ],
+)
+
+bzl_library(
+    name = "validation",
+    srcs = ["validation.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":sdk_defines"],
+)
+
+bzl_library(
+    name = "runner_module",
+    srcs = ["runner_module.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":validation"],
+)
+
+bzl_library(
+    name = "engine_helpers",
+    srcs = ["engine_helpers.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_android_engine_repo",
+    srcs = ["flutter_android_engine_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_ios_engine_repo",
+    srcs = ["flutter_ios_engine_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_profile_repo",
+    srcs = ["flutter_profile_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_desktop_engine_repo",
+    srcs = ["flutter_desktop_engine_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+        ":engine_helpers",
+    ],
+)
+
+bzl_library(
+    name = "engine_labels",
+    srcs = ["engine_labels.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":toolchains_repo"],
+)
+
+bzl_library(
+    name = "flutter_stock_engine_repo",
+    srcs = ["flutter_stock_engine_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":artifact_urls",
+        ":constants",
+        ":engine_helpers",
+        ":engine_labels",
+        ":out_dir_web",
+        ":toolchains_repo",
+        ":versions",
+        "@rules_dart//dart:digest",
+    ],
+)
+
+bzl_library(
+    name = "flutter_sdk_toolchains_repo",
+    srcs = ["flutter_sdk_toolchains_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":engine_helpers",
+        ":engine_labels",
+        ":sdk_defines",
+        ":toolchains_repo",
+        ":versions",
+    ],
+)
+
+bzl_library(
+    name = "flutter_plugin",
+    srcs = ["flutter_plugin.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_apple_plugin_library",
+        ":flutter_desktop_plugin_info",
+        ":flutter_font",
+        ":flutter_info",
+        ":flutter_info_forwarding",
+        ":flutter_library",
+        ":flutter_plugin_platform",
+        ":native_dynamic_deps_aspect",
+        ":native_libraries",
+        ":swiftpm_app_settings",
+        ":unbuilt_native_code",
+        "//flutter:providers",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+        "@rules_java//java/common",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "flutter_plugin_platform",
+    srcs = ["flutter_plugin_platform.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        ":flutter_apple_plugin_library",
+        ":flutter_desktop_plugin_info",
+        ":swiftpm_app_settings",
+        ":unbuilt_native_code",
+        "//flutter:providers",
+        "@rules_apple//apple:providers",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_java//java/common",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "flutter_profile_build",
+    srcs = ["flutter_profile_build.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_program_test",
+    srcs = ["flutter_program_test.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":test_tags",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_test",
+    srcs = ["flutter_test.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_entrypoint",
+        ":application_libraries",
+        ":common",
+        ":exec_groups",
+        ":flutter_compile",
+        ":flutter_info_forwarding",
+        ":flutter_module",
+        ":flutter_native_assets",
+        ":flutter_program_test",
+        ":plugin_registrant",
+        ":plugin_resolution",
+        ":program_analysis",
+        ":sdk_defines",
+        "//flutter:providers",
+        "@bazel_skylib//lib:structs",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "plugin_registrant",
+    srcs = ["plugin_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":flutter_info"],
+)
+
+bzl_library(
+    name = "flutter_framework_package",
+    srcs = ["flutter_framework_package.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_pub_index",
+        ":framework_source",
+        ":package_metadata_content",
+        "@rules_dart//dart/pub:pub_lock_package",
+        "@rules_dart//dart/pub:pubspec",
+    ],
+)
+
+bzl_library(
+    name = "package_metadata_content",
+    srcs = ["package_metadata_content.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "custom_sdks",
+    srcs = ["custom_sdks.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:custom_sdks"],
+)
+
+bzl_library(
+    name = "toolchain_version",
+    srcs = ["toolchain_version.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "font_fallback_table",
+    srcs = ["font_fallback_table.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_web_test_fonts_repo",
+    srcs = ["flutter_web_test_fonts_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:digest"],
+)
+
+bzl_library(
+    name = "archive_repo",
+    srcs = ["archive_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:digest"],
+)
+
+bzl_library(
+    name = "archives",
+    srcs = ["archives.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":archive_repo"],
+)
+
+bzl_library(
+    name = "failing_targets",
+    srcs = ["failing_targets.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_unsupported_package",
+    srcs = ["flutter_unsupported_package.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":failing_targets"],
+)
+
+bzl_library(
+    name = "engine_out_dirs",
+    srcs = ["engine_out_dirs.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_source_packages",
+    srcs = ["flutter_source_packages.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":artifact_urls",
+        "@rules_dart//dart:digest",
+        "@rules_dart//dart/pub:pub_files_root",
+    ],
+)
+
+bzl_library(
+    name = "pub_extension",
+    srcs = ["pub_extension.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_plugin_maven",
+        ":apple_app_settings_repo",
+        ":apple_plugin_repo",
+        ":flutter_face_repo",
+        ":flutter_framework_package",
+        ":flutter_gen_l10n_repo",
+        ":flutter_pub_goldens",
+        ":flutter_pub_index",
+        ":flutter_pub_library_repo",
+        ":flutter_pub_lock_hub",
+        ":flutter_pub_package",
+        ":flutter_resolved_package",
+        ":flutter_sdks_repo",
+        ":flutter_source_packages",
+        ":flutter_unsupported_package",
+        ":framework_source",
+        ":lock_entry_kind",
+        ":pub_settings",
+        ":swift_packages",
+        ":versions",
+        "@rules_dart//dart/ext:registry",
+        "@rules_dart//dart/pub:pub_cycle_plan",
+        "@rules_dart//dart/pub:pub_lock_package",
+        "@rules_dart//dart/pub:pub_versions",
+        "@rules_dart//dart/pub:yaml_parser",
+    ],
+)
+
+bzl_library(
+    name = "out_dir_mobile",
+    srcs = ["out_dir_mobile.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        ":engine_labels",
+        ":engine_out_dirs",
+        ":toolchains_repo",
+    ],
+)
+
+bzl_library(
+    name = "out_dir_desktop",
+    srcs = ["out_dir_desktop.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":engine_labels",
+        ":engine_out_dirs",
+        ":toolchains_repo",
+    ],
+)
+
+bzl_library(
+    name = "out_dir_web",
+    srcs = ["out_dir_web.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":engine_out_dirs"],
+)
+
+bzl_library(
+    name = "mobile_engine_check",
+    srcs = ["mobile_engine_check.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        ":engine_labels",
+    ],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs()
+
+bzl_library(
+    name = "android_build_config",
+    srcs = ["android_build_config.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":gradle_script"],
+)
+
+bzl_library(
+    name = "android_plugin_jvm_target",
+    srcs = ["android_plugin_jvm_target.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":gradle_script",
+        ":unbuilt_native_code",
+    ],
+)
+
+bzl_library(
+    name = "android_plugin_maven",
+    srcs = ["android_plugin_maven.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_face_repo",
+        ":gradle_script",
+    ],
+)
+
+bzl_library(
+    name = "app_entrypoint",
+    srcs = ["app_entrypoint.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:utils"],
+)
+
+bzl_library(
+    name = "apple_add_to_app",
+    srcs = ["apple_add_to_app.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        ":swiftpm_app_settings",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "apple_app_settings_repo",
+    srcs = ["apple_app_settings_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_plugin_repo",
+        ":flutter_face_repo",
+    ],
+)
+
+bzl_library(
+    name = "apple_engine",
+    srcs = ["apple_engine.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "//flutter:engine",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "apple_plugin_repo",
+    srcs = ["apple_plugin_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_pub_index",
+        ":swift_packages",
+        ":swiftpm_app_settings",
+        ":swiftpm_manifest",
+    ],
+)
+
+bzl_library(
+    name = "apple_xcframeworks_codesign",
+    srcs = ["apple_xcframeworks_codesign.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_xcframeworks_layout",
+        ":exec_groups",
+        "@bazel_skylib//lib:dicts",
+    ],
+)
+
+bzl_library(
+    name = "apple_xcframeworks_layout",
+    srcs = ["apple_xcframeworks_layout.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_add_to_app",
+        ":exec_groups",
+        ":flutter_native_assets",
+        "@bazel_skylib//lib:dicts",
+        "@bazel_skylib//rules:common_settings",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "application_libraries",
+    srcs = ["application_libraries.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_module",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "application_version",
+    srcs = ["application_version.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_version",
+        "//flutter:providers",
+        "@bazel_skylib//rules:common_settings",
+    ],
+)
+
+bzl_library(
+    name = "assemble_directory",
+    srcs = ["assemble_directory.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "cmake_link_libraries",
+    srcs = ["cmake_link_libraries.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "code_asset_libraries",
+    srcs = ["code_asset_libraries.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":native_library_aspect",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "constants",
+    srcs = ["constants.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "dev_config",
+    srcs = ["dev_config.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_android_classes",
+    srcs = ["flutter_android_classes.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_plugin_maven",
+        ":exec_groups",
+        ":rule_edges",
+        "@bazel_skylib//rules:common_settings",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_dart//dart:utils",
+        "@rules_java//java/common",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_emulator",
+    srcs = ["flutter_android_emulator.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_android_emulator_repo",
+    srcs = ["flutter_android_emulator_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_plugin_library",
+    srcs = ["flutter_android_plugin_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_build_config",
+        "@bazel_skylib//rules:write_file",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_plugin_libs",
+    srcs = ["flutter_android_plugin_libs.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_plugin_maven",
+        ":android_strip",
+        ":exec_groups",
+        ":flutter_android_application",
+        ":native_libraries",
+        "//flutter:providers",
+        "@rules_android//providers:providers_bzl",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_java//java/common",
+        "@rules_java//java/common:proguard_spec_info_bzl",
+    ],
+)
+
+bzl_library(
+    name = "flutter_android_registrant",
+    srcs = ["flutter_android_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":plugin_registrant",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_apple_plugin_library",
+    srcs = ["flutter_apple_plugin_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_engine",
+        "@rules_apple//apple",
+        "@rules_cc//cc:objc_library",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_swift//mixed_language:mixed_language_library",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "flutter_apple_plugin_xcframeworks",
+    srcs = ["flutter_apple_plugin_xcframeworks.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_add_to_app",
+        ":apple_xcode",
+        ":constants",
+        ":exec_groups",
+        ":flutter_apple_plugin_library",
+        ":flutter_native_assets",
+        ":native_libraries",
+        ":swiftpm_app_settings",
+        ":unbuilt_native_code",
+        "//flutter:providers",
+        "@bazel_skylib//lib:dicts",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_apple_plugins_aggregator",
+    srcs = ["flutter_apple_plugins_aggregator.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":swiftpm_app_settings",
+        ":unbuilt_native_code",
+        "//flutter:providers",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "flutter_apple_registrant",
+    srcs = ["flutter_apple_registrant.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_add_to_app",
+        ":apple_xcode",
+        ":constants",
+        ":exec_groups",
+        ":flutter_info",
+        ":swiftpm_app_settings",
+        "//flutter:providers",
+        "@bazel_skylib//lib:dicts",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_apple_xcframeworks",
+    srcs = ["flutter_apple_xcframeworks.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_add_to_app",
+        ":apple_xcode",
+        ":assemble_directory",
+        ":constants",
+        ":exec_groups",
+        ":flutter_ios_application",
+        ":swiftpm_app_settings",
+        "//flutter:providers",
+        "@bazel_skylib//lib:dicts",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_chrome_for_testing",
+    srcs = ["flutter_chrome_for_testing.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_ios_usb_repo",
+    srcs = ["flutter_ios_usb_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_desktop_plugin_info",
+    srcs = ["flutter_desktop_plugin_info.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":unbuilt_native_code"],
+)
+
+bzl_library(
+    name = "flutter_gen_l10n",
+    srcs = ["flutter_gen_l10n.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        ":path_mapping",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_gen_l10n_repo",
+    srcs = ["flutter_gen_l10n_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":artifact_urls",
+        ":flutter_pub_index",
+        ":framework_source",
+        ":package_metadata_content",
+        "@rules_dart//dart:digest",
+    ],
+)
+
+bzl_library(
+    name = "flutter_linux_engine_rule",
+    srcs = ["flutter_linux_engine_rule.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":engine_helpers",
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "flutter_linux_plugin_library",
+    srcs = ["flutter_linux_plugin_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":flutter_desktop_plugin_info"],
+)
+
+bzl_library(
+    name = "flutter_linux_runtime",
+    srcs = ["flutter_linux_runtime.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        "//flutter:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_linux_runtime_repo",
+    srcs = ["flutter_linux_runtime_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:digest"],
+)
+
+bzl_library(
+    name = "flutter_linux_sysroot_repo",
+    srcs = ["flutter_linux_sysroot_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":engine_helpers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_macos_xcframework_repo",
+    srcs = ["flutter_macos_xcframework_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":archives",
+        ":artifact_urls",
+    ],
+)
+
+bzl_library(
+    name = "flutter_native_assets",
+    srcs = ["flutter_native_assets.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_native_library",
+    srcs = ["flutter_native_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub_goldens",
+    srcs = ["flutter_pub_goldens.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_pub_index",
+        ":package_metadata_content",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub_lock_hub",
+    srcs = ["flutter_pub_lock_hub.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_plugin_repo",
+        ":flutter_pub_index",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub_package",
+    srcs = ["flutter_pub_package.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_build_config",
+        ":android_plugin_jvm_target",
+        ":android_plugin_maven",
+        ":apple_plugin_repo",
+        ":asset_variants",
+        ":cmake_link_libraries",
+        ":constants",
+        ":failing_targets",
+        ":flutter_pub_index",
+        ":flutter_pubspec",
+        ":framework_source",
+        ":gradle_script",
+        ":swiftpm_manifest",
+        ":unbuilt_native_code",
+        "@rules_dart//dart/pub:pub_graph",
+        "@rules_dart//dart/pub:pub_lock_package",
+        "@rules_dart//dart/pub:pubspec",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pubspec",
+    srcs = ["flutter_pubspec.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart/pub:pub_versions"],
+)
+
+bzl_library(
+    name = "flutter_version_pin_repo",
+    srcs = ["flutter_version_pin_repo.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_windows_engine_rule",
+    srcs = ["flutter_windows_engine_rule.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":engine_helpers",
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "flutter_windows_plugin_library",
+    srcs = ["flutter_windows_plugin_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":flutter_desktop_plugin_info"],
+)
+
+bzl_library(
+    name = "flutter_windows_resources",
+    srcs = ["flutter_windows_resources.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_version",
+        ":application_version",
+        "@rules_cc//cc:action_names",
+        "@rules_cc//cc:find_cc_toolchain",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "gradle_script",
+    srcs = ["gradle_script.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "ios_entitlements",
+    srcs = ["ios_entitlements.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "link_hooks",
+    srcs = ["link_hooks.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":common",
+        ":constants",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "linux_runtime_pins",
+    srcs = ["linux_runtime_pins.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "checkout_version",
+    srcs = ["checkout_version.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "local_engine",
+    srcs = ["local_engine.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":engine_labels",
+        ":engine_out_dirs",
+        ":failing_targets",
+        ":flutter_sky_engine_repo",
+        ":font_fallback_table",
+        ":out_dir_desktop",
+        ":out_dir_mobile",
+        ":out_dir_web",
+        "@rules_dart//dart:repositories",
+    ],
+)
+
+bzl_library(
+    name = "native_libraries",
+    srcs = ["native_libraries.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        ":native_dynamic_deps_aspect",
+        ":native_library_aspect",
+        ":native_link_aspect",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "native_dynamic_deps_aspect",
+    srcs = ["native_dynamic_deps_aspect.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        ":native_library_aspect",
+        ":native_link_aspect",
+        ":rule_edges",
+        "@rules_cc//cc/common:cc_shared_library_info",
+    ],
+)
+
+bzl_library(
+    name = "native_library_aspect",
+    srcs = ["native_library_aspect.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":rule_edges"],
+)
+
+bzl_library(
+    name = "native_link_aspect",
+    srcs = ["native_link_aspect.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":constants",
+        ":rule_edges",
+        "@rules_dart//dart:providers",
+    ],
+)
+
+bzl_library(
+    name = "notices",
+    srcs = ["notices.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        ":path_mapping",
+        "//flutter:providers",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "plugin_resolution",
+    srcs = ["plugin_resolution.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        ":flutter_info",
+        "//flutter:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "program_analysis",
+    srcs = ["program_analysis.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "pub_settings",
+    srcs = ["pub_settings.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "required_packages",
+    srcs = ["required_packages.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = ["@rules_dart//dart:providers"],
+)
+
+bzl_library(
+    name = "sdk_defines",
+    srcs = ["sdk_defines.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":app_version",
+        ":versions",
+    ],
+)
+
+bzl_library(
+    name = "sdk_origin",
+    srcs = ["sdk_origin.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "swift_packages",
+    srcs = ["swift_packages.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "swiftpm_app_settings",
+    srcs = ["swiftpm_app_settings.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_xcode",
+        ":exec_groups",
+        ":flutter_apple_plugin_library",
+        ":unbuilt_native_code",
+        "@bazel_skylib//rules:common_settings",
+        "@rules_apple//apple:providers",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_dart//dart:utils",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "swiftpm_manifest",
+    srcs = ["swiftpm_manifest.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [":unbuilt_native_code"],
+)
+
+bzl_library(
+    name = "test_config",
+    srcs = ["test_config.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "unbuilt_native_code",
+    srcs = ["unbuilt_native_code.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":cmake_link_libraries",
+        ":gradle_script",
+    ],
+)
+
+bzl_library(
+    name = "web_service_worker",
+    srcs = ["web_service_worker.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "flutter_apple_kept_symbols",
+    srcs = ["flutter_apple_kept_symbols.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":apple_xcode",
+        ":flutter_apple_plugin_library",
+        "@rules_cc//cc/common:cc_common",
+        "@rules_cc//cc/common:cc_info",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "flutter_pub_library",
+    srcs = ["flutter_pub_library.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":flutter_info",
+        ":flutter_info_forwarding",
+        ":flutter_library",
+        ":flutter_plugin",
+        ":flutter_pub_member_info",
+        "@rules_dart//dart:providers",
+        "@rules_dart//dart:utils",
+        "@rules_dart//dart/pub:pub_library",
+        "@rules_java//java/common",
+    ],
+)
+
+bzl_library(
+    name = "flutter_sdk_record",
+    srcs = ["flutter_sdk_record.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":exec_groups",
+        ":sdk_origin",
+        "//flutter:engine",
+        "//flutter:providers",
+    ],
+)
+
+bzl_library(
+    name = "flutter_swift_packages_report",
+    srcs = ["flutter_swift_packages_report.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":host_platform_transition",
+        "@rules_dart//dart:utils",
+    ],
+)
+
+bzl_library(
+    name = "swift_package_product",
+    srcs = ["swift_package_product.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+)
+
+bzl_library(
+    name = "generated_repos",
+    srcs = ["generated_repos.bzl"],
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        ":android_build_config",
+        ":android_plugin_maven",
+        ":flutter_android_emulator",
+        ":flutter_android_engine_jar",
+        ":flutter_android_engine_repo",
+        ":flutter_android_plugin_libs",
+        ":flutter_apple_kept_symbols",
+        ":flutter_cross_repo",
+        ":flutter_desktop_engine_repo",
+        ":flutter_dev_root_repo",
+        ":flutter_font",
+        ":flutter_framework_package",
+        ":flutter_gen_l10n_repo",
+        ":flutter_ios_engine_repo",
+        ":flutter_library",
+        ":flutter_linux_runtime",
+        ":flutter_linux_sysroot_repo",
+        ":flutter_plugin_platform",
+        ":flutter_profile_repo",
+        ":flutter_pub_index",
+        ":flutter_pub_library",
+        ":flutter_pub_library_repo",
+        ":flutter_pub_package",
+        ":flutter_sky_engine_repo",
+        ":flutter_source_packages",
+        ":flutter_swift_packages_report",
+        ":flutter_test",
+        ":flutter_web_sdk_repo",
+        ":resolved_package",
+        ":swift_package_product",
+        ":swiftpm_app_settings",
+        ":unbuilt_native_code",
+        ":versions",
+    ],
+)

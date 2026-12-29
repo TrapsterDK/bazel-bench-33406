@@ -1,0 +1,26 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary")
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+
+# The `flutter gen-l10n` entrypoint. The generator itself is vendored out of
+# flutter_tools by `flutter_gen_l10n_repo` (see
+# //flutter/private:flutter_gen_l10n_repo.bzl); this package holds only the
+# main() that adapts it to a Bazel action, the pub pins its seven dependencies
+# resolve from, and the patches that carve it out.
+exports_files(
+    ["pubspec.lock"],
+    visibility = ["//visibility:public"],
+)
+
+dart_binary(
+    name = "gen_l10n",
+    compile_mode = "exe",
+    main = "main.dart",
+    visibility = ["//flutter:__subpackages__"],
+    deps = [
+        "@dev_tool_deps//:file",
+        "@flutter_gen_l10n//:gen_l10n",
+    ],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs()

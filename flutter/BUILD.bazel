@@ -1,0 +1,588 @@
+load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "int_flag", "string_flag")
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+
+# Every build in a module with rules_flutter in its graph loads this package,
+# with or without a Flutter target: it holds the toolchain types and the `sdk`
+# flag the registered toolchains read (`@flutter_toolchains`). So it loads
+# nothing of rules_flutter's rules, and its targets that need them are aliases
+# to packages a build loads only when it uses them. The module's package
+# metadata is not applied: its package loads all of rules_flutter's rules, and
+# nothing here is code a program ships. //tools/bzl_deps_guard:repository_bzl_libraries_test
+# checks all of this.
+package(default_package_metadata = [])
+
+# This is the target rule authors should put in their "toolchains"
+# attribute in order to get a runtime for the correct platform.
+# See https://docs.bazel.build/versions/main/toolchains.html#writing-rules-that-use-toolchains
+toolchain_type(
+    name = "toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+# The Flutter tools whose output does not depend on the target platform
+# (kernel compiles, shaders, asset bundles, web compiles, flutter_tester),
+# for whichever execution platform an action is placed on. Its toolchains
+# constrain only the execution platform, so an action that resolves it can run
+# on any host the SDK ships for. Actions that use it run in the `portable`
+# execution group; see flutter/private/exec_groups.bzl.
+toolchain_type(
+    name = "exec_tools_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+# Where a `flutter_tester_binary` runs: on a host of its target's OS and CPU,
+# which is where `bazel run` or the action using it as a tool starts it. Only
+# those two constraints, not the whole target platform: an app's platform may
+# carry others (Apple's, say) that no execution platform has. Its toolchains,
+# one per host Flutter ships flutter_tester for, are `@flutter_toolchains`'s.
+toolchain_type(
+    name = "run_host_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+# The machine running Bazel, for the actions and programs that must run there,
+# not on a registered remote platform. Its one toolchain, `@flutter_toolchains`'s,
+# is registered for the host's constraints, so no rule reads them.
+toolchain_type(
+    name = "local_machine_toolchain_type",
+    visibility = ["//visibility:public"],
+)
+
+# Flutter's profile mode: AOT like release, with the Dart VM service kept so
+# DevTools can attach. Applies with `-c opt` only:
+#
+#   bazel build -c opt --@rules_flutter//flutter:profile //app
+#
+# `flutter_bazel run --profile` sets both.
+bool_flag(
+    name = "profile",
+    build_setting_default = False,
+    # It describes the app, and no build tool reads it: `scope = "target"`
+    # keeps it out of the exec configuration, so setting it rebuilds no tool.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# Obfuscates the Dart names of every AOT-compiled app in the build, as
+# `flutter build --obfuscate` does. It needs rules_dart's split debug info, whose
+# `.symbols` file is what reads an obfuscated stack trace back:
+#
+#   bazel build -c opt --@rules_flutter//flutter:obfuscate \
+#       --@rules_dart//dart:split_debug_info --output_groups=+debug_info //app
+bool_flag(
+    name = "obfuscate",
+    build_setting_default = False,
+    # It describes the app, and no build tool reads it.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# The version of every app in the build, as `flutter build --build-name` and
+# `--build-number`: set, each replaces the `build_name` or `build_number` of
+# every `flutter_application`, as the flags replace the `version:` of
+# `pubspec.yaml`. The program reports it, and every bundle built over the
+# application carries it. For a build number that changes with every build:
+#
+#   bazel build --@rules_flutter//flutter:build_number=123 //app
+#
+# Empty, the default, leaves each application's own. A `flutter_test` keeps its
+# own `build_name` and `build_number`, as `flutter test` takes no such flags.
+string_flag(
+    name = "build_name",
+    build_setting_default = "",
+    # It describes the app, and no build tool reads it.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+string_flag(
+    name = "build_number",
+    build_setting_default = "",
+    # It describes the app, and no build tool reads it.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# The Flutter SDK this build uses, by the name the root module declares it
+# under (`flutter.toolchain()` or a tag for an SDK that is not a release).
+# Unset, the build uses the one `flutter.use_sdk` chooses, or else the stock
+# release, `flutter`:
+#
+#   bazel build --@rules_flutter//flutter:sdk=local //app
+#
+# A name that no tag declares fails the build, listing the declared names.
+string_flag(
+    name = "sdk",
+    build_setting_default = "",
+    # The SDK decides how every Flutter compile is done, a build tool's in the
+    # exec configuration included, so the exec configuration keeps it even
+    # where a build excludes Starlark flags from it.
+    scope = "universal",
+    visibility = ["//visibility:public"],
+)
+
+# Whether a native debug build compiles in what `flutter_bazel` needs to drive
+# the running app: the service extensions its agent commands, `buildInfo` and
+# `renderState` answer through, the uncaught-error hook, native hot patching
+# (all registered from the plugin registrant before `main`), and the
+# `rules_flutter.build_info` define. On by default, and `flutter_bazel` sets it
+# on for every build it runs. Turn it off for a debug build that no dev tool
+# runs, such as a CI artifact or a device test, so its program is the app's
+# alone:
+#
+#   bazel build -c dbg --@rules_flutter//flutter:dev_tool_support=false //app
+#
+# Release and profile builds never have any of it. A web debug build keeps it
+# whatever the setting: the dev loop it is for serves the extensions through the
+# page.
+bool_flag(
+    name = "dev_tool_support",
+    build_setting_default = True,
+    # It describes the app, and no build tool reads it.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# Lets a `flutter_android_app` link jars that define one class with different
+# bytes, which otherwise fails its build. Two such jars can be harmless: two
+# copies of one interface either of which works, or a class an app shadows on
+# purpose. The app's deploy jar keeps the first copy of each class.
+#
+#   bazel build --@rules_flutter//flutter:allow_duplicate_classes //app
+#
+# The Android Gradle plugin's own check has the same switch,
+# `android.enableDuplicateClassesCheck=false`.
+bool_flag(
+    name = "allow_duplicate_classes",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
+# Lets an Android app package native libraries for arm64-v8a and x86_64 that
+# are not aligned for 16 KB memory pages, which otherwise fails its build. An
+# app for a fleet of 4 KB-page devices does not need them, and Android 16 runs
+# a 4 KB-aligned app on a 16 KB device in page size compatibility mode, which
+# the manifest's `android:pageSizeCompat` turns on. Google Play requires 16 KB
+# support of apps that target Android 15 and later.
+#
+#   bazel build --@rules_flutter//flutter:allow_4kb_aligned_native_libraries //app
+#
+# The Android Gradle plugin does not fail on such a library; lint and the APK
+# Analyzer warn.
+bool_flag(
+    name = "allow_4kb_aligned_native_libraries",
+    build_setting_default = False,
+    visibility = ["//visibility:public"],
+)
+
+# Compresses the Dart program a debug Android app carries (`kernel_blob.bin`,
+# `isolate_snapshot_data` and `vm_snapshot_data` in its `flutter_assets/`).
+# By default a `-c dbg` APK stores them uncompressed: deflating the kernel,
+# 80 MB or more, is nearly all of the ten seconds that repackaging the APK
+# takes after a one-line Dart edit, and storing it takes one second. The APK
+# grows by about 60 MB. Turn it on where the APK's size matters more than the
+# edit loop, such as an install over wireless adb:
+#
+#   bazel build -c dbg --@rules_flutter//flutter:compress_android_debug_program //app
+#
+# Release and profile APKs hold none of these files, so it changes nothing there.
+bool_flag(
+    name = "compress_android_debug_program",
+    build_setting_default = False,
+    # It describes the app, and no build tool reads it.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "compressed_android_debug_program",
+    flag_values = {":compress_android_debug_program": "true"},
+    visibility = ["//visibility:public"],
+)
+
+# Release mode: `-c opt` without the profile flag. Used by select() in macros.
+config_setting(
+    name = "release",
+    flag_values = {":profile": "false"},
+    values = {"compilation_mode": "opt"},
+    visibility = ["//visibility:public"],
+)
+
+# The `ipa_post_processor` of an `ios_application` built outside `-c dbg` from
+# a `flutter_application`: removes the frameworks of the code assets its link
+# hooks dropped, which `flutter_ios_dropped_frameworks_gen` lists in the app.
+alias(
+    name = "ios_code_asset_post_processor",
+    actual = "//flutter/private/tools:ios_code_asset_post_processor",
+    visibility = ["//visibility:public"],
+)
+
+# The release R8 configuration of `flutter_android_app` (the Android Gradle
+# plugin's proguard-android-optimize.txt and Flutter's own rules), and the
+# bundletool BundleConfig of its App Bundle (AGP's defaults: split by ABI,
+# density and language; native libraries and dex stored uncompressed, the
+# libraries 16 KB-aligned). Public for an `android_binary` or
+# `android_application` assembled from the Tier 2 rules.
+exports_files(
+    [
+        "android_bundle_config.pb.json",
+        "android_proguard_rules.pro",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The CPUs an optimizing dart2wasm (`-O1` and up) reserves, and the threads
+# its Binaryen wasm-opt may use. Fewer lets more compiles run at once on a
+# machine where CPUs are scarce; more makes a single compile finish sooner:
+#   bazel build //app --@rules_flutter//flutter:wasm_opt_cpus=2
+int_flag(
+    name = "wasm_opt_cpus",
+    build_setting_default = 4,
+    # It describes the app, and no build tool reads it: `scope = "target"`
+    # keeps it out of the exec configuration, so setting it rebuilds no tool.
+    scope = "target",
+    visibility = ["//visibility:public"],
+)
+
+# Apps that use Material widgets list this in their flutter_application(
+# deps = [...]) to bundle MaterialIcons-Regular.otf into flutter_assets/. The
+# rule is in its own package: this one is loaded by every build, and loads
+# nothing of rules_flutter's rules.
+alias(
+    name = "material_icons",
+    actual = "//flutter/material_icons",
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "defs",
+    srcs = ["defs.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:flutter_aot_snapshot",
+        "//flutter/private:flutter_application",
+        "//flutter/private:flutter_asset_bundle",
+        "//flutter/private:flutter_font",
+        "//flutter/private:flutter_gen_l10n",
+        "//flutter/private:flutter_kernel",
+        "//flutter/private:flutter_library",
+        "//flutter/private:flutter_native_library",
+        "//flutter/private:flutter_plugin",
+        "//flutter/private:flutter_plugin_platform",
+        "//flutter/private:flutter_profile_build",
+        "//flutter/private:flutter_program_test",
+        "//flutter/private:flutter_test",
+        "//flutter/private:test_config",
+        "@rules_dart//dart:defs",
+    ],
+)
+
+bzl_library(
+    name = "dev_files",
+    srcs = ["dev_files.bzl"],
+    visibility = [
+        "//flutter:__subpackages__",
+        "//tools/e2e_testing:__pkg__",
+    ],
+)
+
+bzl_library(
+    name = "integration_test",
+    srcs = ["integration_test.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":android",
+        ":ios",
+        ":linux",
+        ":macos",
+        ":web",
+        ":windows",
+        "//flutter/private:flutter_android_emulator",
+        "//flutter/private:flutter_application_variant",
+        "//flutter/private:flutter_integration_bootstrap",
+        "//flutter/private:flutter_integration_test",
+        "//flutter/private:flutter_linux_runtime",
+        "//flutter/private:flutter_test",
+        "//flutter/private:test_config",
+    ],
+)
+
+bzl_library(
+    name = "android",
+    srcs = ["android.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:android_debug_info",
+        "//flutter/private:app_version",
+        "//flutter/private:common",
+        "//flutter/private:constants",
+        "//flutter/private:flutter_android_aar",
+        "//flutter/private:flutter_android_application",
+        "//flutter/private:flutter_android_build",
+        "//flutter/private:flutter_android_bundle_install",
+        "//flutter/private:flutter_android_classes",
+        "//flutter/private:flutter_android_manifest_merge",
+        "//flutter/private:flutter_android_plugin_library",
+        "//flutter/private:flutter_android_plugin_libs",
+        "//flutter/private:flutter_android_registrant",
+        "//flutter/private:flutter_android_release",
+        "@bazel_skylib//rules:expand_template",
+        "@bazel_skylib//rules:write_file",
+        "@rules_dart//dart:defs",
+        "@rules_java//java:core_rules",
+        "@rules_jvm_external//:implementation",
+    ],
+)
+
+bzl_library(
+    name = "linux",
+    srcs = ["linux.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:flutter_linux_application",
+        "//flutter/private:flutter_linux_engine_rule",
+        "//flutter/private:flutter_linux_plugin_library",
+        "//flutter/private:flutter_linux_registrant",
+    ],
+)
+
+bzl_library(
+    name = "windows",
+    srcs = ["windows.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:app_version",
+        "//flutter/private:flutter_windows_application",
+        "//flutter/private:flutter_windows_engine_rule",
+        "//flutter/private:flutter_windows_plugin_library",
+        "//flutter/private:flutter_windows_registrant",
+        "//flutter/private:flutter_windows_resources",
+    ],
+)
+
+bzl_library(
+    name = "ios",
+    srcs = ["ios.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:app_version",
+        "//flutter/private:apple_app",
+        "//flutter/private:apple_engine",
+        "//flutter/private:apple_version_check",
+        "//flutter/private:apple_xcframeworks_codesign",
+        "//flutter/private:apple_xcframeworks_layout",
+        "//flutter/private:constants",
+        "//flutter/private:debug_build",
+        "//flutter/private:flutter_apple_bundle_version",
+        "//flutter/private:flutter_apple_plugin_library",
+        "//flutter/private:flutter_apple_plugin_xcframeworks",
+        "//flutter/private:flutter_apple_plugins_aggregator",
+        "//flutter/private:flutter_apple_registrant",
+        "//flutter/private:flutter_apple_xcframeworks",
+        "//flutter/private:flutter_ios_application",
+        "//flutter/private:flutter_ios_registrant",
+        "//flutter/private:flutter_plist_merge",
+        "//flutter/private:ios_entitlements",
+        "//flutter/private:ios_signing_check",
+        "//flutter/private:runner_module",
+        "//flutter/private:swiftpm_app_settings",
+        "//flutter/private:validation",
+        "@bazel_skylib//rules:build_test",
+        "@bazel_skylib//rules:expand_template",
+        "@rules_apple//apple",
+        "@rules_apple//apple:ios",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "macos",
+    srcs = ["macos.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:app_version",
+        "//flutter/private:apple_app",
+        "//flutter/private:apple_engine",
+        "//flutter/private:apple_version_check",
+        "//flutter/private:apple_xcframeworks_codesign",
+        "//flutter/private:apple_xcframeworks_layout",
+        "//flutter/private:constants",
+        "//flutter/private:flutter_apple_bundle_version",
+        "//flutter/private:flutter_apple_plugin_library",
+        "//flutter/private:flutter_apple_plugin_xcframeworks",
+        "//flutter/private:flutter_apple_plugins_aggregator",
+        "//flutter/private:flutter_apple_registrant",
+        "//flutter/private:flutter_apple_xcframeworks",
+        "//flutter/private:flutter_macos_application",
+        "//flutter/private:flutter_macos_registrant",
+        "//flutter/private:flutter_plist_merge",
+        "//flutter/private:runner_module",
+        "//flutter/private:swiftpm_app_settings",
+        "//flutter/private:validation",
+        "@bazel_skylib//rules:expand_template",
+        "@rules_apple//apple",
+        "@rules_apple//apple:macos",
+        "@rules_swift//swift",
+    ],
+)
+
+bzl_library(
+    name = "web",
+    srcs = ["web.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:flutter_web_application",
+        "//flutter/private:flutter_web_branch",
+        "@bazel_skylib//rules:expand_template",
+    ],
+)
+
+bzl_library(
+    name = "extensions",
+    srcs = ["extensions.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":local_sdk",
+        "//flutter/private:artifact_urls",
+        "//flutter/private:constants",
+        "//flutter/private:custom_sdks",
+        "//flutter/private:engine_labels",
+        "//flutter/private:flutter_android_emulator_repo",
+        "//flutter/private:flutter_chrome_for_testing",
+        "//flutter/private:flutter_dev_root_repo",
+        "//flutter/private:flutter_face_repo",
+        "//flutter/private:flutter_ios_usb_repo",
+        "//flutter/private:flutter_linux_runtime_repo",
+        "//flutter/private:flutter_material_fonts_repo",
+        "//flutter/private:flutter_sdk_toolchains_repo",
+        "//flutter/private:flutter_sdks_repo",
+        "//flutter/private:flutter_web_test_fonts_repo",
+        "//flutter/private:linux_runtime_pins",
+        "//flutter/private:local_engine",
+        "//flutter/private:pub_extension",
+        "//flutter/private:repositories",
+        "//flutter/private:toolchain_version",
+        "//flutter/private:toolchains_repo",
+        "//flutter/private:versions",
+        "@rules_dart//dart:custom_sdks",
+        "@rules_dart//dart:repositories",
+    ],
+)
+
+bzl_library(
+    name = "engine",
+    srcs = ["engine.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["@rules_dart//dart:toolchain"],
+)
+
+bzl_library(
+    name = "providers",
+    srcs = ["providers.bzl"],
+    visibility = ["//visibility:public"],
+)
+
+bzl_library(
+    name = "toolchain",
+    srcs = ["toolchain.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":engine",
+        ":providers",
+    ],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs(exclude = ["tests"])
+
+bzl_library(
+    name = "local_sdk",
+    srcs = ["local_sdk.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//flutter/private:checkout_version",
+        "//flutter/private:framework_source",
+        "//flutter/private:local_engine",
+    ],
+)
+
+bzl_library(
+    name = "android_bundle_parts",
+    srcs = ["android_bundle_parts.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":providers",
+        "//flutter/private:bundle_parts",
+        "@rules_android//providers:providers_bzl",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "ios_bundle_parts",
+    srcs = ["ios_bundle_parts.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":providers",
+        "//flutter/private:bundle_parts",
+        "//flutter/private:flutter_native_assets",
+        "//flutter/private:native_libraries",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "linux_bundle_parts",
+    srcs = ["linux_bundle_parts.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":providers",
+        "//flutter/private:bundle_parts",
+        "//flutter/private:flutter_native_assets",
+        "//flutter/private:native_libraries",
+    ],
+)
+
+bzl_library(
+    name = "macos_bundle_parts",
+    srcs = ["macos_bundle_parts.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":providers",
+        "//flutter/private:bundle_parts",
+        "//flutter/private:flutter_native_assets",
+        "//flutter/private:native_libraries",
+        "@rules_cc//cc/common:cc_info",
+    ],
+)
+
+bzl_library(
+    name = "windows_bundle_parts",
+    srcs = ["windows_bundle_parts.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":providers",
+        "//flutter/private:bundle_parts",
+        "//flutter/private:flutter_native_assets",
+        "//flutter/private:native_libraries",
+    ],
+)
+
+bzl_library(
+    name = "native_assets",
+    srcs = ["native_assets.bzl"],
+    visibility = ["//visibility:public"],
+    deps = ["//flutter/private:flutter_native_assets"],
+)
+
+bzl_library(
+    name = "native_hot_patch",
+    srcs = ["native_hot_patch.bzl"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":providers",
+        "//flutter/private:flutter_native_assets",
+        "//flutter/private:host_platform_transition",
+    ],
+)

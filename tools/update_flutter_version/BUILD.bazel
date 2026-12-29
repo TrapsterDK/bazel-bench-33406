@@ -1,0 +1,51 @@
+load("@rules_dart//dart:defs.bzl", "dart_binary", "dart_test")
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+
+dart_binary(
+    name = "update_flutter_version",
+    srcs = [
+        "artifact_list.dart",
+        "font_pins.dart",
+        "pinned_checksums.dart",
+        "sdk_packages.dart",
+        "shader_flags.dart",
+    ],
+    main = "main.dart",
+)
+
+dart_test(
+    name = "shader_flags_test",
+    srcs = ["shader_flags.dart"],
+    main = "test/shader_flags_test.dart",
+    deps = ["@dev_tool_deps//:test"],
+)
+
+dart_test(
+    name = "artifact_list_test",
+    srcs = [
+        "artifact_list.dart",
+        "pinned_checksums.dart",
+    ],
+    main = "test/artifact_list_test.dart",
+    deps = ["@dev_tool_deps//:test"],
+)
+
+dart_test(
+    name = "font_pins_test",
+    srcs = [
+        "font_pins.dart",
+        "pinned_checksums.dart",
+    ],
+    main = "test/font_pins_test.dart",
+    deps = ["@dev_tool_deps//:test"],
+)
+
+dart_test(
+    name = "sdk_packages_test",
+    srcs = ["sdk_packages.dart"],
+    main = "test/sdk_packages_test.dart",
+    deps = ["@dev_tool_deps//:test"],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs()

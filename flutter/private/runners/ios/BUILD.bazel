@@ -1,0 +1,24 @@
+load("//tools/bzl_deps_guard:inputs.bzl", "bzl_library_inputs")
+
+filegroup(
+    name = "sources",
+    srcs = [
+        "AppDelegate.swift",
+        "SceneDelegate.swift",
+    ],
+    visibility = ["//flutter/private:__pkg__"],
+)
+
+filegroup(
+    name = "storyboards",
+    srcs = glob(["Base.lproj/*.storyboard"]),
+    visibility = ["//flutter/private:__pkg__"],
+)
+
+exports_files(
+    glob(["**"]),
+    visibility = ["//visibility:public"],
+)
+
+# What //tools/bzl_deps_guard reads of this package and those below it.
+bzl_library_inputs()
