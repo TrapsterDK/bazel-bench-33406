@@ -1,31 +1,31 @@
 [
  {
-  "name": "bl-win",
-  "os": "windows-2025",
-  "repo": "bazel-contrib/bazel-lib",
-  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
-  "patch": "bazel-lib.patch",
-  "commands": "bazel test //lib/tests/windows_utils:runfiles_dir_test\nbazel test //...",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "bl-win-without-fix",
-  "os": "windows-2025",
-  "repo": "bazel-contrib/bazel-lib",
-  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
-  "patch": "bazel-lib-testonly.patch",
-  "commands": "bazel test //lib/tests/windows_utils:runfiles_dir_test",
-  "dir": "",
-  "bazel": ""
- },
- {
-  "name": "bl-linux",
+  "name": "ruby-ruleset",
   "os": "ubuntu-latest",
-  "repo": "bazel-contrib/bazel-lib",
-  "ref": "2e0bea09fad85c81a952e7ee61c304d0f46600c8",
-  "patch": "bazel-lib.patch",
-  "commands": "bazel test //...",
+  "repo": "bazel-contrib/rules_ruby",
+  "ref": "6d558e2e9c9190212f5e1b9cfa871a0afbc83c4a",
+  "patch": "rules_ruby.patch",
+  "commands": "bazel run :buildifier.check\nbazel test --test_summary=detailed //ruby/tests:bundle_install_data_without_coverage_test\nbazel test --test_summary=detailed ...\nbazel test --ignore_dev_dependency //ruby/tests:all",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "dart-root",
+  "os": "ubuntu-latest",
+  "repo": "aran/rules_dart",
+  "ref": "9823cb9f7b18a682319d2502d97340b956e84ad4",
+  "patch": "rules_dart.patch",
+  "commands": "bazel test //dart/tests:repositories_reproducible_test_test_4\nbazel test //dart/tests:all //dart/pub/private/pubspec_reader/tests:all\nbazel build --nobuild --keep_going //...\nbazel test //...\nbazel run @overhead//locks:check",
+  "dir": "",
+  "bazel": ""
+ },
+ {
+  "name": "dart-macos",
+  "os": "macos-26",
+  "repo": "aran/rules_dart",
+  "ref": "9823cb9f7b18a682319d2502d97340b956e84ad4",
+  "patch": "rules_dart.patch",
+  "commands": "bazel test //dart/tests:all //dart/pub/private/pubspec_reader/tests:all",
   "dir": "",
   "bazel": ""
  }
