@@ -1,0 +1,26 @@
+"""Standalone module used to test bzlmod.bzl as an external consumer."""
+
+module(name = "test_module", version = "0.0.0")
+
+bazel_dep(name = "rules_scala")
+local_path_override(
+    module_name = "rules_scala",
+    path = "${rules_scala_dir}",
+)
+
+bazel_dep(name = "latest_dependencies")
+local_path_override(
+    module_name = "latest_dependencies",
+    path = "${latest_deps_dir}",
+)
+
+test_ext = use_extension("//:bzlmod_test_ext.bzl", "test_ext")
+use_repo(test_ext, "test_tag_values")
+
+dev_test_ext = use_extension(
+    "//:bzlmod_test_ext.bzl",
+    "test_ext",
+    dev_dependency = True,
+)
+
+bazel_dep(name = "rules_shell", version = "0.5.1")

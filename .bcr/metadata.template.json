@@ -1,0 +1,27 @@
+{
+  "homepage": "https://github.com/bazel-contrib/rules_scala",
+  "maintainers": [
+    {
+      "name": "Mike Bland",
+      "email": "mbland@acm.org",
+      "github": "mbland"
+    },
+    {
+      "name": "Simonas Pinevičius",
+      "email": "simonas.pinevicius@gmail.com",
+      "github": "simuons"
+    },
+    {
+      "name": "Wojciech Mazur",
+      "email": "wmazur@virtuslab.com",
+      "github": "WojciechMazur"
+    }
+  ],
+  "repository": [
+    "github:bazel-contrib/rules_scala"
+  ],
+  "versions": [],
+  "yanked_versions": {
+    "7.2.3": "removed compatibility_level too soon (https://github.com/bazel-contrib/rules_scala/issues/1816)"
+  }
+}

@@ -1,0 +1,88 @@
+# Remove once Bazel 8 becomes the minimum supported version.
+common --noenable_workspace --incompatible_use_plus_in_repo_names
+
+# Ensure that the `MODULE.bazel.lock` files don't change silently.
+# - Set to `refresh` to actually update the lockfiles.
+# - Set to `update` when testing a Bazel version different from .bazelversion
+#   (or comment it out, since `update` is the default).
+common --lockfile_mode=error
+
+# Uncomment to run tests under `WORKSPACE`. Remove once Bazel 9 becomes the
+# minimum supported version.
+#common --enable_workspace --noenable_bzlmod
+
+# Uncomment for WORKSPACE builds for Bazel [8.0.0, 8.3.0) per:
+# https://github.com/bazelbuild/rules_java/releases/tag/8.12.0
+#common --repositories_without_autoloads=bazel_features_version,bazel_features_globals
+
+# Remove once Bazel 9 becomes the default.
+# - https://bazel.build/reference/command-line-reference#flag--incompatible_enable_proto_toolchain_resolution
+# - https://github.com/bazelbuild/bazel/releases/tag/9.0.0
+# - https://blog.bazel.build/2026/01/20/bazel-9.html#prebuilt-protobuf-compiler
+common --incompatible_enable_proto_toolchain_resolution
+
+# Remove once protobuf 34 becomes the default.
+# - https://protobuf.dev/news/2026-01-16/
+common --@rules_scala//protoc:prefer_prebuilt_protoc
+
+# Remove once bazelbuild/bazel@0b8a518ba4074d0be1dedd6a922663fd0bf1441c makes it
+# into the default release.
+# - https://bazel.build/reference/command-line-reference#common_options-flag--incompatible_no_implicit_file_export
+# - https://github.com/bazelbuild/bazel/pull/27674
+common --incompatible_no_implicit_file_export
+
+build --enable_platform_specific_config
+
+# Use Java 17+ required for Scala 3.8+
+build --tool_java_runtime_version=17
+build --java_runtime_version=17
+
+#Windows needs --worker_quit_after_build due to workers not being shut down when the compiler tools need to be rebuilt (resulting in 'file in use' errors). See Bazel Issue#10498.
+
+build:windows --worker_quit_after_build --enable_runfiles
+
+# bazelci's own remote-cache flags (remote_caching_flags in bazelci.py) for
+# `build_targets`/`test_targets` tasks, as named configs a bazel invocation
+# must explicitly request via --config -- see test_rules_scala.sh, which
+# requests one of these for its own top-level calls while the nested `bazel`
+# calls the expect_* tests run stay on the default configuration.
+# Covers both Linux and Windows: both cache through the RBE (Remote Build
+# Execution) endpoint, only macOS (below) uses a different backend.
+build:ci-cache-rbe --remote_cache=remotebuildexecution.googleapis.com
+build:ci-cache-rbe --remote_instance_name=projects/bazel-untrusted/instances/default_instance
+build:ci-cache-rbe --google_default_credentials
+build:ci-cache-rbe --remote_max_connections=200
+
+# macOS runs on MacService instead of GCE (Google Compute Engine), so
+# bazelci.py caches it through a GCS (Google Cloud Storage) bucket instead
+# (still with --google_default_credentials).
+build:ci-cache-gcs --remote_cache=https://storage.googleapis.com/bazel-untrusted-build-cache
+build:ci-cache-gcs --google_default_credentials
+build:ci-cache-gcs --remote_timeout=3600
+build:ci-cache-gcs --remote_max_connections=200
+
+# Caps each of the 6 lanes expect_build_failure_test's nested tests hash into
+# (see the "resources:laneN_lock:1" tag in expect_build_failure.bzl) at one
+# running test at a time, so two tests in the same lane access their shared
+# nested output base one at a time. A higher macOS amount was tried, to work
+# around a Bazel scheduler bug (bazelbuild/bazel#18153) where a scarce
+# resource delays every unrelated test alongside it, but its own script-level
+# lock caused more timeouts than this flat cap, so 1 stayed uniform.
+test --local_resources=lane0_lock=1 --local_resources=lane1_lock=1 --local_resources=lane2_lock=1
+test --local_resources=lane3_lock=1 --local_resources=lane4_lock=1 --local_resources=lane5_lock=1
+
+# Caps each group of nested-bazel tests that share one nested output base (see
+# the "resources:<group>_lock:1" tag on each) at one running test at a time.
+# Tests in different groups still run together. Tests that write into the
+# source tree stay "exclusive" instead, so they run after the outer build ends.
+# These caps and the lane caps above apply only with --local_test_jobs=0 (the
+# default), see .bazelci/presubmit.yml.
+test --local_resources=build_event_protocol_lock=1 --local_resources=bzlmod_macros_lock=1
+test --local_resources=coverage_lock=1 --local_resources=cross_build_lock=1
+test --local_resources=diagnostics_reporter_lock=1 --local_resources=fetch_sources_lock=1
+test --local_resources=scala_config_lock=1 --local_resources=semanticdb_lock=1
+
+# With --local_test_jobs=0, at most four tests with the
+# "resources:nested_bazel:1" tag can run at the same time.
+# Each nested build can use all CPUs and large amounts of memory.
+test --local_resources=nested_bazel=4
