@@ -1,0 +1,41 @@
+(library
+ (name dune_file_watcher_tests_lib)
+ (modules dune_file_watcher_tests_lib)
+ (libraries dune_scheduler base stdune fiber threads.posix stdio unix))
+
+(library
+ (name dune_file_watcher_tests_macos)
+ (modules dune_file_watcher_tests_macos)
+ (inline_tests
+  (enabled_if
+   (= %{system} macosx))
+  (deps
+   (sandbox always)))
+ (libraries
+  unix
+  dune_scheduler
+  dune_file_watcher_tests_lib
+  fiber
+  stdune
+  threads.posix)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name dune_file_watcher_tests_linux)
+ (modules dune_file_watcher_tests_linux)
+ (inline_tests
+  (enabled_if
+   (= %{system} linux))
+  (deps
+   (sandbox always)))
+ (libraries
+  dune_scheduler
+  dune_file_watcher_tests_lib
+  fiber
+  stdune
+  threads.posix
+  stdio
+  unix)
+ (preprocess
+  (pps ppx_expect)))

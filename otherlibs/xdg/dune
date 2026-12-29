@@ -1,0 +1,26 @@
+(rule
+ (target c_library_flags.sexp)
+ (enabled_if
+  (= %{os_type} "Win32"))
+ (action
+  (write-file %{target} "(-lshell32 -lole32 -luuid)")))
+
+(rule
+ (target c_library_flags.sexp)
+ (enabled_if
+  (<> %{os_type} "Win32"))
+ (action
+  (write-file %{target} "()")))
+
+(library
+ (name xdg)
+ (public_name xdg)
+ (c_library_flags
+  (:include c_library_flags.sexp))
+ (foreign_stubs
+  (language c)
+  (names xdg_stubs))
+ (synopsis "[Internal] XDG base directories specification implementation"))
+
+(documentation
+ (package xdg))

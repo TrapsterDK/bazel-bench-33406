@@ -1,0 +1,6 @@
+(library
+ (name fs_io_tests)
+ (inline_tests)
+ (libraries fs_io unix base)
+ (preprocess
+  (pps ppx_expect)))

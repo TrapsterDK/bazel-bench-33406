@@ -1,0 +1,64 @@
+(library
+ (name dune_pkg_unit_tests)
+ (modules :standard \ opam_file_parser_quick_tests dune_pkg_quick_tests)
+ (inline_tests
+  (deps
+   tar-inputs/plaintext.md
+   tarball.tar.gz
+   %{bin:git}
+   %{bin:curl}
+   %{bin:ocamlc}
+   (env_var DUNE_CONFIG__REV_STORE_CACHE)))
+ (libraries
+  dune_tests_common
+  git_test_utils
+  stdune
+  dune_pkg
+  dune_engine
+  dune_scheduler
+  dune_util
+  dune_lang
+  fiber
+  memo
+  threads.posix
+  unix
+  xdg)
+ (preprocess
+  (pps ppx_expect)))
+
+(library
+ (name opam_file_parser_quick_tests)
+ (modules opam_file_parser_quick_tests)
+ (optional)
+ (inline_tests)
+ (libraries stdune dune_pkg base ppx_inline_test.config)
+ (preprocess
+  (pps ppx_quick_test)))
+
+(library
+ (name dune_pkg_quick_tests)
+ (modules dune_pkg_quick_tests)
+ (optional)
+ (inline_tests)
+ (libraries dyn stdune dune_lang dune_pkg base ppx_inline_test.config)
+ (preprocess
+  (pps ppx_quick_test)))
+
+(rule
+ (target tarball.tar.gz)
+ (deps
+  (source_tree tar-inputs))
+ (action
+  ;; Dependencies are symlinks in the action sandbox. Dereference them so the
+  ;; archive is self-contained rather than referring back to _build/default.
+  (run tar -chzf %{target} %{deps})))
+
+(alias
+ (name pkg)
+ (deps
+  (alias runtest)))
+
+(env
+ (_
+  (env-vars
+   (DUNE_CONFIG__REV_STORE_CACHE enabled))))

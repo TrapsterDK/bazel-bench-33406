@@ -1,0 +1,18 @@
+(cram
+ (deps
+  (package dune)
+  (package dune-configurator)))
+
+(cram
+ (applies_to pkg-config-env.t)
+ (enabled_if
+  (= %{os_type} Unix)))
+
+(cram
+ (applies_to pkg-config-quoting.t)
+ (deps %{bin:pkg-config}))
+
+(cram
+ (enabled_if
+  (<> %{ocaml-config:system} win))
+ (applies_to configurator.t))

@@ -1,0 +1,20 @@
+(library
+ (name source)
+ (libraries
+  dune_config_file
+  dune_engine
+  dune_lang
+  dune_pkg
+  dune_scheduler
+  re
+  dune_rpc
+  dune_trace
+  dune_util
+  dune_vcs
+  gitignore
+  memo
+  ocaml_config
+  predicate_lang
+  stdune
+  unix)
+ (synopsis "Internal Dune library, do not use!"))

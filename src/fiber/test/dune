@@ -1,0 +1,6 @@
+(library
+ (name dune_fiber_tests)
+ (inline_tests)
+ (libraries stdune fiber test_scheduler)
+ (preprocess
+  (pps ppx_expect)))

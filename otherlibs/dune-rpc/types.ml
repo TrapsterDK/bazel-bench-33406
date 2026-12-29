@@ -1,0 +1,454 @@
+open Import
+
+module Id = struct
+  module T = struct
+    type t = Sexp.t
+
+    let repr = Sexp.repr
+
+    include Repr.Poly (struct
+        type nonrec t = t
+
+        let repr = repr
+      end)
+
+    let to_dyn = Stdune.Repr.to_dyn repr
+  end
+
+  include T
+
+  let make s = s
+  let to_sexp t = t
+  let sexp = Conv.sexp
+  let gen f = Conv.field "id" (f sexp)
+  let required_field = gen Conv.required
+  let optional_field = gen Conv.optional
+
+  module C = Comparable.Make (T)
+  module Set = C.Set
+  module Map = C.Map
+end
+
+module Version = struct
+  type t = int * int
+
+  let latest = 3, 26
+
+  let sexp : t Conv.value =
+    let open Conv in
+    pair int int
+  ;;
+end
+
+module Method = struct
+  module Name = struct
+    type t = string
+
+    let repr = Repr.string
+    let equal = String.equal
+    let to_dyn = Repr.to_dyn repr
+    let hash = String.hash
+    let of_string s = s
+    let to_string s = s
+    let sexp : t Conv.value = Conv.string
+
+    module Map = String.Map
+  end
+
+  module Version = struct
+    type t = int
+
+    let sexp = Conv.int
+
+    module Set = Int.Set
+    module Map = Int.Map
+  end
+end
+
+module Call = struct
+  type t =
+    { method_ : Method.Name.t
+    ; params : Sexp.t
+    }
+
+  let to_dyn { method_; params } =
+    let open Dyn in
+    record [ "method_", String method_; "params", Sexp.to_dyn params ]
+  ;;
+
+  let create ?(params = Sexp.List []) ~method_ () = { method_; params }
+
+  let fields =
+    let open Conv in
+    Record.make (fun method_ params -> { method_; params })
+    |> Record.field "method" (required Method.Name.sexp) ~get:(fun { method_; _ } ->
+      method_)
+    |> Record.field "params" (required sexp) ~get:(fun { params; _ } -> params)
+    |> Record.finish
+  ;;
+end
+
+module Request = struct
+  type t = Id.t * Call.t
+end
+
+module Response = struct
+  module Error = struct
+    type kind =
+      | Invalid_request
+      | Code_error
+      | Connection_dead
+
+    let dyn_of_kind =
+      let open Dyn in
+      function
+      | Invalid_request -> variant "Invalid_request" []
+      | Code_error -> variant "Code_error" []
+      | Connection_dead -> variant "Connection_dead" []
+    ;;
+
+    type t =
+      { payload : Sexp.t option
+      ; message : string
+      ; kind : kind
+      }
+
+    let payload t = t.payload
+    let kind t = t.kind
+    let message t = t.message
+
+    exception E of t
+
+    let create ?payload ~kind ~message () = { payload; message; kind }
+
+    let of_conv (error : Conv.error) =
+      let make_payload = function
+        | [] -> None
+        | payload -> Some (Sexp.record payload)
+      in
+      match error with
+      | Parse_error { payload; message } ->
+        { message; payload = make_payload payload; kind = Invalid_request }
+    ;;
+
+    let sexp =
+      let open Conv in
+      (* [Connection_dead] is local to a transport; encode it as [Code_error]
+         on the wire so peers do not treat an upstream disconnect as a dead
+         session and older decoders remain compatible. *)
+      let wire_kind = function
+        | Invalid_request -> Invalid_request
+        | Code_error | Connection_dead -> Code_error
+      in
+      record
+        (Record.make (fun payload message kind -> { payload; message; kind })
+         |> Record.field "payload" (optional sexp) ~get:payload
+         |> Record.field "message" (required string) ~get:message
+         |> Record.field
+              "kind"
+              (required
+                 (enum [ "Invalid_request", Invalid_request; "Code_error", Code_error ]))
+              ~get:(fun { kind; _ } -> wire_kind kind)
+         |> Record.finish)
+    ;;
+
+    let to_dyn { payload; message; kind } =
+      let open Dyn in
+      record
+        [ "payload", option Sexp.to_dyn payload
+        ; "message", string message
+        ; "kind", dyn_of_kind kind
+        ]
+    ;;
+
+    let () =
+      Printexc.register_printer (function
+        | E e -> Some (Dyn.to_string (Dyn.variant "Response.E" [ to_dyn e ]))
+        | _ -> None)
+    ;;
+  end
+
+  type t = (Sexp.t, Error.t) result
+
+  let result =
+    let open Conv in
+    let ok = constr "ok" sexp (fun x -> Ok x) in
+    let error = constr "error" Error.sexp (fun x -> Error x) in
+    sum
+      [ econstr ok; econstr error ]
+      (function
+        | Ok s -> case s ok
+        | Error e -> case e error)
+  ;;
+
+  let fields =
+    let open Conv in
+    let id = Id.required_field in
+    let payload = field "result" (required result) in
+    both id payload
+  ;;
+
+  let to_dyn = Result.to_dyn Sexp.to_dyn Error.to_dyn
+end
+
+module Protocol = struct
+  type t = int
+
+  let latest_version = 0
+  let sexp = Conv.int
+end
+
+let of_call_with_name ~expected_method ~expected_message ~sexp { Call.method_; params } =
+  if Method.Name.equal method_ expected_method
+  then Conv.of_sexp sexp params |> Result.map_error ~f:Response.Error.of_conv
+  else Error (Response.Error.create ~message:expected_message ~kind:Invalid_request ())
+;;
+
+module Initialize = struct
+  module Request = struct
+    type t =
+      { dune_version : Version.t
+      ; protocol_version : Protocol.t
+      ; id : Id.t
+      }
+
+    let dune_version t = t.dune_version
+    let protocol_version t = t.protocol_version
+    let id t = t.id
+
+    let create ~id =
+      let dune_version = Version.latest in
+      let protocol_version = Protocol.latest_version in
+      { dune_version; protocol_version; id }
+    ;;
+
+    let method_name = Method.Name.of_string "initialize"
+
+    let sexp =
+      let open Conv in
+      record
+        (Record.make (fun dune_version protocol_version id ->
+           { dune_version; protocol_version; id })
+         |> Record.field "dune_version" (required Version.sexp) ~get:dune_version
+         |> Record.field "protocol_version" (required Protocol.sexp) ~get:protocol_version
+         |> Record.add Id.required_field ~get:id
+         |> Record.finish)
+    ;;
+
+    let of_call =
+      of_call_with_name
+        ~expected_method:method_name
+        ~expected_message:"initialize request expected"
+        ~sexp
+    ;;
+
+    let to_call t =
+      let params = Conv.to_sexp sexp t in
+      { Call.method_ = method_name; params }
+    ;;
+  end
+
+  module Response = struct
+    type t = unit
+
+    let sexp = Conv.unit
+    let create () = ()
+    let to_response t = Conv.to_sexp sexp t
+  end
+end
+
+module Version_negotiation = struct
+  module Request = struct
+    type t = Menu of (Method.Name.t * Method.Version.t list) list
+
+    let method_name = Method.Name.of_string "version_menu"
+    let create menu = Menu menu
+
+    let sexp =
+      Conv.(
+        iso
+          (list (pair Method.Name.sexp (list Method.Version.sexp)))
+          (fun x -> Menu x)
+          (function Menu x -> x))
+    ;;
+
+    let to_call t =
+      let params = Conv.to_sexp sexp t in
+      { Call.method_ = method_name; params }
+    ;;
+
+    let of_call =
+      of_call_with_name
+        ~expected_method:method_name
+        ~expected_message:"version negotiation request expected"
+        ~sexp
+    ;;
+  end
+
+  module Response = struct
+    type t = Selected of (Method.Name.t * Method.Version.t) list
+
+    let sexp =
+      Conv.(
+        iso
+          (list (pair Method.Name.sexp Method.Version.sexp))
+          (fun x -> Selected x)
+          (function Selected x -> x))
+    ;;
+
+    let create x = Selected x
+    let to_response t = Conv.to_sexp sexp t
+  end
+end
+
+module Packet = struct
+  type t =
+    | Request of Request.t
+    | Response of (Id.t * Response.t)
+    | Notification of Call.t
+
+  let sexp =
+    let open Conv in
+    record
+      (Record.make (fun id result method_ params ->
+         let call =
+           match method_, params with
+           | Some method_, Some params -> Some { Call.method_; params }
+           | None, None -> None
+           | Some _, None | None, Some _ ->
+             Conv.error (Parse_error { message = "invalid call"; payload = [] })
+         in
+         match id, result, call with
+         | Some id, None, Some call -> Request (id, call)
+         | None, None, Some call -> Notification call
+         | Some id, Some result, None -> Response (id, result)
+         | _, _, _ ->
+           Conv.error (Parse_error { message = "invalid packet"; payload = [] }))
+       |> Record.add Id.optional_field ~get:(function
+         | Request (id, _) | Response (id, _) -> Some id
+         | Notification _ -> None)
+       |> Record.field "result" (optional Response.result) ~get:(function
+         | Response (_, response) -> Some response
+         | Request _ | Notification _ -> None)
+       |> Record.field "method" (optional Method.Name.sexp) ~get:(function
+         | Request (_, { method_; _ }) | Notification { method_; _ } -> Some method_
+         | Response _ -> None)
+       |> Record.field "params" (optional sexp) ~get:(function
+         | Request (_, { params; _ }) | Notification { params; _ } -> Some params
+         | Response _ -> None)
+       |> Record.finish)
+  ;;
+end
+
+module Decl = struct
+  type 'gen t =
+    { method_ : Method.Name.t
+    ; key : 'gen Method.Version.Map.t Univ_map.Key.t
+    }
+
+  module Generation = struct
+    type ('wire_req, 'wire_resp, 'real_req, 'real_resp) conv =
+      { req : 'wire_req Conv.value
+      ; resp : 'wire_resp Conv.value
+      ; upgrade_req : 'wire_req -> 'real_req
+      ; downgrade_req : 'real_req -> 'wire_req
+      ; upgrade_resp : 'wire_resp -> 'real_resp
+      ; downgrade_resp : 'real_resp -> 'wire_resp
+      }
+
+    type (_, _) t =
+      | T :
+          ('wire_req, 'wire_resp, 'real_req, 'real_resp) conv
+          -> ('real_req, 'real_resp) t
+  end
+
+  let gen_to_dyn _ = Dyn.String "<generation>"
+
+  let make_witness method_ =
+    { method_
+    ; key =
+        Univ_map.Key.create
+          ~name:(Method.Name.to_string method_)
+          (Int.Map.to_dyn gen_to_dyn)
+    }
+  ;;
+
+  module Request = struct
+    type ('req, 'resp) gen = Method.Version.t * ('req, 'resp) Generation.t
+
+    let make_gen
+          ~req
+          ~resp
+          ~upgrade_req
+          ~downgrade_req
+          ~upgrade_resp
+          ~downgrade_resp
+          ~version
+      =
+      ( version
+      , Generation.T
+          { req; resp; upgrade_req; downgrade_req; upgrade_resp; downgrade_resp } )
+    ;;
+
+    let make_current_gen ~req ~resp ~version =
+      make_gen
+        ~req
+        ~resp
+        ~upgrade_req:Fun.id
+        ~downgrade_req:Fun.id
+        ~upgrade_resp:Fun.id
+        ~downgrade_resp:Fun.id
+        ~version
+    ;;
+
+    type ('req, 'resp) witness = ('req, 'resp) Generation.t t
+
+    type nonrec ('req, 'resp) t =
+      { decl : ('req, 'resp) witness
+      ; generations : ('req, 'resp) gen list
+      }
+
+    let make ~method_ ~generations = { generations; decl = make_witness method_ }
+    let witness t = t.decl
+  end
+
+  module Notification = struct
+    type 'payload gen = Method.Version.t * ('payload, unit) Generation.t
+
+    let make_gen
+          (type a b)
+          ~(conv : a Conv.value)
+          ~(upgrade : a -> b)
+          ~(downgrade : b -> a)
+          ~version
+      : b gen
+      =
+      ( version
+      , Generation.T
+          { req = conv
+          ; resp = Conv.unit
+          ; upgrade_req = upgrade
+          ; downgrade_req = downgrade
+          ; upgrade_resp = Fun.id
+          ; downgrade_resp = Fun.id
+          } )
+    ;;
+
+    let make_current_gen (type a) ~(conv : a Conv.value) ~version : a gen =
+      make_gen ~conv ~upgrade:Fun.id ~downgrade:Fun.id ~version
+    ;;
+
+    type 'payload witness = ('payload, unit) Generation.t t
+
+    type nonrec 'payload t =
+      { decl : 'payload witness
+      ; generations : 'payload gen list
+      }
+
+    let make ~method_ ~generations = { generations; decl = make_witness method_ }
+    let witness t = t.decl
+  end
+
+  type ('a, 'b) request = ('a, 'b) Request.t
+  type 'a notification = 'a Notification.t
+end

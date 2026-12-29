@@ -1,0 +1,26 @@
+(cram
+ (applies_to stray-process.t)
+ (enabled_if
+  (<> %{system} macosx)))
+
+(cram
+ (applies_to subreaper.t)
+ (deps
+  (source_tree bin))
+ (enabled_if
+  (= %{system} linux)))
+
+(cram
+ (applies_to concurrent.t)
+ (enabled_if false))
+
+(cram
+ (applies_to niceness.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:nice} %{bin:awk} %{bin:strace}))
+
+(cram
+ (applies_to bash-path-lookup.t action-unix-errors.t)
+ (enabled_if
+  (= %{os_type} Unix)))

@@ -1,0 +1,6 @@
+(library
+ (name lmdb_unit_tests)
+ (inline_tests)
+ (libraries stdune lmdb)
+ (preprocess
+  (pps ppx_expect)))

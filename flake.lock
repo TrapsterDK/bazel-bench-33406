@@ -1,0 +1,80 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_2"
+      },
+      "locked": {
+        "lastModified": 1796587625,
+        "narHash": "sha256-J9wwpGrE9ad6OHqN9M1xmQc1lbqWDET57te70a0wTKI=",
+        "owner": "nix-ocaml",
+        "repo": "nix-overlays",
+        "rev": "604403de5dc17b4d12237c2f9526e98de3d0c3f5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-ocaml",
+        "repo": "nix-overlays",
+        "type": "github"
+      }
+    },
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1796468388,
+        "narHash": "sha256-7JYwgWnlSSUCSsu+1Cz4ZPLRRdv07V3B17D4R09TTC4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "3bd1b9a1e018169eabe8a0ebc3954679b3abe76a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "3bd1b9a1e018169eabe8a0ebc3954679b3abe76a",
+        "type": "github"
+      }
+    },
+    "ocaml-trunk": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797656732,
+        "narHash": "sha256-obgkXZToq7/Jx5+Yk5r0727V7h0k24B/ZITOMV5N0wk=",
+        "owner": "ocaml",
+        "repo": "ocaml",
+        "rev": "22f28e6c69a1178bda8c8325b69ded6f7bb53c7d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ocaml",
+        "ref": "trunk",
+        "repo": "ocaml",
+        "type": "github"
+      }
+    },
+    "revdeps-dune": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795709724,
+        "narHash": "sha256-81reph1Kdb6OQgc+MADWvO/ul/ibIICUQ9N6Zx6xqdg=",
+        "owner": "ocaml",
+        "repo": "dune",
+        "rev": "41751dc9c7ec52c94336607cf91ff42f78b3fd5b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ocaml",
+        "repo": "dune",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "ocaml-trunk": "ocaml-trunk",
+        "revdeps-dune": "revdeps-dune"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

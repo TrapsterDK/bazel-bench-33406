@@ -1,0 +1,35 @@
+(cram
+ (applies_to * \ compiler-identity.t)
+ (deps
+  %{bin:node}
+  %{bin:js_of_ocaml}
+  (package js_of_ocaml)))
+
+(cram
+ (applies_to simple.t no-check-prim.t)
+ (deps
+  (source_tree ../../utils/js-compiler-fixtures/technologic/common)
+  (source_tree ../../utils/js-compiler-fixtures/technologic/js)))
+
+(cram
+ (applies_to jsoo-config.t jsoo-config-effects.t)
+ (deps
+  (source_tree ../../utils/js-compiler-fixtures/config)))
+
+(cram
+ (applies_to inline-tests.t)
+ (enabled_if
+  (<> "macosx" %{ocaml-config:system}))
+ (deps
+  (package ppx_expect)))
+
+(cram
+ (applies_to build-info.t)
+ (deps
+  %{bin:git}
+  (package dune-build-info)))
+
+(cram
+ (applies_to bytecode-hints.t)
+ (enabled_if
+  (>= %{ocaml_version} 5.6.0)))

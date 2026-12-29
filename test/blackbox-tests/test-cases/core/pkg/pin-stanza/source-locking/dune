@@ -1,0 +1,6 @@
+(cram
+ (setup_scripts source-locking-helpers.sh))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules check-sh))

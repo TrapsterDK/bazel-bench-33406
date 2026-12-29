@@ -1,0 +1,3 @@
+(cram
+ (applies_to no-gen.t)
+ (deps %{bin:ocamlformat}))

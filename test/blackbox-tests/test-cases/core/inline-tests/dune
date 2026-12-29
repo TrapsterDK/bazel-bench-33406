@@ -1,0 +1,29 @@
+(cram
+ (applies_to
+  force-color-inline-tests-github6607.t
+  reason-expect.t
+  concurrent-fail.t)
+ (deps
+  (package ppx_expect)))
+
+(cram
+ (applies_to reason-expect.t)
+ (deps %{bin:refmt}))
+
+(cram
+ (applies_to inline_tests-byte.t)
+ (deps
+  (package ppx_inline_test)))
+
+(cram
+ (applies_to force-color-inline-tests-github6607.t)
+ (deps
+  (package pp)
+  (package csexp)))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules
+  cram-packages
+  (applies_to force-color-inline-tests-github6607.t)
+  (packages stdune)))

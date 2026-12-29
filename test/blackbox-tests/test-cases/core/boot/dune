@@ -1,0 +1,28 @@
+(cram
+ (setup_scripts helpers.sh)
+ (deps
+  %{project_root}/boot/types.ml
+  %{project_root}/boot/duneboot.ml
+  %{project_root}/boot/pps.mli
+  %{project_root}/boot/pps.mll
+  %{project_root}/src/ocaml/compiler_gc.ml
+  %{bin:bootstrap.exe}))
+
+(cram
+ (applies_to compiler-gc.t)
+ (enabled_if
+  (<> %{os_type} Win32)))
+
+(cram
+ (applies_to secondary-compiler.t)
+ (alias runtest-windows)
+ (deps %{project_root}/boot/bootstrap.ml))
+
+(env
+ (_
+  (binaries
+   (%{project_root}/boot/bootstrap.exe as bootstrap.exe))))
+
+(enabled_if
+ (= %{profile} dev)
+ (plugin.dune_rules check-sh))

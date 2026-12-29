@@ -1,0 +1,71 @@
+Test that we can read package metadata from opam files.
+
+  $ mkrepo
+  $ add_mock_repo_if_needed
+
+  $ mkpkg a 0.1
+  $ mkpkg a 0.6
+
+  $ mkpkg b 0.1
+  $ mkpkg b 0.6
+
+  $ mkpkg c 0.1
+
+  $ mkpkg d
+
+  $ make_dune_project 3.26
+
+  $ cat > foo.opam <<EOF
+  > opam-version: "2.0"
+  > depends: [
+  >   "a" { < "0.5" }
+  >   "b" { "bar" = "bar" }
+  >   "c" { < "0.2" & with-doc }
+  > ]
+  > EOF
+
+  $ cat > bar.opam <<EOF
+  > opam-version: "2.0"
+  > depends: [
+  >   "d"
+  >   "foo"
+  > ]
+  > EOF
+
+  $ dune_pkg_lock_normalized
+  Solution for dune.lock:
+  - a.0.1
+  - b.0.6
+  - d.0.0.1
+
+  $ dune describe pkg list-locked-dependencies
+  Dependencies of local packages locked in dune.lock
+  - Immediate dependencies of local package bar.dev
+    - d.0.0.1
+    - foo.dev
+    
+  - Immediate dependencies of local package foo.dev
+    - a.0.1
+    - b.0.6
+    
+
+  $ create_mock_repo_with_doc_workspace
+
+  $ dune_pkg_lock_normalized
+  Solution for dune.lock:
+  - a.0.1
+  - b.0.6
+  - c.0.1
+  - d.0.0.1
+
+  $ dune describe pkg list-locked-dependencies
+  Dependencies of local packages locked in dune.lock
+  - Immediate dependencies of local package bar.dev
+    - d.0.0.1
+    - foo.dev
+    
+  - Immediate dependencies of local package foo.dev
+    - a.0.1
+    - b.0.6
+    - c.0.1
+    

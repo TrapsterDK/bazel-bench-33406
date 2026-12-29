@@ -1,0 +1,25 @@
+open Import
+
+module Constraint : sig
+  module Value : sig
+    type t = Dune_lang.Package_constraint.Value.t
+  end
+
+  type t = Dune_lang.Package_constraint.t
+
+  val to_dyn : t -> Dyn.t
+end
+
+type t = Dune_lang.Package_dependency.t =
+  { name : Package_name.t
+  ; constraint_ : Constraint.t option
+  }
+
+include module type of Dune_lang.Package_dependency with type t := t
+
+val opam_depend : t -> OpamParserTypes.value
+val to_opam_filtered_formula : t -> OpamFilter.filtered_formula
+
+(** Attempt to interpret a [OpamFilter.filtered_formula] as a list of [t]s by
+    treating the formula as a disjunction of packages with constraints. *)
+val list_of_opam_disjunction : Loc.t -> OpamFilter.filtered_formula -> t list

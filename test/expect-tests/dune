@@ -1,0 +1,32 @@
+;; Keep Git invocations independent of user and system configuration.
+
+(env
+ (_
+  (env-vars
+   (GIT_CONFIG_GLOBAL /dev/null)
+   (GIT_CONFIG_SYSTEM /dev/null))))
+
+(library
+ (name dune_unit_tests)
+ (libraries
+  configurator
+  ocaml_config
+  dune_tests_common
+  stdune
+  targets
+  dune_util
+  dune_engine
+  dune_scheduler
+  dune_threaded_console
+  dune_rules
+  source
+  fiber
+  dune_lang
+  ocaml
+  memo
+  unix
+  threads.posix
+  base)
+ (inline_tests)
+ (preprocess
+  (pps ppx_expect)))

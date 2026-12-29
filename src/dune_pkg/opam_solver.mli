@@ -1,0 +1,45 @@
+open Import
+
+module Solver_result : sig
+  type t =
+    { lock_dir : Lock_dir.t
+    ; files : File_entry.t Package_version.Map.Multi.t Package_name.Map.t
+    ; pinned_packages : Package_name.Set.t
+    ; num_expanded_packages : int
+    }
+end
+
+(** Derive the solver's base environment and platform overlays. Portable lock
+    directories unset platform-specific variables from the base and solve the
+    requested platforms; non-portable lock directories use one empty overlay. *)
+val base_solver_env_and_platforms
+  :  Solver_env.t
+  -> solve_for_platforms:Solver_env.Variables.t list
+  -> portable_lock_dir:bool
+  -> Solver_env.t * Solver_env.Variables.t list
+
+val solve_lock_dir
+  :  Solver_env.t
+  -> platform_overlays:Solver_env.Variables.t list
+       (** [platform_overlays] must be non-empty and contain pairwise-distinct
+           entries. *)
+  -> Version_preference.t
+  -> Opam_repo.t list
+  -> local_packages:Local_package.t Package_name.Map.t
+  -> pins:Resolved_package.t Package_name.Map.t
+  -> constraints:Dune_lang.Package_dependency.t list
+  -> selected_depopts:Package_name.t list
+  -> portable_lock_dir:bool
+       (** XXX(steve): Indicates that the solver should generate portable
+           lockdirs. We try to avoid having the solver behave differently
+           depending on whether we are generating portable lockdirs but
+           allowing minor changes in what information is stored in the lockdir
+           depending on this argument can greatly simplify the logic for
+           handling both portable and non-portable lockdirs with the same code.
+           Once portable lockdirs are enabled unconditionally, remove this
+           argument. *)
+  -> ( Solver_result.t
+       , [ `Solve_error of User_message.Style.t Pp.t | `Manifest_error of User_message.t ]
+       )
+       result
+       Fiber.t

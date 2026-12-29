@@ -1,0 +1,41 @@
+open Import
+
+let term =
+  (* CR-someday Alizter: document this option *)
+  let name_ = Arg.info [] ~docv:"TARGET" ~doc:None in
+  let+ (builder : Common.Builder.t) = Common.Builder.term
+  and+ wait = Rpc_common.wait_term
+  and+ targets = Arg.(value & pos_all string [] name_) in
+  let _common, config =
+    builder
+    |> Common.Builder.forbid_builds
+    |> Common.Builder.disable_log_file
+    |> Common.init
+  in
+  Scheduler_setup.no_build_no_rpc ~config
+  @@ fun () ->
+  let open Fiber.O in
+  let+ response =
+    Rpc_common.fire_request_with_progress
+      ~name:"build"
+      ~wait
+      ~config
+      builder
+      Dune_rpc.Procedures.Public.build
+      targets
+  in
+  match response with
+  | Success -> print_endline "Success"
+  | Failure _ ->
+    print_endline "Failure";
+    raise Dune_util.Report_error.Already_reported
+;;
+
+let info =
+  let doc =
+    "build a given target (requires dune to be running in passive watching mode)"
+  in
+  Cmd.info "build" ~doc
+;;
+
+let cmd = Cmd.v info term

@@ -1,0 +1,3 @@
+(ocamllex
+ (modules cram_lexer)
+ (flags -ml))

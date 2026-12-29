@@ -1,0 +1,15 @@
+(cram
+ (applies_to mkdir-on-rule-cache-hit.t)
+ (enabled_if
+  (= %{system} linux))
+ (deps %{bin:strace}))
+
+(cram
+ (applies_to hangup-cache.t)
+ (enabled_if
+  (<> %{os_type} Win32)))
+
+(cram
+ (applies_to unreadable-build-dir.t)
+ (enabled_if
+  (= %{os_type} Unix)))
