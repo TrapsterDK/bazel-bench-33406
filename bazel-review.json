@@ -1,4 +1,3 @@
 [
- {"name": "worker sandbox tracking 3, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking", "os": "windows-2022"},
- {"name": "worker sandbox tracking 3, macos", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking", "os": "macos-latest"}
+ {"name": "worker sandbox tracking, shell test, macos", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking-shell", "os": "macos-latest"}
 ]
