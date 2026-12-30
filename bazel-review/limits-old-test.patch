@@ -1,8 +1,7 @@
 diff --git a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
-index f31479660c578f6846950a8c8be325210c840640..d88ed5e598083ddb4cd6d5767d210b39dadc10e2 100644
 --- a/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
 +++ b/src/test/py/bazel/bzlmod/repo_contents_cache_test.py
-@@ -1161,12 +1162,13 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1160,12 +1160,13 @@
      # The command may add entries of other repos that it needs itself.
      self.assertFalse(os.path.exists(cached_repo[0]))
  
@@ -17,7 +16,7 @@ index f31479660c578f6846950a8c8be325210c840640..d88ed5e598083ddb4cd6d5767d210b39
          ],
      )
      self.ScratchFile('BUILD.bazel')
-@@ -1174,9 +1176,14 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1173,9 +1174,14 @@
          'repo.bzl',
          [
              'def _repo_impl(rctx):',
@@ -33,13 +32,11 @@ index f31479660c578f6846950a8c8be325210c840640..d88ed5e598083ddb4cd6d5767d210b39
          ],
      )
      self.RunBazel(['build', '@my_repo//:haha'])
-@@ -1185,20 +1192,19 @@ class RepoContentsCacheTest(test_base.TestBase):
+@@ -1184,18 +1190,19 @@
      # The server that fetched the repo would keep it.
      self.RunBazel(['shutdown'])
  
--    # The command fails while it parses its options, before it fetches a repo,
--    # which would check the free space too. If nothing checked it, a full disk
--    # that makes option parsing fail would stay full.
+-    # This fails before a repo is fetched, which would check the space too.
 +    # The command fails while it parses its options. If the check didn't run
 +    # then, the disk would stay full and every other attempt fail as well.
      exit_code, _, stderr = self.RunBazel(

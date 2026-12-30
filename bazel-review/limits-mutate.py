@@ -37,7 +37,7 @@ CONTENTS_NOT_MOVED = """    } catch (IOException e) {
       try {
 """
 STAGE_INPUTS = '      candidate.recordedInputsFile().renameTo(stagedInputs);\n'
-KEEP_INPUTS = '        stagedInputs.renameTo(candidate.recordedInputsFile());\n'
+KEEP_INPUTS = '      try {\n        stagedInputs.renameTo(candidate.recordedInputsFile());\n'
 # Without the call: it also deletes every value that isn't up to date, whatever it is asked for.
 DELETE_VALUES = """    evaluator.delete(
         k ->
@@ -45,8 +45,12 @@ DELETE_VALUES = """    evaluator.delete(
                 && toForget.contains(k.argument()));
 """
 
-UNMOVABLE = 'case UNMOVABLE -> undeletable += entry.size();'
-IN_USE = '        case IN_USE -> {\n'
+CHECK_ONLY = """      boolean checkOnly =
+          firstToDelete < oldest && !candidates.get(firstToDelete).equals(deletable);
+"""
+IN_USE = """      } else if (deletion == Deletion.IN_USE) {
+        inUse += entry.size();
+"""
 
 # Name: (file, [(old text, new text)]).
 MUTATIONS = {
@@ -72,11 +76,11 @@ MUTATIONS = {
         CACHE, [('      if (!isOwnDirectory(trashDir)) {\n        return true;\n      }\n', '')]),
     'recorded-inputs-deleted-first': (
         CACHE, [(STAGE_INPUTS, '      candidate.recordedInputsFile().delete();\n'),
-                (KEEP_INPUTS, '        stagedInputs.delete();\n')]),
+                (KEEP_INPUTS, '      try {\n        stagedInputs.delete();\n')]),
     'contents-moved-first': (
         CACHE, [(STAGE_INPUTS, '      candidate.recordedInputsFile().isWritable();\n'),
                 ('      stagedInputs.delete();\n', '      candidate.recordedInputsFile().delete();\n'),
-                (KEEP_INPUTS, '        stagedInputs.delete();\n')]),
+                (KEEP_INPUTS, '      try {\n        stagedInputs.delete();\n')]),
     'recorded-inputs-that-stay-stop-all': (
         CACHE, [(RETURNS_UNMOVABLE,
                  '      throw new java.io.UncheckedIOException(e);\n')]),
@@ -92,15 +96,15 @@ MUTATIONS = {
         CACHE, [('    deleteAllOrphans(leases, trashDir);\n    boolean limited', '    boolean limited')]),
     'unmoved-counts-as-freed': (CACHE, [('deletion == Deletion.MOVED ? size : 0', 'deletion == Deletion.IN_USE ? 0 : size')]),
     'unmovable-evicts-newer': (
-        CACHE, [('        ' + UNMOVABLE + '\n' + IN_USE, '        case UNMOVABLE, IN_USE -> {\n')]),
-    'unmovable-evicts-older': (
-        CACHE, [(UNMOVABLE, UNMOVABLE.replace(
-            '-> undeletable += entry.size();',
-            '-> {\n          undeletable += entry.size();\n          newestDeleted = entry.mtimeNanos();\n        }'))]),
+        CACHE, [('        undeletable += entry.size();\n' + IN_USE, '        inUse += entry.size();\n' + IN_USE)]),
+    'unmovable-evicts-older': (CACHE, [(CHECK_ONLY, '      boolean checkOnly = false;\n')]),
+    'newest-deleted-first': (
+        CACHE, [('leases, trashDir, checkOnly);\n      } catch', 'leases, trashDir, false);\n      } catch')]),
+    'check-leaves-contents-writable': (
+        CACHE, [('          candidate.contentsDir().setWritable(false);\n', '          candidate.contentsDir().isWritable();\n')]),
     'unmovable-counts-as-limited': (
         CACHE, [('return kept + undeletable <= maxSize;', 'return kept <= maxSize;')]),
-    'older-that-fit-are-kept': (CACHE, [('entry.mtimeNanos() >= newestDeleted && ', '')]),
-    'in-use-evicts-nothing': (CACHE, [('          next = 0;\n', '')]),
+    'in-use-evicts-nothing': (CACHE, [(IN_USE, '')]),
     'old-layout-in-use-evicts-newer': (
         CACHE, [('          entries.removeIf(SizedEntry::oldLayout);\n', '')]),
     'unopened-lease-is-ending': (
