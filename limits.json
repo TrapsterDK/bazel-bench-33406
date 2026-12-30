@@ -1,7 +1,7 @@
 [
-  {"name": "round 5, cache", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-cache", "os": "ubuntu-24.04"},
-  {"name": "round 5, callers of the cache", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-callers", "os": "ubuntu-24.04"},
-  {"name": "round 5, integration tests", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-python", "os": "ubuntu-24.04"},
-  {"name": "round 5, windows-2022, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "limits-old-base", "os": "windows-2022"},
-  {"name": "round 5, ubuntu-24.04, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "limits-old-base", "os": "ubuntu-24.04"}
+  {"name": "round 7, cache", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-cache", "os": "ubuntu-24.04"},
+  {"name": "round 7, callers of the cache", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-callers", "os": "ubuntu-24.04"},
+  {"name": "round 7, integration tests", "repo": "bazelbuild/bazel", "base": "5b63f209d0d42fbac74813aea9a94c6e006eb6d2", "script": "limits-python", "os": "ubuntu-24.04"},
+  {"name": "round 7, windows-2022, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "limits-old-base", "os": "windows-2022"},
+  {"name": "round 7, ubuntu-24.04, base before the toolchain change", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "limits-old-base", "os": "ubuntu-24.04"}
 ]

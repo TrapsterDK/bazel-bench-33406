@@ -1,5 +1,23 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryOptions.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryOptions.java
+index 34c68a6d41b74a961d6ce7f5ef94f1e9c06eb298..83783d4ef77ebd475fe1ac415c0ed5d2d7a653af 100644
+--- a/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryOptions.java
++++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/RepositoryOptions.java
+@@ -100,9 +100,10 @@ public abstract class RepositoryOptions extends OptionsBase {
+           garbage collected until the cache is at most this size, at the end of each command that
+           added an entry and whenever the cache is garbage collected after
+           --repo_contents_cache_gc_idle_delay. Entries that repos of this server link, and those
+-          that a running command or a program started by `bazel run` uses, are kept, so the cache
+-          can stay larger. In that case, the size is checked again after each command of this
+-          server, and a warning is printed if linked entries are the reason. The size is the total
++          that a running command or a program started by `bazel run` uses, are kept, and so are
++          entries that can't be moved, for example because a file in them is open on Windows. The
++          cache can then stay larger, and its size is checked again after each command of this
++          server. A warning is printed if linked entries are the reason. The size is the total
+           apparent size of the files in the entries, so files hard-linked into an entry, for
+           example with --experimental_repository_cache_hardlinks, count in full even though they
+           take no extra disk space. Entries of Bazel versions that use the previous layout of the
 diff --git a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
-index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9ea607ca2 100644
+index 938c23257019957e563abb08956ac2f9586de97b..5df2c946c966d225791a607b84cf9bef0905be89 100644
 --- a/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 +++ b/src/main/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCache.java
 @@ -155,8 +155,8 @@ public final class LocalRepoContentsCache {
@@ -13,7 +31,17 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
     */
    private static final String STAGED_SUFFIX = ".staged";
  
-@@ -892,8 +892,9 @@ public final class LocalRepoContentsCache {
+@@ -852,8 +852,7 @@ public final class LocalRepoContentsCache {
+   /**
+    * Creates an {@link IdleTask} that deletes the least recently used repos until the cache is at
+    * most {@code maxSize} bytes, if this server added a repo to it since it last did so, or if it
+-   * didn't get that far because repos of this server, running commands or programs used the
+-   * entries.
++   * was interrupted or couldn't delete enough, for example because entries were in use.
+    *
+    * <p>It has no idle delay: servers that run one command after the other or are shut down soon
+    * after a command are never idle for long enough to run {@link #createGcIdleTask}. After a
+@@ -892,8 +891,9 @@ public final class LocalRepoContentsCache {
      if (!isOwnDirectory(trashDir)) {
        return;
      }
@@ -25,7 +53,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
      deleteTrash(trashDir);
      // Only now, so that a run that a new command interrupts is repeated after that command. No
      // command of this server adds entries while its idle tasks run.
-@@ -978,7 +979,9 @@ public final class LocalRepoContentsCache {
+@@ -978,7 +978,9 @@ public final class LocalRepoContentsCache {
        if (!isOwnDirectory(trashDir)) {
          return true;
        }
@@ -35,7 +63,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
        deleteTrash(trashDir);
        long usableAtStart = usableSpace.of(root);
        long missing = unreportedFreeSpace.missing(minFreeSpace, usableAtStart);
-@@ -990,7 +993,6 @@ public final class LocalRepoContentsCache {
+@@ -990,7 +992,6 @@ public final class LocalRepoContentsCache {
                + " bytes are free",
            missing, minFreeSpace);
        long deleted = unreportedFreeSpace.bytes();
@@ -43,7 +71,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
        // Deleting an entry checks the leases again. This only avoids measuring entries that stay
        // anyway, which can mean to walk all their files.
        Set<String> leasedAtStart;
-@@ -1092,8 +1094,6 @@ public final class LocalRepoContentsCache {
+@@ -1092,8 +1093,6 @@ public final class LocalRepoContentsCache {
                "Not collecting repo contents cache entries, since a lease can't be read");
            leasesUnreadable = true;
            break;
@@ -52,7 +80,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
          }
        }
      }
-@@ -1109,14 +1109,14 @@ public final class LocalRepoContentsCache {
+@@ -1109,14 +1108,14 @@ public final class LocalRepoContentsCache {
     * in {@code leased}. The caller must hold the cache-wide lock exclusively.
     */
    private void collect(Path entryDir, Instant cutoff, Set<String> leased, Path trashDir)
@@ -69,7 +97,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
              .filter(file -> file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX))
              .sorted(
                  comparingLong(
-@@ -1137,7 +1137,8 @@ public final class LocalRepoContentsCache {
+@@ -1137,7 +1136,8 @@ public final class LocalRepoContentsCache {
        boolean duplicate;
        try {
          duplicate = !seen.add(sha256.hashBytes(FileSystemUtils.readContent(recordedInputsFile)));
@@ -79,13 +107,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
          continue;
        }
        if (leased.contains(candidate.id())) {
-@@ -1145,49 +1146,162 @@ public final class LocalRepoContentsCache {
-       }
-       if (Instant.ofEpochSecond(0, getLastModifiedTimeOrZero(recordedInputsFile)).isBefore(cutoff)
-           || duplicate) {
--        deleteEntry(candidate, trashDir);
-+        deleteEntry(candidate, trashDir, /* checkOnly= */ false);
-       }
+@@ -1150,44 +1150,132 @@ public final class LocalRepoContentsCache {
      }
    }
  
@@ -99,23 +121,19 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +    IN_USE,
 +    /** Kept, since its files can't be moved, or a command of an older Bazel version runs. */
 +    UNMOVABLE,
-+    /** Kept, since this only checked whether it can be deleted. */
-+    DELETABLE,
 +  }
 +
    /**
 -   * Deletes an entry. The caller must hold the cache-wide lock exclusively.
+-   *
+-   * @return whether this moved the contents to the trash; if not, they may still take up space
 +   * Deletes an entry, or keeps it whole if its contents can't be moved to the trash, as on Windows
 +   * while a file in them is open. The caller must hold the cache-wide lock exclusively.
-    *
--   * @return whether this moved the contents to the trash; if not, they may still take up space
-+   * @param checkOnly only check whether the contents can be moved, by moving them away and back. If
-+   *     they can't be moved back, the entry is deleted.
     */
    @CanIgnoreReturnValue
 -  private boolean deleteEntry(CandidateRepo candidate, Path trashDir) throws IOException {
 -    candidate.recordedInputsFile().delete();
-+  private Deletion deleteEntry(CandidateRepo candidate, Path trashDir, boolean checkOnly) {
++  private Deletion deleteEntry(CandidateRepo candidate, Path trashDir) {
 +    // Recorded inputs without contents would look like an entry. If the server dies in between, the
 +    // orphan pass deletes what is left.
 +    Path stagedInputs = stagedFile(candidate.recordedInputsFile());
@@ -128,9 +146,6 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +      logMoveFailure(candidate.contentsDir(), e);
 +      return Deletion.UNMOVABLE;
      }
-+    // Not in the trash, which other servers delete without a lock.
-+    Path movedAway = candidate.contentsDir().replaceName(UUID.randomUUID().toString());
-+    boolean wasWritable = true;
 +    boolean moved = false;
      try {
 -      moveToTrash(candidate.contentsDir(), trashDir);
@@ -139,12 +154,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 -      // Already deleted.
 +      // Moving contents that are gone fails in the same way as moving them if the trash is gone.
 +      if (!isGone(candidate.contentsDir())) {
-+        if (checkOnly) {
-+          wasWritable = makeWritable(candidate.contentsDir());
-+          candidate.contentsDir().renameTo(movedAway);
-+        } else {
-+          moveToTrash(candidate.contentsDir(), trashDir);
-+        }
++        moveToTrash(candidate.contentsDir(), trashDir);
 +        moved = true;
 +      }
      } catch (IOException e) {
@@ -156,19 +166,6 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +        logger.atInfo().withCause(e2).log("Could not keep %s", candidate.contentsDir());
 +      }
 +      return Deletion.UNMOVABLE;
-     }
--    return false;
-+    if (checkOnly && moved) {
-+      try {
-+        movedAway.renameTo(candidate.contentsDir());
-+        if (!wasWritable) {
-+          candidate.contentsDir().setWritable(false);
-+        }
-+        stagedInputs.renameTo(candidate.recordedInputsFile());
-+        return Deletion.DELETABLE;
-+      } catch (IOException e) {
-+        logger.atInfo().withCause(e).log("Could not keep %s", candidate.contentsDir());
-+      }
 +    }
 +    try {
 +      stagedInputs.delete();
@@ -226,7 +223,8 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +    } catch (IOException e) {
 +      logListFailure(entryDir, e);
 +      return ImmutableList.of();
-+    }
+     }
+-    return false;
 +  }
 +
 +  private static void logListFailure(Path entryDir, IOException e) {
@@ -263,7 +261,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
        String name = dirent.getName();
        // The name of a UUID directory has no extension, that of a file next to it has.
        int extension = name.indexOf('.');
-@@ -1199,7 +1313,7 @@ public final class LocalRepoContentsCache {
+@@ -1199,7 +1287,7 @@ public final class LocalRepoContentsCache {
          throw new InterruptedException();
        }
        Path orphan = entryDir.getChild(name);
@@ -272,7 +270,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
        if (dirent.getType() == Dirent.Type.FILE
            && (name.endsWith(STAGED_SUFFIX) || (name.endsWith(SIZE_SUFFIX) && !hasEntry))) {
          try {
-@@ -1211,7 +1325,7 @@ public final class LocalRepoContentsCache {
+@@ -1211,7 +1299,7 @@ public final class LocalRepoContentsCache {
          try {
            moveToTrash(orphan, trashDir);
          } catch (FileNotFoundException e) {
@@ -281,76 +279,57 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
          } catch (IOException e) {
            logMoveFailure(orphan, e);
          }
-@@ -1238,6 +1352,14 @@ public final class LocalRepoContentsCache {
-     }
-   }
- 
-+  /**
-+   * Returns whether a file or directory doesn't exist. A {@link FileNotFoundException} doesn't
-+   * tell, since failures such as too many open files throw it too.
-+   */
-+  private static boolean isGone(Path file) throws IOException {
-+    return !file.getParentDirectory().getDirectoryEntries().contains(file);
-+  }
-+
-   /** Returns whether {@code name} is a UUID in the form {@link #moveToCache} names entries. */
-   private static boolean isContentsDirName(String name) {
-     try {
-@@ -1253,14 +1375,21 @@ public final class LocalRepoContentsCache {
+@@ -1261,11 +1349,19 @@ public final class LocalRepoContentsCache {
     * Deleting the trash handles read-only directories below it.
     */
    private void moveToTrash(Path contentsDir, Path trashDir) throws IOException {
 -    if (!contentsDir.isWritable()) {
--      contentsDir.setWritable(true);
--    }
-+    makeWritable(contentsDir);
-     // Use a UUID to avoid clashes.
-     contentsDir.renameTo(trashDir.getChild(UUID.randomUUID().toString()));
++    boolean wasWritable = contentsDir.isWritable();
++    if (!wasWritable) {
+       contentsDir.setWritable(true);
+     }
+-    // Use a UUID to avoid clashes.
+-    contentsDir.renameTo(trashDir.getChild(UUID.randomUUID().toString()));
++    try {
++      // Use a UUID to avoid clashes.
++      contentsDir.renameTo(trashDir.getChild(UUID.randomUUID().toString()));
++    } catch (IOException e) {
++      if (!wasWritable) {
++        contentsDir.setWritable(false);
++      }
++      throw e;
++    }
      unmovableDirs.remove(contentsDir);
    }
  
-+  /** Makes a directory writable if it isn't, and returns whether it was. */
-+  private static boolean makeWritable(Path dir) throws IOException {
-+    boolean wasWritable = dir.isWritable();
-+    if (!wasWritable) {
-+      dir.setWritable(true);
-+    }
-+    return wasWritable;
+@@ -1281,7 +1377,11 @@ public final class LocalRepoContentsCache {
+ 
+   /** Deletes the entries garbage collection moved to the trash. */
+   private static void deleteTrash(Path trashDir) throws InterruptedException, IOException {
+-    for (Path trashEntry : trashDir.getDirectoryEntries()) {
++    deleteTrash(trashDir.getDirectoryEntries());
 +  }
 +
-   private void logMoveFailure(Path contentsDir, IOException e) {
-     if (unmovableDirs.add(contentsDir)) {
-       logger.atWarning().withCause(e).log(
-@@ -1451,6 +1580,9 @@ public final class LocalRepoContentsCache {
-       try {
-         files = leasesDir.getDirectoryEntries();
-       } catch (FileNotFoundException e) {
-+        if (!isGone(leasesDir)) {
-+          throw e;
-+        }
-         return;
++  private static void deleteTrash(Collection<Path> trashEntries) throws InterruptedException {
++    for (Path trashEntry : trashEntries) {
+       if (Thread.interrupted()) {
+         throw new InterruptedException();
        }
-       var ids = new HashSet<String>();
-@@ -1516,10 +1648,15 @@ public final class LocalRepoContentsCache {
-           sizes.put(id, size);
-         }
-         return entries.get(id);
--      } catch (FileNotFoundException e) {
--        // The command is ending.
--        return ImmutableSet.of();
-       } catch (IOException e) {
-+        try {
-+          if (e instanceof FileNotFoundException && isGone(entriesFile)) {
-+            // The command is ending.
-+            return ImmutableSet.of();
-+          }
-+        } catch (IOException e2) {
-+          e.addSuppressed(e2);
-+        }
-         throw new UnreadableLeaseException(entriesFile, e);
-       }
+@@ -1362,12 +1462,7 @@ public final class LocalRepoContentsCache {
+     } catch (LockAlreadyHeldException e) {
+       return;
      }
-@@ -1558,13 +1695,7 @@ public final class LocalRepoContentsCache {
+-    for (Path trashEntry : trashEntries) {
+-      if (Thread.interrupted()) {
+-        throw new InterruptedException();
+-      }
+-      trashEntry.deleteTree();
+-    }
++    deleteTrash(trashEntries);
+   }
+ 
+   /**
+@@ -1574,13 +1669,7 @@ public final class LocalRepoContentsCache {
        if (Thread.interrupted()) {
          throw new InterruptedException();
        }
@@ -365,7 +344,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
          if (file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX)) {
            entries.add(
                new UsedEntry(
-@@ -1591,25 +1722,28 @@ public final class LocalRepoContentsCache {
+@@ -1607,25 +1696,23 @@ public final class LocalRepoContentsCache {
      try {
        size = getSize(entry.candidate());
      } catch (IOException e) {
@@ -387,12 +366,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 -            trashDir);
 +        Deletion deletion =
 +            deleteIfUnleasedAndUnused(
-+                entry.candidate(),
-+                entry.mtimeNanos(),
-+                leases.read(),
-+                leases,
-+                trashDir,
-+                /* checkOnly= */ false);
++                entry.candidate(), entry.mtimeNanos(), leases.read(), leases, trashDir);
 +        return deletion == Deletion.MOVED ? size : 0;
        }
      }
@@ -405,7 +379,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
    private record SizedEntry(
        CandidateRepo candidate, long mtimeNanos, long size, boolean oldLayout) {}
  
-@@ -1618,80 +1752,129 @@ public final class LocalRepoContentsCache {
+@@ -1634,80 +1721,122 @@ public final class LocalRepoContentsCache {
     * bytes. Entries that repos of this server link and entries leased by running commands are kept,
     * and so are entries used since they were measured.
     *
@@ -413,13 +387,13 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 -   * {@link #collectOldLayout}, they are only deleted while no command holds the old lock.
 +   * <p>The entries that older Bazel versions keep next to {@link #LAYOUT_DIR} count too, unless a
 +   * command holds the old lock. As in {@link #collectOldLayout}, they can't be deleted then.
-+   *
-+   * <p>The most recently used entry that doesn't fit into the limit and all older ones are deleted,
-+   * oldest first, since a new command can interrupt this. If that entry can't be moved, it doesn't
-+   * count, or every run would delete all older ones in vain.
     *
 -   * @return whether the cache is within the limit now. If not, entries were in use, and running
 -   *     this again after that may delete them.
++   * <p>The most recently used entry that doesn't fit into the limit is deleted, and then all older
++   * ones, oldest first. An entry that can't be moved doesn't count, or every run would delete all
++   * older ones in vain.
++   *
 +   * @return whether the cache is within the limit now. If not, entries were in use or couldn't be
 +   *     deleted, and running this again after that may delete them.
     */
@@ -435,6 +409,16 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 -        entries.stream().filter(SizedEntry::oldLayout).mapToLong(SizedEntry::size).sum();
 -    boolean oldLayoutInUse = false;
 -    Set<String> leased = ImmutableSet.of();
+-    for (SizedEntry entry : entries) {
+-      if (total <= maxSize) {
+-        break;
+-      }
+-      // Leases only end while the lock is released, so an entry that was leased when the lock was
+-      // last held may only be kept for longer by skipping it.
+-      if (leased.contains(entry.candidate().id())
+-          || isLinked(entry.candidate())
+-          || (entry.oldLayout() && oldLayoutInUse)) {
+-        continue;
 +    long undeletable = 0;
 +    if (entries.stream().mapToLong(SizedEntry::size).sum() > maxSize
 +        && entries.stream().anyMatch(SizedEntry::oldLayout)) {
@@ -444,13 +428,14 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +              entries.stream().filter(SizedEntry::oldLayout).mapToLong(SizedEntry::size).sum();
 +          entries.removeIf(SizedEntry::oldLayout);
 +        }
-+      }
+       }
+-      if (Thread.interrupted()) {
+-        throw new InterruptedException();
 +    }
 +    long inUse = 0;
 +    boolean hasLinkedEntries = false;
 +    var candidates = new ArrayList<SizedEntry>();
-     for (SizedEntry entry : entries) {
--      if (total <= maxSize) {
++    for (SizedEntry entry : entries) {
 +      if (isLinked(entry.candidate())) {
 +        inUse += entry.size();
 +        hasLinkedEntries = true;
@@ -459,44 +444,23 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +      }
 +    }
 +    candidates.sort(comparingLong(SizedEntry::mtimeNanos).reversed());
-+    SizedEntry deletable = null;
-+    long kept;
++    long kept = 0;
++    int firstToDelete = 0;
++    boolean deleteOlder = false;
 +    while (true) {
-+      kept = inUse;
-+      int firstToDelete = 0;
-+      while (firstToDelete < candidates.size()
-+          && kept + candidates.get(firstToDelete).size() <= maxSize) {
-+        kept += candidates.get(firstToDelete).size();
-+        firstToDelete++;
-+      }
-+      if (firstToDelete == candidates.size()) {
-         break;
++      if (!deleteOlder || firstToDelete == candidates.size()) {
++        deleteOlder = false;
++        kept = inUse;
++        firstToDelete = 0;
++        while (firstToDelete < candidates.size()
++            && kept + candidates.get(firstToDelete).size() <= maxSize) {
++          kept += candidates.get(firstToDelete).size();
++          firstToDelete++;
++        }
++        if (firstToDelete == candidates.size()) {
++          break;
++        }
        }
--      // Leases only end while the lock is released, so an entry that was leased when the lock was
--      // last held may only be kept for longer by skipping it.
--      if (leased.contains(entry.candidate().id())
--          || isLinked(entry.candidate())
--          || (entry.oldLayout() && oldLayoutInUse)) {
-+      int oldest = candidates.size() - 1;
-+      boolean checkOnly =
-+          firstToDelete < oldest && !candidates.get(firstToDelete).equals(deletable);
-+      int next = checkOnly ? firstToDelete : oldest;
-+      SizedEntry entry = candidates.get(next);
-+      Deletion deletion;
-+      try {
-+        deletion = deleteSizedEntry(entry, leases, trashDir, checkOnly);
-+      } catch (UnreadableLeaseException e) {
-+        logger.atWarning().withCause(e).log(
-+            "Not limiting the repo contents cache size, since a lease can't be read");
-+        return false;
-+      }
-+      if (deletion == Deletion.DELETABLE) {
-+        deletable = entry;
-         continue;
-       }
--      if (Thread.interrupted()) {
--        throw new InterruptedException();
--      }
 -      // As in runGc, release the lock after each deletion.
 -      synchronized (this) {
 -        try (var lock = FileSystemLock.get(root.getChild(LOCK_PATH), LockMode.EXCLUSIVE)) {
@@ -529,12 +493,18 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 -          logger.atWarning().withCause(e).log(
 -              "Not limiting the repo contents cache size, since a lease can't be read");
 -          return false;
--        }
-+      candidates.remove(next);
-+      if (deletion == Deletion.UNMOVABLE) {
-+        undeletable += entry.size();
-+      } else if (deletion == Deletion.IN_USE) {
-+        inUse += entry.size();
++      SizedEntry entry = candidates.remove(deleteOlder ? candidates.size() - 1 : firstToDelete);
++      try {
++        switch (deleteSizedEntry(entry, leases, trashDir)) {
++          case MOVED -> deleteOlder = true;
++          case IN_USE -> inUse += entry.size();
++          case UNMOVABLE -> undeletable += entry.size();
++          case GONE -> {}
+         }
++      } catch (UnreadableLeaseException e) {
++        logger.atWarning().withCause(e).log(
++            "Not limiting the repo contents cache size, since a lease can't be read");
++        return false;
        }
      }
 -    if (total > maxSize && entries.stream().anyMatch(entry -> isLinked(entry.candidate()))) {
@@ -549,8 +519,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +    return kept + undeletable <= maxSize;
 +  }
 +
-+  private Deletion deleteSizedEntry(
-+      SizedEntry entry, LeaseReader leases, Path trashDir, boolean checkOnly)
++  private Deletion deleteSizedEntry(SizedEntry entry, LeaseReader leases, Path trashDir)
 +      throws InterruptedException, IOException, UnreadableLeaseException {
 +    if (Thread.interrupted()) {
 +      throw new InterruptedException();
@@ -561,13 +530,13 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +        Set<String> leased = leases.read();
 +        if (!entry.oldLayout()) {
 +          return deleteIfUnleasedAndUnused(
-+              entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir, checkOnly);
++              entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir);
 +        }
 +        try (var oldLock = tryLockOldLayout()) {
 +          return oldLock == null
 +              ? Deletion.UNMOVABLE
 +              : deleteIfUnleasedAndUnused(
-+                  entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir, checkOnly);
++                  entry.candidate(), entry.mtimeNanos(), leased, leases, trashDir);
 +        }
 +      }
 +    }
@@ -591,7 +560,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
    }
  
    /**
-@@ -1741,13 +1924,7 @@ public final class LocalRepoContentsCache {
+@@ -1757,13 +1886,7 @@ public final class LocalRepoContentsCache {
            || !ENTRY_DIR_NAME.matcher(dirent.getName()).matches()) {
          continue;
        }
@@ -606,7 +575,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
          if (!file.getBaseName().endsWith(RECORDED_INPUTS_SUFFIX)) {
            continue;
          }
-@@ -1760,36 +1937,38 @@ public final class LocalRepoContentsCache {
+@@ -1776,36 +1899,36 @@ public final class LocalRepoContentsCache {
            entries.add(
                new SizedEntry(candidate, mtimeNanos, getSize(candidate), oldLayout));
          } catch (IOException e) {
@@ -623,8 +592,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 -   *
 -   * @return by how much the size of the cache went down
 +   * Deletes an entry that no lease lists and that wasn't used since it was listed with the given
-+   * mtime, or only checks whether that is possible, see {@link #deleteEntry}. The caller must hold
-+   * the cache-wide lock exclusively.
++   * mtime. The caller must hold the cache-wide lock exclusively.
     */
 -  private long deleteIfUnleasedAndUnused(
 -      SizedEntry entry, Set<String> leased, LeaseReader leases, Path trashDir) throws IOException {
@@ -634,8 +602,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +      long mtimeNanos,
 +      Set<String> leased,
 +      LeaseReader leases,
-+      Path trashDir,
-+      boolean checkOnly)
++      Path trashDir)
 +      throws IOException {
      if (leased.contains(candidate.id())) {
 -      return 0;
@@ -654,7 +621,7 @@ index 5dafd02172f807e415ca60393842ab95c9d46f37..f29f445c30215172b26060dc1d4071d9
 +      return Deletion.IN_USE;
      }
 -    boolean moved = deleteEntry(candidate, trashDir);
-+    Deletion deletion = deleteEntry(candidate, trashDir, checkOnly);
++    Deletion deletion = deleteEntry(candidate, trashDir);
      deleteIfUnused(candidate.contentsDir().getParentDirectory(), leases.leasedHashes());
 -    return moved ? entry.size() : 0;
 +    return deletion;

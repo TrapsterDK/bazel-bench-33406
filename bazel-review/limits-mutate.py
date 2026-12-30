@@ -45,13 +45,6 @@ DELETE_VALUES = """    evaluator.delete(
                 && toForget.contains(k.argument()));
 """
 
-CHECK_ONLY = """      boolean checkOnly =
-          firstToDelete < oldest && !candidates.get(firstToDelete).equals(deletable);
-"""
-IN_USE = """      } else if (deletion == Deletion.IN_USE) {
-        inUse += entry.size();
-"""
-
 # Name: (file, [(old text, new text)]).
 MUTATIONS = {
     'size-limit-deletes-linked': (
@@ -96,15 +89,34 @@ MUTATIONS = {
         CACHE, [('    deleteAllOrphans(leases, trashDir);\n    boolean limited', '    boolean limited')]),
     'unmoved-counts-as-freed': (CACHE, [('deletion == Deletion.MOVED ? size : 0', 'deletion == Deletion.IN_USE ? 0 : size')]),
     'unmovable-evicts-newer': (
-        CACHE, [('        undeletable += entry.size();\n' + IN_USE, '        inUse += entry.size();\n' + IN_USE)]),
-    'unmovable-evicts-older': (CACHE, [(CHECK_ONLY, '      boolean checkOnly = false;\n')]),
+        CACHE, [('case UNMOVABLE -> undeletable += entry.size();', 'case UNMOVABLE -> inUse += entry.size();')]),
+    'unmovable-evicts-older': (
+        CACHE, [('case UNMOVABLE -> undeletable += entry.size();',
+                 'case UNMOVABLE -> { undeletable += entry.size(); deleteOlder = true; }')]),
     'newest-deleted-first': (
-        CACHE, [('leases, trashDir, checkOnly);\n      } catch', 'leases, trashDir, false);\n      } catch')]),
-    'check-leaves-contents-writable': (
-        CACHE, [('          candidate.contentsDir().setWritable(false);\n', '          candidate.contentsDir().isWritable();\n')]),
+        CACHE, [('deleteOlder ? candidates.size() - 1 : firstToDelete', 'firstToDelete')]),
+    'oldest-deleted-first': (
+        CACHE, [('deleteOlder ? candidates.size() - 1 : firstToDelete', 'candidates.size() - 1')]),
+    'keeps-older': (CACHE, [('case MOVED -> deleteOlder = true;', 'case MOVED -> {}')]),
+    'unmoved-contents-stay-writable': (
+        CACHE, [('        contentsDir.setWritable(false);\n', '        contentsDir.isWritable();\n')]),
     'unmovable-counts-as-limited': (
         CACHE, [('return kept + undeletable <= maxSize;', 'return kept <= maxSize;')]),
-    'in-use-evicts-nothing': (CACHE, [(IN_USE, '')]),
+    'in-use-evicts-nothing': (
+        CACHE, [('case IN_USE -> inUse += entry.size();', 'case IN_USE -> {}')]),
+    'in-use-evicts-older': (
+        CACHE, [('case IN_USE -> inUse += entry.size();',
+                 'case IN_USE -> { inUse += entry.size(); deleteOlder = true; }')]),
+    'leftovers-cause-a-pass': (
+        CACHE, [('    if (limited) {\n', '    if (limited && trashDir.getDirectoryEntries().isEmpty()) {\n')]),
+    'trash-stops-gc': (
+        CACHE, [('        logger.atInfo().withCause(e).log("Could not delete %s", trashEntry);\n',
+                 '        throw new java.io.UncheckedIOException(e);\n')]),
+    'gone-evicts-older': (
+        CACHE, [('moved ? Deletion.MOVED : Deletion.GONE', 'moved ? Deletion.MOVED : Deletion.valueOf("MOVED")')]),
+    'unreadable-lease-not-retried': (
+        CACHE, [('since a lease can\'t be read");\n        return false;\n      }\n    }\n    if (kept',
+                 'since a lease can\'t be read");\n        return true;\n      }\n    }\n    if (kept')]),
     'old-layout-in-use-evicts-newer': (
         CACHE, [('          entries.removeIf(SizedEntry::oldLayout);\n', '')]),
     'unopened-lease-is-ending': (

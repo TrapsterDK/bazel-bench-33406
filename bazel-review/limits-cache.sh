@@ -8,8 +8,10 @@ for name in size-limit-deletes-linked free-space-deletes-linked free-space-measu
   recorded-inputs-deleted-first contents-moved-first unmoved-counts-as-freed \
   recorded-inputs-that-stay-stop-all recorded-inputs-not-kept-stop-all \
   unreadable-directory-stops-all unmovable-evicts-newer unmovable-evicts-older \
-  unmovable-counts-as-limited newest-deleted-first in-use-evicts-nothing \
-  check-leaves-contents-writable \
+  unmovable-counts-as-limited newest-deleted-first oldest-deleted-first \
+  keeps-older in-use-evicts-nothing in-use-evicts-older \
+  unmoved-contents-stay-writable leftovers-cause-a-pass trash-stops-gc \
+  gone-evicts-older unreadable-lease-not-retried \
   old-layout-in-use-evicts-newer unopened-lease-is-ending ending-lease-stops-gc \
   unlistable-leases-are-none inaccessible-contents-are-gone \
   unreadable-lease-keeps-trash unlistable-directory-stops-gc unreadable-inputs-stop-gc \
