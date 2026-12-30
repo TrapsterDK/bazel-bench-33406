@@ -1,16 +1,3 @@
 [
-  {
-    "name": "worker sandbox tracking benchmark, linux",
-    "repo": "TrapsterDK/bazel",
-    "base": "b1d1d89613f9617c336598a93386544c80e5fa71",
-    "script": "worker-sandbox",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "idle worker scan benchmark, linux",
-    "repo": "TrapsterDK/bazel",
-    "base": "e80d688298de191d0aafbc06a2e89377ec5347a1",
-    "script": "idle-scan",
-    "os": "ubuntu-24.04"
-  }
+ {"name": "CPU load scheduling benchmark, linux", "repo": "bazelbuild/bazel", "base": "d748002913640f4c7b46db0e52b2931acb008be5", "script": "cpu-load", "os": "ubuntu-24.04"}
 ]
