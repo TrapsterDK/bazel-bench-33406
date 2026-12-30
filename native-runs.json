@@ -1,10 +1,10 @@
 [
  {
-  "name": "rules_fortran",
-  "ref": "upstream-test/native-rules_fortran",
+  "name": "rules_swift-premature-exit",
+  "ref": "upstream-test/native-rules_swift-exit",
   "os": "macos-latest",
-  "script": "fortran.sh",
-  "args": "../scripts/native/rules_fortran.patch",
+  "script": "swift.sh",
+  "args": "//test:xctest_runner //tools/test_observer/... //examples/xplatform/xctest //examples/xplatform/swift_testing",
   "bazel": "",
   "xcode": ""
  }
