@@ -4898,7 +4898,7 @@ index d1ec470848c6bd36c88f3d6206aaaeb546aa136b..8efb3114f08c657e1e925f0ea7c3e56f
          "//src/test/java/com/google/devtools/build/lib/testutil:TestUtils",
          "//third_party/java/guava:collect",
 diff --git a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
-index 6bf5b83951784b4cd5c069bed511e1eebb738594..2c4589ae5d373ec13d5f3fbd855cf9d5b4b88568 100644
+index 6bf5b83951784b4cd5c069bed511e1eebb738594..196a6d77f3c3efc95bd6f6d37b2844530e1cd078 100644
 --- a/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/bazel/repository/cache/LocalRepoContentsCacheTest.java
 @@ -13,28 +13,61 @@
@@ -7232,11 +7232,11 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..2c4589ae5d373ec13d5f3fbd855cf9d5
 +
 +  @Test
 +  public void sizeLimit_deletesNoEntryBecauseOfOneItCannotMove() throws Exception {
-+    for (long mtimeNanos : new long[] {100, 250, 400}) {
++    for (long mtimeNanos : new long[] {100, 300, 500}) {
 +      var cachePath = newCachePathWithOpenFile(new AtomicBoolean(true));
 +      var inUse = addSizedRepo(cachePath, "a", 5000, mtimeNanos);
 +      var older = addSizedRepo(cachePath, "b", 1000, 200);
-+      var newer = addSizedRepo(cachePath, "c", 1000, 300);
++      var newer = addSizedRepo(cachePath, "c", 1000, 400);
 +      var cache = newCache(cachePath);
 +      var added = addFetchedRepo(cache, cachePath, "d");
 +
@@ -7287,7 +7287,7 @@ index 6bf5b83951784b4cd5c069bed511e1eebb738594..2c4589ae5d373ec13d5f3fbd855cf9d5
 +            });
 +    var repos = new ArrayList<Path>();
 +    for (int i = 1; i <= 3; i++) {
-+      repos.add(addSizedRepo(cachePath, "" + i, 1000, i));
++      repos.add(addSizedRepo(cachePath, "" + i, 1000, 100 * i));
 +    }
 +    var cache = newCache(cachePath);
 +    addFetchedRepo(cache, cachePath, "added");
