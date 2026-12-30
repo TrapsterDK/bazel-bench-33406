@@ -30,34 +30,51 @@ index 5da4115f143..6f4de253505 100644
  
  This graph shows the from-scratch compilation times for Bazel (target
 diff --git a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
-index 7a083e649d6..1c0df3d3524 100644
+index 7a083e649d6..3f3722e8791 100644
 --- a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
 +++ b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
-@@ -287,6 +287,7 @@ public class ResourceManager implements ResourceEstimator {
+@@ -216,6 +216,9 @@ public class ResourceManager implements ResourceEstimator {
+ 
+   private WorkerPool workerPool;
+ 
++  // The workers that were all that was missing when requests were last refused.
++  private final Set<WorkerKey> missingWorkers = new HashSet<>();
++
+   // The total amount of available for Bazel resources on the local host. Must be set by
+   // an explicit call to setAvailableResources(), often using
+   // LocalHostCapacity.getLocalHostCapacity() as an argument.
+@@ -287,6 +290,7 @@ public class ResourceManager implements ResourceEstimator {
      public void run() {
        try {
          windowUpdate();
-+        destroyEvictedWorkers();
++        finishPendingWorkOfPool();
        } catch (IOException | InterruptedException e) {
          logger.atWarning().withCause(e).log(
              "Exception while updating window of locally scheduled action: %s", e);
-@@ -392,6 +393,7 @@ public class ResourceManager implements ResourceEstimator {
+@@ -392,6 +396,7 @@ public class ResourceManager implements ResourceEstimator {
          profiled("Acquiring resources for: " + owner.describe(), ProfilerTask.ACTION_LOCK);
      try {
        resourceLatch = acquire(request);
-+      destroyEvictedWorkers();
++      finishPendingWorkOfPool();
        if (resourceLatch.getLatch() != null) {
          resourceLatch.getLatch().await();
        }
-@@ -411,6 +413,7 @@ public class ResourceManager implements ResourceEstimator {
+@@ -408,9 +413,14 @@ public class ResourceManager implements ResourceEstimator {
+           } else {
+             // Inform other side that resources shouldn't be acquired.
+             resourceLatch.getLatch().countDown();
++            if (resources.getWorkerKey() != null) {
++              // The pool must not go on counting how long this request waits.
++              processAllWaitingRequests();
++            }
            }
          }
        }
-+      destroyEvictedWorkers();
++      finishPendingWorkOfPool();
        throw e;
      }
  
-@@ -460,6 +463,11 @@ public class ResourceManager implements ResourceEstimator {
+@@ -460,6 +470,11 @@ public class ResourceManager implements ResourceEstimator {
      if (worker == null) {
        runningActions++;
      }
@@ -69,15 +86,29 @@ index 7a083e649d6..1c0df3d3524 100644
      return worker;
    }
  
-@@ -502,6 +510,7 @@ public class ResourceManager implements ResourceEstimator {
+@@ -502,6 +517,7 @@ public class ResourceManager implements ResourceEstimator {
        release(request, worker);
      } finally {
        threadLocked.set(false);
-+      destroyEvictedWorkers();
++      finishPendingWorkOfPool();
      }
    }
  
-@@ -687,16 +696,11 @@ public class ResourceManager implements ResourceEstimator {
+@@ -591,9 +607,13 @@ public class ResourceManager implements ResourceEstimator {
+   }
+ 
+   private synchronized void processAllWaitingRequests() throws InterruptedException {
++    missingWorkers.clear();
+     processWaitingRequests(localRequests);
+     processWaitingRequests(dynamicWorkerRequests);
+     processWaitingRequests(dynamicStandaloneRequests);
++    if (workerPool != null) {
++      workerPool.onWaitingRequestsProcessed(missingWorkers);
++    }
+   }
+ 
+   private synchronized void processWaitingRequests(Deque<WaitingRequest> requests)
+@@ -687,16 +707,11 @@ public class ResourceManager implements ResourceEstimator {
      // Comparison below is robust, since any calculation errors will be fixed
      // by the release() method.
  
@@ -95,7 +126,7 @@ index 7a083e649d6..1c0df3d3524 100644
      }
  
      int availableLocalTestCount = availableResources.getLocalTestCount();
-@@ -736,7 +740,34 @@ public class ResourceManager implements ResourceEstimator {
+@@ -736,7 +751,33 @@ public class ResourceManager implements ResourceEstimator {
          return false;
        }
      }
@@ -111,18 +142,17 @@ index 7a083e649d6..1c0df3d3524 100644
 +   */
 +  private boolean isWorkerAvailable(ResourceSet resources) {
 +    WorkerKey workerKey = resources.getWorkerKey();
-+    return workerKey == null
-+        || workerPool.hasAvailableQuota(workerKey, getUnreservedMemoryMb());
++    if (workerKey == null || workerPool.hasAvailableQuota(workerKey, getUnreservedMemoryMb())) {
++      return true;
++    }
++    missingWorkers.add(workerKey);
++    return false;
 +  }
 +
-+  /**
-+   * Destroys the workers that were evicted when a request was admitted.
-+   *
-+   * <p>Must not be called with the lock on this object: it waits for the processes to exit.
-+   */
-+  private void destroyEvictedWorkers() {
++  /** Must not be called with the lock on this object, as it can take a while. */
++  private void finishPendingWorkOfPool() {
 +    if (workerPool != null) {
-+      workerPool.destroyEvictedWorkers();
++      workerPool.finishPendingWork();
 +    }
 +  }
 +
@@ -212,10 +242,18 @@ index a5b6ae35bba..61da274c274 100644
  
    public abstract void setTotalWorkerMemoryLimitMb(int value);
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
-index b309e0044a9..101c24e8d55 100644
+index b309e0044a9..df4c0d01dd5 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
 +++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
-@@ -45,13 +45,16 @@ public interface WorkerPool {
+@@ -15,6 +15,7 @@ package com.google.devtools.build.lib.worker;
+ 
+ import com.google.common.collect.ImmutableSet;
+ import java.io.IOException;
++import java.util.Set;
+ 
+ /**
+  * A worker pool that spawns multiple workers and delegates work to them. Allows separate
+@@ -45,13 +46,24 @@ public interface WorkerPool {
    /**
     * Returns whether there is quota available to create or use an existing worker.
     *
@@ -232,31 +270,40 @@ index b309e0044a9..101c24e8d55 100644
     */
 -  boolean hasAvailableQuota(WorkerKey key);
 +  boolean hasAvailableQuota(WorkerKey key, double availableMemoryMb);
++
++  /**
++   * Tells the pool that the caller has asked again for all waiting requests. For keys that aren't
++   * in the set, no request waits only for a worker any more.
++   *
++   * @param missingWorkers the keys for which {@link #hasAvailableQuota} refused a waiting request.
++   */
++  void onWaitingRequestsProcessed(Set<WorkerKey> missingWorkers);
  
    /**
     * Evicts specified workers from the pool, destroying them.
-@@ -64,6 +67,20 @@ public interface WorkerPool {
+@@ -64,6 +76,21 @@ public interface WorkerPool {
    ImmutableSet<Integer> evictWorkers(ImmutableSet<Integer> workerIdsToEvict)
        throws InterruptedException;
  
 +  /**
 +   * Evicts idle workers that were only started because there was memory for them, if there is none
-+   * any more. This is quick: the processes run until {@link #destroyEvictedWorkers} is called.
++   * any more. This is quick: the processes run until {@link #finishPendingWork} is called.
 +   *
 +   * @param availableMemoryMb see {@link #hasAvailableQuota}.
 +   */
 +  void evictExtraWorkers(double availableMemoryMb);
 +
 +  /**
-+   * Destroys the workers that {@link #evictExtraWorkers} evicted, and waits for them to exit.
-+   * Callers shouldn't hold a lock that others need to get a worker.
++   * Does the slow part of the calls above: destroys the workers that {@link #evictExtraWorkers}
++   * evicted, and measures the memory of the workers if the pool needs that to decide. Callers
++   * shouldn't hold a lock that others need to get a worker.
 +   */
-+  void destroyEvictedWorkers();
++  void finishPendingWork();
 +
    /** Returns the idle workers in the pool (note that these workers can still become active). */
    ImmutableSet<Integer> getIdleWorkers() throws InterruptedException;
  
-@@ -89,7 +106,13 @@ public interface WorkerPool {
+@@ -89,7 +116,13 @@ public interface WorkerPool {
     */
    void invalidateWorker(Worker worker) throws InterruptedException;
  
@@ -272,10 +319,10 @@ index b309e0044a9..101c24e8d55 100644
    void close();
  }
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
-index 323be377248..1b880c331e6 100644
+index 323be377248..efe53b49d11 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
 +++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
-@@ -16,19 +16,27 @@ package com.google.devtools.build.lib.worker;
+@@ -16,21 +16,30 @@ package com.google.devtools.build.lib.worker;
  
  import static com.google.common.collect.ImmutableSet.toImmutableSet;
  
@@ -302,8 +349,11 @@ index 323be377248..1b880c331e6 100644
 +import java.util.concurrent.ConcurrentLinkedQueue;
  import java.util.concurrent.CountDownLatch;
  import java.util.concurrent.LinkedBlockingDeque;
++import java.util.concurrent.atomic.AtomicBoolean;
  import java.util.concurrent.atomic.AtomicInteger;
-@@ -46,20 +54,45 @@ public class WorkerPoolImpl implements WorkerPool {
+ import javax.annotation.Nullable;
+ 
+@@ -46,20 +55,47 @@ public class WorkerPoolImpl implements WorkerPool {
  
    private static final GoogleLogger logger = GoogleLogger.forEnclosingClass();
  
@@ -331,6 +381,8 @@ index 323be377248..1b880c331e6 100644
 +  /** Workers that no longer belong to a pool, but haven't been destroyed yet. */
 +  private final Queue<Worker> evictedWorkers = new ConcurrentLinkedQueue<>();
 +
++  private final AtomicBoolean measurementNeeded = new AtomicBoolean(false);
++
 +  /** The memory that the user allows for all workers, or 0 if there is no such limit. */
 +  private volatile long totalMemoryLimitKb = 0;
 +
@@ -350,7 +402,7 @@ index 323be377248..1b880c331e6 100644
      this.singleplexMaxInstances =
          getMaxInstances(config.getWorkerMaxInstances(), DEFAULT_MAX_SINGLEPLEX_WORKERS);
      this.multiplexMaxInstances =
-@@ -90,8 +123,8 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -90,8 +126,17 @@ public class WorkerPoolImpl implements WorkerPool {
    }
  
    @Override
@@ -358,10 +410,19 @@ index 323be377248..1b880c331e6 100644
 -    return getPool(key).hasAvailableQuota();
 +  public boolean hasAvailableQuota(WorkerKey key, double availableMemoryMb) {
 +    return getPool(key).hasAvailableQuota(availableMemoryMb);
++  }
++
++  @Override
++  public void onWaitingRequestsProcessed(Set<WorkerKey> missingWorkers) {
++    for (WorkerKeyPool pool : pools.values()) {
++      if (pool.blockedSinceNanos != null && !missingWorkers.contains(pool.key)) {
++        pool.clearBlockedTime();
++      }
++    }
    }
  
    @Override
-@@ -106,6 +139,41 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -106,6 +151,49 @@ public class WorkerPoolImpl implements WorkerPool {
      return workerIdsToEvict.stream().filter(evictedWorkerIds::contains).collect(toImmutableSet());
    }
  
@@ -375,6 +436,7 @@ index 323be377248..1b880c331e6 100644
 +    WorkerMemory memory = metricsCollector.getLastWorkerMemory(/* countEvicted= */ false);
 +    if (memory.totalInKb().isEmpty()) {
 +      // There may be enough memory. A later request decides, once all keys are measured.
++      measurementNeeded.set(true);
 +      return;
 +    }
 +    double excessKb = memory.totalInKb().getAsLong() - getMemoryForWorkersKb(availableMemoryMb);
@@ -393,7 +455,14 @@ index 323be377248..1b880c331e6 100644
 +  }
 +
 +  @Override
-+  public void destroyEvictedWorkers() {
++  public void finishPendingWork() {
++    destroyEvictedWorkers();
++    if (measurementNeeded.getAndSet(false) && metricsCollector.canMeasureMemory()) {
++      var unused = metricsCollector.collectMetrics();
++    }
++  }
++
++  private void destroyEvictedWorkers() {
 +    Worker worker;
 +    while ((worker = evictedWorkers.poll()) != null) {
 +      factory.destroyWorker(worker.getWorkerKey(), worker);
@@ -403,7 +472,7 @@ index 323be377248..1b880c331e6 100644
    @Override
    public ImmutableSet<Integer> getIdleWorkers() throws InterruptedException {
      return pools.values().stream()
-@@ -129,7 +197,9 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -129,7 +217,9 @@ public class WorkerPoolImpl implements WorkerPool {
    }
  
    @Override
@@ -414,7 +483,7 @@ index 323be377248..1b880c331e6 100644
      for (WorkerKeyPool pool : pools.values()) {
        pool.reset();
      }
-@@ -140,6 +210,15 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -140,6 +230,15 @@ public class WorkerPoolImpl implements WorkerPool {
      for (WorkerKeyPool pool : pools.values()) {
        pool.close();
      }
@@ -430,18 +499,15 @@ index 323be377248..1b880c331e6 100644
    }
  
    private WorkerKeyPool getPool(WorkerKey key) {
-@@ -188,10 +267,19 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -188,10 +287,16 @@ public class WorkerPoolImpl implements WorkerPool {
     *       a freeing up of quota, in this case it signals for any pending request to continue and
     *       effectively taking over this quota.
     * </ul>
 +   *
 +   * <p>Without a limit from the user, a singleplex pool sizes itself. It starts with {@link
 +   * #INITIAL_AUTO_SIZED_WORKERS}, and starts another worker once requests have been blocked only by
-+   * the missing worker for as long as an average first request takes. That is more than a new
-+   * worker costs, as it includes useful work. The time counts from the first blocked request,
-+   * however many are waiting. The new worker must also fit in the memory, going by what was
-+   * measured for the existing ones. When the memory is needed for something else, idle workers
-+   * above the initial number are evicted.
++   * the missing worker for as long as an average first request takes, and the worker fits in the
++   * memory. Idle workers above the initial number are evicted when their memory is needed.
     */
    private class WorkerKeyPool {
  
@@ -450,7 +516,7 @@ index 323be377248..1b880c331e6 100644
      private final int max;
      // The number of workers in use.
      private final AtomicInteger acquired = new AtomicInteger(0);
-@@ -218,16 +306,49 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -218,16 +323,42 @@ public class WorkerPoolImpl implements WorkerPool {
  
      private final Set<Worker> activeSet = new HashSet<>();
  
@@ -459,21 +525,14 @@ index 323be377248..1b880c331e6 100644
 +    /** When the active workers that haven't finished a request yet were started. */
 +    private final Map<Worker, Long> firstRequestStartNanos = new HashMap<>();
 +
-+    // The whole first request counts as the cost of a worker, not only the part that is longer than
-+    // in later requests. Requests differ, so that part can look like nothing by chance.
++    // Whole first requests, as requests differ too much to tell the startup cost apart.
 +    private long firstRequests = 0;
 +    private long firstRequestsNanos = 0;
 +
 +    /** Since when requests have been blocked only by a missing worker, or null if they aren't. */
-+    @Nullable private Long blockedSinceNanos = null;
++    @Nullable private volatile Long blockedSinceNanos = null;
 +
-+    private boolean refusedSinceLastReturn = false;
-+
-+    /**
-+     * The memory of the largest worker when idle ones were evicted in this build. The remaining
-+     * workers can be smaller, so without this the pool could start and evict the same number of
-+     * workers again and again.
-+     */
++    /** The largest worker when idle ones were evicted in this build, so they aren't restarted. */
 +    private long largestAtEvictionKb = 0;
 +
      public WorkerKeyPool(WorkerKey key, int max) {
@@ -501,7 +560,7 @@ index 323be377248..1b880c331e6 100644
            worker.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_MEMORY_PRESSURE);
            invalidateWorker(worker, /* shouldShrinkPool= */ true);
            idleWorkers.remove(worker);
-@@ -249,10 +370,101 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -249,10 +380,104 @@ public class WorkerPoolImpl implements WorkerPool {
        return max - shrunk.get();
      }
  
@@ -522,7 +581,6 @@ index 323be377248..1b880c331e6 100644
 +          || shouldGrow(availableMemoryMb)) {
 +        return true;
 +      }
-+      refusedSinceLastReturn = true;
 +      if (blockedSinceNanos == null) {
 +        blockedSinceNanos = clock.nanoTime();
 +      }
@@ -535,6 +593,10 @@ index 323be377248..1b880c331e6 100644
 +      }
 +      long now = clock.nanoTime();
 +      if (now - blockedSinceNanos < firstRequestsNanos / firstRequests) {
++        return false;
++      }
++      if (!metricsCollector.hasMeasuredSince(blockedSinceNanos)) {
++        measurementNeeded.set(true);
 +        return false;
 +      }
 +      if (!hasMemoryForAnotherWorker(availableMemoryMb)) {
@@ -553,20 +615,24 @@ index 323be377248..1b880c331e6 100644
 +      if (totalKb.isEmpty() || workerKb == null) {
 +        return false;
 +      }
-+      // Workers of this pool that were started a moment ago may not be registered yet. The evicted
-+      // ones no longer belong to it.
-+      int registered =
-+          metricsCollector
-+              .getLastWorkerMemory(/* countEvicted= */ false)
-+              .workers()
-+              .getOrDefault(key.hashCode(), 0);
-+      int unregistered = Math.max(0, getNumActive() + idleWorkers.size() - registered);
 +      // All workers of this pool can become as large as the evicted ones were.
 +      long expectedKb = Math.max(workerKb, largestAtEvictionKb);
 +      long neededKb =
 +          totalKb.getAsLong()
 +              + memory.workers().get(key.hashCode()) * (expectedKb - workerKb)
-+              + (unregistered + 1) * expectedKb;
++              + expectedKb;
++      // Workers that were started a moment ago may not be registered yet. The evicted ones no
++      // longer belong to a pool.
++      ImmutableMap<Integer, Integer> registered =
++          metricsCollector.getLastWorkerMemory(/* countEvicted= */ false).workers();
++      for (WorkerKeyPool pool : pools.values()) {
++        Long kb = pool == this ? (Long) expectedKb : memory.largestInKb().get(pool.key.hashCode());
++        // Multiplex workers share processes, and only those are registered.
++        if (kb != null && !pool.key.isMultiplex()) {
++          int workers = pool.acquired.get() + pool.idleWorkers.size();
++          neededKb += kb * Math.max(0, workers - registered.getOrDefault(pool.key.hashCode(), 0));
++        }
++      }
 +      return neededKb <= getMemoryForWorkersKb(availableMemoryMb);
 +    }
 +
@@ -593,26 +659,20 @@ index 323be377248..1b880c331e6 100644
 +      return idleWorkers.pollFirst();
 +    }
 +
-+    /** Must be called whenever an active worker was returned or invalidated. */
-+    private void workerReleased() {
-+      if (!refusedSinceLastReturn) {
-+        blockedSinceNanos = null;
-+      }
-+      refusedSinceLastReturn = false;
++    private synchronized void clearBlockedTime() {
++      blockedSinceNanos = null;
 +    }
 +
      // Callers should atomically check to confirm that workers are available before calling this
      // method or risk being blocked waiting for a worker to be available.
      private Worker borrowWorker(WorkerKey key) throws IOException, InterruptedException {
-@@ -279,9 +491,14 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -279,9 +504,12 @@ public class WorkerPoolImpl implements WorkerPool {
  
          if (worker == null) {
            // If we were unable to get an idle worker, then either create or wait for one.
 -          if (hasAvailableQuota()) {
-+          // An auto-sized pool never waits here. The caller was told that there is quota, but the
-+          // idle worker it was meant to get may have been evicted since.
-+          // The caller holds the lock of the ResourceManager, which is needed to return a worker,
-+          // so waiting for one would be a deadlock.
++          // An auto-sized pool may have promised an idle worker that was evicted since. Waiting for
++          // another is a deadlock, as the caller holds the lock that is needed to return one.
 +          if (autoSized || isBelowMax()) {
              // No idle workers, but we have space to create another.
              acquired.incrementAndGet();
@@ -620,50 +680,54 @@ index 323be377248..1b880c331e6 100644
            } else {
              pendingReq = new PendingWorkerRequest();
              waitingQueue.add(pendingReq);
-@@ -296,7 +513,9 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -296,6 +524,7 @@ public class WorkerPoolImpl implements WorkerPool {
          worker = pendingReq.await();
        }
  
-+      Long startNanos = null;
++      long startNanos = clock.nanoTime();
        if (worker == null) {
-+        startNanos = clock.nanoTime();
          try {
            worker = factory.create(key);
-         } catch (IOException e) {
-@@ -305,7 +524,12 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -305,10 +534,20 @@ public class WorkerPoolImpl implements WorkerPool {
          }
        }
  
 -      activeSet.add(worker);
 +      synchronized (this) {
 +        activeSet.add(worker);
-+        if (startNanos != null) {
++        if (isUnused(worker)) {
 +          firstRequestStartNanos.put(worker, startNanos);
 +        }
 +      }
        return worker;
      }
  
-@@ -325,6 +549,13 @@ public class WorkerPoolImpl implements WorkerPool {
++    /** Whether no request reached the worker, as when dynamic execution cancelled the first one. */
++    private boolean isUnused(Worker worker) {
++      return worker.getStatus().get() == Status.NOT_STARTED;
++    }
++
+     private synchronized void returnWorker(WorkerKey key, Worker worker) {
+       if (!factory.validateWorker(key, worker)) {
+         // A worker that exited says nothing about the size of the pool, only an evicted one does.
+@@ -325,6 +564,12 @@ public class WorkerPoolImpl implements WorkerPool {
                  worker.getWorkerKey().getMnemonic(), worker.getWorkerId()));
        }
  
 +      Long startNanos = firstRequestStartNanos.remove(worker);
-+      if (startNanos != null) {
++      if (startNanos != null && !isUnused(worker)) {
 +        firstRequests++;
 +        firstRequestsNanos += clock.nanoTime() - startNanos;
 +      }
-+      workerReleased();
 +
        PendingWorkerRequest pendingReq = waitingQueue.poll();
        if (pendingReq != null) {
          // Pass the worker directly to the waiting thread.
-@@ -353,6 +584,15 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -353,6 +598,14 @@ public class WorkerPoolImpl implements WorkerPool {
                  worker.getWorkerKey().getMnemonic(), worker.getWorkerId()));
        }
  
 +      firstRequestStartNanos.remove(worker);
-+      workerReleased();
 +
 +      if (shouldShrinkPool && autoSized) {
 +        releaseQuota();
@@ -674,7 +738,7 @@ index 323be377248..1b880c331e6 100644
        // We don't want to shrink the pool to 0.
        if (shouldShrinkPool && getEffectiveMax() > 1) {
          // When shrinking, there is no effective change in the availability, so there is no need to
-@@ -365,6 +605,13 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -365,6 +618,13 @@ public class WorkerPoolImpl implements WorkerPool {
        releaseQuota();
      }
  
@@ -688,7 +752,7 @@ index 323be377248..1b880c331e6 100644
      /** Gives the quota of a worker that no longer exists to the next pending request, if any. */
      private synchronized void releaseQuota() {
        PendingWorkerRequest pendingReq = waitingQueue.poll();
-@@ -389,8 +636,11 @@ public class WorkerPoolImpl implements WorkerPool {
+@@ -389,8 +649,10 @@ public class WorkerPoolImpl implements WorkerPool {
        return idleWorkers.stream().map(Worker::getWorkerId).collect(toImmutableSet());
      }
  
@@ -696,13 +760,12 @@ index 323be377248..1b880c331e6 100644
 +    private synchronized void reset() {
        shrunk.set(0);
 +      blockedSinceNanos = null;
-+      refusedSinceLastReturn = false;
 +      largestAtEvictionKb = 0;
        logger.atInfo().log(
            "clearing shrunk values for %s (key hash %d) worker pool",
            key.getMnemonic(), key.hashCode());
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
-index aded068e7ce..7fdf826c05f 100644
+index aded068e7ce..93da78424c6 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
 +++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
 @@ -32,8 +32,10 @@ import com.google.devtools.build.lib.util.OS;
@@ -716,7 +779,16 @@ index aded068e7ce..7fdf826c05f 100644
  import java.util.concurrent.ConcurrentHashMap;
  import javax.annotation.Nullable;
  
-@@ -128,6 +130,50 @@ public class WorkerProcessMetricsCollector {
+@@ -59,6 +61,8 @@ public class WorkerProcessMetricsCollector {
+ 
+   private boolean useCgroupsOnLinux = false;
+ 
++  @Nullable private volatile Long lastMeasurementNanos = null;
++
+   private WorkerProcessMetricsCollector() {
+     psInfoCollector = PsInfoCollector.instance();
+     cgroupsInfoCollector = CgroupsInfoCollector.instance();
+@@ -128,7 +132,63 @@ public class WorkerProcessMetricsCollector {
          .collect(toImmutableList());
    }
  
@@ -764,11 +836,32 @@ index aded068e7ce..7fdf826c05f 100644
 +    return new WorkerMemory(ImmutableMap.copyOf(workers), ImmutableMap.copyOf(largestInKb));
 +  }
 +
++  /** Whether {@link #collectMetrics} can measure memory on this platform. */
++  boolean canMeasureMemory() {
++    return OS.getCurrent() == OS.LINUX || OS.getCurrent() == OS.DARWIN;
++  }
++
++  /** Whether {@link #collectMetrics} was started and finished since the given time. */
++  boolean hasMeasuredSince(long nanoTime) {
++    Long last = lastMeasurementNanos;
++    return last != null && last - nanoTime >= 0;
++  }
++
    public ImmutableList<WorkerProcessMetrics> collectMetrics() {
++    long startNanos = clock.nanoTime();
      // Workers can start and finish their first action while the resource usage is collected, which
      // can take a while with ps. The snapshot says nothing about those.
+     ImmutableSet<Long> usedPids =
+@@ -175,6 +235,7 @@ public class WorkerProcessMetricsCollector {
+       workerMetrics.add(workerMetric);
+     }
+ 
++    lastMeasurementNanos = startNanos;
+     return workerMetrics.build();
+   }
+ 
 diff --git a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
-index feecd69d63b..9b8d5273ccf 100644
+index feecd69d63b..e40f8108aa9 100644
 --- a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
 @@ -16,7 +16,11 @@ package com.google.devtools.build.lib.actions;
@@ -864,7 +957,7 @@ index feecd69d63b..9b8d5273ccf 100644
 +              return null;
 +            })
 +        .when(workerPool)
-+        .destroyEvictedWorkers();
++        .finishPendingWork();
 +    manager.setWorkerPool(workerPool);
 +    manager.setAvailableResources(ResourceSet.create(1000, 1, /* localTestCount= */ 1));
 +
@@ -918,7 +1011,7 @@ index feecd69d63b..9b8d5273ccf 100644
      ResourceSet resources =
          ResourceSet.create(
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
-index 9b286667c90..fabcc1e6e8a 100644
+index 9b286667c90..a6cf9814673 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
 @@ -14,6 +14,7 @@
@@ -929,7 +1022,7 @@ index 9b286667c90..fabcc1e6e8a 100644
  import static com.google.devtools.build.lib.worker.WorkerTestUtils.createWorkerKey;
  import static org.junit.Assert.assertThrows;
  import static org.junit.Assume.assumeTrue;
-@@ -21,14 +22,20 @@ import static org.mockito.ArgumentMatchers.any;
+@@ -21,14 +22,27 @@ import static org.mockito.ArgumentMatchers.any;
  import static org.mockito.Mockito.doAnswer;
  import static org.mockito.Mockito.doCallRealMethod;
  import static org.mockito.Mockito.doThrow;
@@ -941,31 +1034,41 @@ index 9b286667c90..fabcc1e6e8a 100644
 +import static org.mockito.Mockito.verifyNoInteractions;
  
  import com.google.common.collect.ImmutableList;
++import com.google.common.collect.ImmutableMap;
  import com.google.common.collect.ImmutableSet;
  import com.google.common.collect.Maps;
++import com.google.devtools.build.lib.actions.ActionExecutionMetadata;
++import com.google.devtools.build.lib.actions.ResourceManager;
++import com.google.devtools.build.lib.actions.ResourceManager.ResourceHandle;
++import com.google.devtools.build.lib.actions.ResourceManager.ResourcePriority;
++import com.google.devtools.build.lib.actions.ResourceSet;
  import com.google.devtools.build.lib.clock.BlazeClock;
 +import com.google.devtools.build.lib.metrics.CgroupsInfoCollector;
 +import com.google.devtools.build.lib.metrics.PsInfoCollector;
++import com.google.devtools.build.lib.metrics.ResourceSnapshot;
 +import com.google.devtools.build.lib.testutil.ManualClock;
  import com.google.devtools.build.lib.testutil.TestThread;
  import com.google.devtools.build.lib.vfs.DigestHashFunction;
  import com.google.devtools.build.lib.vfs.FileSystem;
-@@ -37,6 +44,14 @@ import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
+@@ -37,6 +51,17 @@ import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
  import com.google.devtools.build.lib.worker.WorkerProcessStatus.Status;
  import com.google.devtools.common.options.Options;
  import java.io.IOException;
 +import java.util.ArrayList;
 +import java.util.Comparator;
++import java.util.HashMap;
 +import java.util.HashSet;
 +import java.util.List;
 +import java.util.Map;
 +import java.util.PriorityQueue;
++import java.util.Queue;
 +import java.util.Random;
 +import java.util.Set;
++import java.util.concurrent.ConcurrentLinkedQueue;
  import org.junit.Before;
  import org.junit.Test;
  import org.junit.runner.RunWith;
-@@ -73,16 +88,7 @@ public class WorkerPoolTest {
+@@ -73,16 +98,7 @@ public class WorkerPoolTest {
                  /* workerMaxInstances= */ ImmutableList.of(Maps.immutableEntry("mnem", 2)),
                  /* workerMaxMultiplexInstances= */ ImmutableList.of(
                      Maps.immutableEntry("mnem", 2))));
@@ -983,7 +1086,7 @@ index 9b286667c90..fabcc1e6e8a 100644
      doAnswer(
              args -> {
                Worker worker = args.getArgument(1);
-@@ -100,6 +106,19 @@ public class WorkerPoolTest {
+@@ -100,6 +116,19 @@ public class WorkerPoolTest {
          .destroyWorker(any(), any());
    }
  
@@ -1003,7 +1106,7 @@ index 9b286667c90..fabcc1e6e8a 100644
    @Test
    public void testBorrow_createsWhenNeeded() throws Exception {
      WorkerKey workerKey = createWorkerKey(fileSystem, "mnem", false);
-@@ -283,7 +302,7 @@ public class WorkerPoolTest {
+@@ -283,7 +312,7 @@ public class WorkerPoolTest {
      assertThrows(IOException.class, () -> workerPool.borrowWorker(workerKey));
  
      assertThat(workerPool.getNumActive(workerKey)).isEqualTo(0);
@@ -1012,7 +1115,7 @@ index 9b286667c90..fabcc1e6e8a 100644
      assertThat(workerPool.borrowWorker(workerKey)).isNotNull();
    }
  
-@@ -400,7 +419,7 @@ public class WorkerPoolTest {
+@@ -400,7 +429,7 @@ public class WorkerPoolTest {
      workerPool.returnWorker(workerKey, worker1);
      assertThat(workerPool.getMaxTotalPerKey(workerKey)).isEqualTo(1);
  
@@ -1021,7 +1124,7 @@ index 9b286667c90..fabcc1e6e8a 100644
      assertThat(workerPool.getMaxTotalPerKey(workerKey)).isEqualTo(2);
    }
  
-@@ -427,4 +446,561 @@ public class WorkerPoolTest {
+@@ -427,4 +456,770 @@ public class WorkerPoolTest {
      assertThat(workerPool.getMaxTotalPerKey(workerKey)).isEqualTo(2);
      assertThat(workerPool.getNumActive(workerKey)).isEqualTo(0);
    }
@@ -1065,10 +1168,10 @@ index 9b286667c90..fabcc1e6e8a 100644
 +    AutoSizedPool pool = new AutoSizedPool();
 +    List<Worker> workers = pool.borrowAll(100);
 +    pool.clock.advanceMillis(3000);
-+    // Nothing asks after the first one, so nothing is blocked any more.
 +    for (Worker worker : workers) {
 +      pool.pool.returnWorker(pool.key, worker);
 +    }
++    pool.pool.onWaitingRequestsProcessed(ImmutableSet.of());
 +    pool.clock.advanceMillis(1000000);
 +
 +    assertThat(pool.borrowAll(100)).containsExactlyElementsIn(workers);
@@ -1076,6 +1179,191 @@ index 9b286667c90..fabcc1e6e8a 100644
 +    assertThat(pool.borrowAll(100)).isEmpty();
 +    pool.clock.advanceMillis(1);
 +    assertThat(pool.borrowAll(100)).hasSize(1);
++  }
++
++  @Test
++  public void testAutoSize_timeBeforeBlockedRequestWasServedDoesNotCount() throws Exception {
++    AutoSizedPool pool = new AutoSizedPool();
++    ResourceManager manager = createResourceManager(pool.pool);
++    Queue<ResourceHandle> handles = new ConcurrentLinkedQueue<>();
++    for (int i = 0; i < 4; i++) {
++      acquire(manager, pool.key, handles).joinAndAssertState(10000);
++    }
++    for (ResourceHandle handle : handles) {
++      pool.setMemory(handle.getWorker(), /* memoryMb= */ 1);
++    }
++    TestThread blocked = acquire(manager, pool.key, handles);
++    assertThat(blocked.isAlive()).isTrue();
++    pool.clock.advanceMillis(1000);
++    close(manager, handles.remove());
++    blocked.joinAndAssertState(10000);
++
++    // Nothing was blocked in this time.
++    pool.clock.advanceMillis(49000);
++    pool.setMemory(handles.peek().getWorker(), /* memoryMb= */ 1);
++    blocked = acquire(manager, pool.key, handles);
++
++    assertThat(blocked.isAlive()).isTrue();
++    assertThat(pool.pool.getNumActive(pool.key)).isEqualTo(4);
++    close(manager, handles.remove());
++    blocked.joinAndAssertState(10000);
++  }
++
++  @Test
++  public void testAutoSize_timeBeforeBlockedRequestWasCancelledDoesNotCount() throws Exception {
++    AutoSizedPool pool = new AutoSizedPool();
++    ResourceManager manager = createResourceManager(pool.pool);
++    Queue<ResourceHandle> handles = new ConcurrentLinkedQueue<>();
++    for (int i = 0; i < 4; i++) {
++      acquire(manager, pool.key, handles).joinAndAssertState(10000);
++    }
++    for (ResourceHandle handle : handles) {
++      pool.setMemory(handle.getWorker(), /* memoryMb= */ 1);
++    }
++    pool.clock.advanceMillis(1000);
++    close(manager, handles.remove());
++    acquire(manager, pool.key, handles).joinAndAssertState(10000);
++    TestThread cancelled = acquire(manager, pool.key, handles);
++    assertThat(cancelled.isAlive()).isTrue();
++    cancelled.interrupt();
++    cancelled.join(10000);
++
++    pool.clock.advanceMillis(49000);
++    pool.setMemory(handles.peek().getWorker(), /* memoryMb= */ 1);
++    TestThread blocked = acquire(manager, pool.key, handles);
++
++    assertThat(blocked.isAlive()).isTrue();
++    assertThat(pool.pool.getNumActive(pool.key)).isEqualTo(4);
++    close(manager, handles.remove());
++    blocked.joinAndAssertState(10000);
++  }
++
++  private static ResourceManager createResourceManager(WorkerPool pool) {
++    ResourceManager manager = new ResourceManager();
++    manager.setAvailableResources(
++        ResourceSet.create(/* memoryMb= */ 1000, /* cpu= */ 1, /* localTestCount= */ 1));
++    manager.setWorkerPool(pool);
++    return manager;
++  }
++
++  /** Requests a worker on a new thread, which ends once it has one. Returns if it has to wait. */
++  private static TestThread acquire(
++      ResourceManager manager, WorkerKey key, Queue<ResourceHandle> handles) throws Exception {
++    ActionExecutionMetadata owner = mock(ActionExecutionMetadata.class);
++    TestThread thread =
++        new TestThread(
++            () ->
++                handles.add(
++                    manager.acquireResources(
++                        owner,
++                        ResourceSet.create(ImmutableMap.of(), /* localTestCount= */ 0, key),
++                        ResourcePriority.LOCAL)));
++    thread.start();
++    while (thread.isAlive() && thread.getState() != Thread.State.WAITING) {
++      Thread.sleep(1);
++    }
++    return thread;
++  }
++
++  private static void close(ResourceManager manager, ResourceHandle handle) throws Exception {
++    // Another thread acquired it.
++    manager.acquireResourceOwnership();
++    handle.close();
++  }
++
++  @Test
++  public void testAutoSize_workerReturnedUnusedIsNoFirstRequest() throws Exception {
++    AutoSizedPool pool = new AutoSizedPool();
++    // Dynamic execution can cancel a request before it starts the process of the worker.
++    Worker worker = pool.pool.borrowWorker(pool.key);
++    pool.pool.returnWorker(pool.key, worker);
++    pool.clock.advanceMillis(1000000);
++    List<Worker> workers = pool.borrowAll(100);
++    assertThat(workers).hasSize(4);
++    assertThat(workers).contains(worker);
++
++    pool.clock.advanceMillis(1);
++    assertThat(pool.borrowAll(100)).isEmpty();
++    pool.clock.advanceMillis(2999);
++    pool.pool.returnWorker(pool.key, worker);
++    assertThat(pool.borrowAll(100)).hasSize(2);
++    // The first request took 3 seconds.
++    pool.clock.advanceMillis(2999);
++    assertThat(pool.borrowAll(100)).isEmpty();
++    pool.clock.advanceMillis(1);
++    assertThat(pool.borrowAll(100)).hasSize(1);
++  }
++
++  @Test
++  public void testAutoSize_keysGrowingTogetherDoNotUseSameMemory() throws Exception {
++    AutoSizedPool pool = new AutoSizedPool();
++    WorkerKey otherKey = createWorkerKey(fileSystem, "other", /* multiplex= */ false);
++    ImmutableList<WorkerKey> keys = ImmutableList.of(pool.key, otherKey);
++    List<Worker> first = new ArrayList<>();
++    for (WorkerKey key : keys) {
++      for (int i = 0; i < 4; i++) {
++        Worker worker = pool.pool.borrowWorker(key);
++        pool.setMemory(worker, key, /* memoryMb= */ 100);
++        if (i == 0) {
++          first.add(worker);
++        }
++      }
++      assertThat(pool.pool.hasAvailableQuota(key, /* availableMemoryMb= */ 950)).isFalse();
++    }
++    pool.clock.advanceMillis(3000);
++    for (int i = 0; i < 2; i++) {
++      pool.pool.returnWorker(keys.get(i), first.get(i));
++      assertThat(pool.pool.borrowWorker(keys.get(i))).isSameInstanceAs(first.get(i));
++      pool.setMemory(first.get(i), keys.get(i), /* memoryMb= */ 100);
++    }
++
++    // Nine workers of 100 MB fit, but not ten. The ninth isn't registered yet.
++    assertThat(pool.pool.hasAvailableQuota(pool.key, /* availableMemoryMb= */ 950)).isTrue();
++    var unused = pool.pool.borrowWorker(pool.key);
++    assertThat(pool.pool.hasAvailableQuota(otherKey, /* availableMemoryMb= */ 950)).isFalse();
++  }
++
++  @Test
++  public void testAutoSize_measuresMemoryBeforeGrowing() throws Exception {
++    AutoSizedPool pool = new AutoSizedPool();
++    List<Worker> workers = pool.borrowAll(100);
++    pool.profilerMeasures = false;
++    pool.measuresMemory = false;
++    pool.clock.advanceMillis(3000);
++    pool.pool.returnWorker(pool.key, workers.get(0));
++    // The values are from before the request was blocked.
++    pool.pool.reset(/* totalMemoryLimitMb= */ 0);
++    assertThat(pool.borrowAll(100)).containsExactly(workers.get(0));
++    int measurements = pool.measurements;
++    pool.pool.finishPendingWork();
++    pool.clock.advanceMillis(3000);
++    assertThat(pool.hasQuota()).isFalse();
++    assertThat(pool.measurements).isEqualTo(measurements);
++
++    for (int i = 0; i < 10; i++) {
++      pool.pool.finishPendingWork();
++      assertThat(pool.hasQuota()).isTrue();
++    }
++
++    assertThat(pool.measurements).isEqualTo(measurements + 1);
++  }
++
++  @Test
++  public void testAutoSize_measuresNewKeyBeforeEvicting() throws Exception {
++    AutoSizedPool pool = new AutoSizedPool();
++    for (Worker worker : pool.borrowTen()) {
++      pool.pool.returnWorker(pool.key, worker);
++    }
++    WorkerKey newKey = createWorkerKey(fileSystem, "new", /* multiplex= */ false);
++    Worker worker = pool.pool.borrowWorker(newKey);
++    pool.registerWorker(worker, newKey);
++    pool.memoryKb.put((long) worker.getWorkerId(), 100 * 1024);
++
++    pool.pool.evictExtraWorkers(/* availableMemoryMb= */ 0);
++    assertThat(pool.pool.getIdleWorkers()).hasSize(10);
++    pool.pool.finishPendingWork();
++    pool.pool.evictExtraWorkers(/* availableMemoryMb= */ 0);
++    assertThat(pool.pool.getIdleWorkers()).hasSize(4);
 +  }
 +
 +  @Test
@@ -1195,7 +1483,7 @@ index 9b286667c90..fabcc1e6e8a 100644
 +    // Ten workers of 120 MB use 1200 MB, and seven use 840 MB.
 +    pool.pool.evictExtraWorkers(/* availableMemoryMb= */ 850);
 +    assertThat(pool.pool.getIdleWorkers()).isEmpty();
-+    pool.pool.destroyEvictedWorkers();
++    pool.pool.finishPendingWork();
 +    for (Worker worker : workers.subList(0, 3)) {
 +      worker.getStatus().setKilled();
 +    }
@@ -1218,13 +1506,13 @@ index 9b286667c90..fabcc1e6e8a 100644
 +    pool.pool.reset(/* totalMemoryLimitMb= */ 1200);
 +
 +    // Ten workers use 1000 MB, which leaves room for one more until 1200 * 1000 KB.
-+    assertThat(pool.pool.hasAvailableQuota(pool.key, /* availableMemoryMb= */ 0)).isFalse();
++    assertThat(pool.hasQuota(/* availableMemoryMb= */ 0)).isFalse();
 +    pool.clock.advanceMillis(1000000);
-+    assertThat(pool.pool.hasAvailableQuota(pool.key, /* availableMemoryMb= */ 0)).isTrue();
++    assertThat(pool.hasQuota(/* availableMemoryMb= */ 0)).isTrue();
 +    pool.setMemory(pool.pool.borrowWorker(pool.key), /* memoryMb= */ 100);
-+    assertThat(pool.pool.hasAvailableQuota(pool.key, /* availableMemoryMb= */ 1000000)).isFalse();
++    assertThat(pool.hasQuota(/* availableMemoryMb= */ 1000000)).isFalse();
 +    pool.clock.advanceMillis(1000000);
-+    assertThat(pool.pool.hasAvailableQuota(pool.key, /* availableMemoryMb= */ 1000000)).isFalse();
++    assertThat(pool.hasQuota(/* availableMemoryMb= */ 1000000)).isFalse();
 +
 +    for (Worker worker : workers) {
 +      pool.pool.returnWorker(pool.key, worker);
@@ -1289,7 +1577,7 @@ index 9b286667c90..fabcc1e6e8a 100644
 +    assertThat(pool.hasQuota()).isFalse();
 +    pool.clock.advanceMillis(1000000);
 +    assertThat(pool.hasQuota()).isFalse();
-+    pool.pool.destroyEvictedWorkers();
++    pool.pool.finishPendingWork();
 +    verify(factoryMock).destroyWorker(pool.key, workers.get(0));
 +    workers.get(0).getStatus().setKilled();
 +    pool.clock.advanceMillis(1000000);
@@ -1448,7 +1736,7 @@ index 9b286667c90..fabcc1e6e8a 100644
 +        }
 +        pool.pool.evictExtraWorkers(random.nextInt(1000));
 +        if (random.nextBoolean()) {
-+          pool.pool.destroyEvictedWorkers();
++          pool.pool.finishPendingWork();
 +        }
 +        if (random.nextInt(8) == 0) {
 +          var unused = pool.pool.evictWorkers(pool.pool.getIdleWorkers());
@@ -1476,11 +1764,26 @@ index 9b286667c90..fabcc1e6e8a 100644
 +    final ManualClock clock = new ManualClock();
 +    final long startMillis = clock.currentTimeMillis();
 +    final WorkerKey key = createWorkerKey(fileSystem, "auto", /* multiplex= */ false);
++    final Map<Long, Integer> memoryKb = new HashMap<>();
++    int measurements = 0;
 +    final WorkerProcessMetricsCollector metricsCollector =
 +        new WorkerProcessMetricsCollector(
-+            mock(PsInfoCollector.class), mock(CgroupsInfoCollector.class));
++            mock(PsInfoCollector.class), mock(CgroupsInfoCollector.class)) {
++          @Override
++          boolean canMeasureMemory() {
++            return true;
++          }
++
++          @Override
++          ResourceSnapshot collectResourceUsage() {
++            measurements++;
++            return ResourceSnapshot.create(ImmutableMap.copyOf(memoryKb), clock.now());
++          }
++        };
 +    final WorkerPool pool;
 +    boolean measuresMemory = true;
++    // By default, the profiler measures the workers all the time.
++    boolean profilerMeasures = true;
 +
 +    @SafeVarargs
 +    AutoSizedPool(Map.Entry<String, Integer>... maxInstances) {
@@ -1490,9 +1793,12 @@ index 9b286667c90..fabcc1e6e8a 100644
 +              new WorkerPoolConfig(ImmutableList.copyOf(maxInstances), ImmutableList.of()),
 +              clock,
 +              metricsCollector);
++      metricsCollector.setClock(clock);
 +    }
 +
++    /** Does what happens when a request reaches the worker. */
 +    void registerWorker(Worker worker, WorkerKey key) {
++      worker.getStatus().maybeUpdateStatus(Status.ALIVE);
 +      metricsCollector.registerWorker(
 +          worker.getWorkerId(),
 +          /* processId= */ worker.getWorkerId(),
@@ -1510,14 +1816,19 @@ index 9b286667c90..fabcc1e6e8a 100644
 +
 +    void setMemory(Worker worker, WorkerKey key, int memoryMb) {
 +      registerWorker(worker, key);
-+      metricsCollector
-+          .getPidToWorkerProcessMetrics()
-+          .get((long) worker.getWorkerId())
-+          .addCollectedMetrics(memoryMb * 1024, clock.now());
++      memoryKb.put((long) worker.getWorkerId(), memoryMb * 1024);
++      var unused = metricsCollector.collectMetrics();
 +    }
 +
 +    boolean hasQuota() {
-+      return pool.hasAvailableQuota(key, /* availableMemoryMb= */ 1000);
++      return hasQuota(/* availableMemoryMb= */ 1000);
++    }
++
++    boolean hasQuota(double availableMemoryMb) {
++      if (profilerMeasures) {
++        var unused = metricsCollector.collectMetrics();
++      }
++      return pool.hasAvailableQuota(key, availableMemoryMb);
 +    }
 +
 +    /** Borrows workers while the pool has quota, up to the given number. */
@@ -1525,6 +1836,7 @@ index 9b286667c90..fabcc1e6e8a 100644
 +      List<Worker> workers = new ArrayList<>();
 +      while (workers.size() < limit && hasQuota()) {
 +        Worker worker = pool.borrowWorker(key);
++        registerWorker(worker, key);
 +        if (measuresMemory) {
 +          setMemory(worker, /* memoryMb= */ 1);
 +        }
@@ -1584,7 +1896,7 @@ index 9b286667c90..fabcc1e6e8a 100644
 +  }
  }
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java
-index ed1f064cf61..01ddf0b876b 100644
+index ed1f064cf61..62288793f41 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java
 @@ -109,6 +109,60 @@ public class WorkerProcessMetricsCollectorTest {
@@ -1648,11 +1960,28 @@ index ed1f064cf61..01ddf0b876b 100644
    @Test
    public void testRegisterWorker_insertDifferent() throws Exception {
      spyCollector.registerWorker(
+@@ -603,7 +657,7 @@ public class WorkerProcessMetricsCollectorTest {
+ 
+     @Override
+     public long nanoTime() {
+-      throw new AssertionError("unexpected method call");
++      return currentTime * 1_000_000;
+     }
+ 
+     @Override
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
-index f28160d7005..c25d6518e68 100644
+index f28160d7005..7a7d88b5684 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
 +++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
-@@ -336,7 +336,7 @@ public class WorkerTestUtils {
+@@ -38,6 +38,7 @@ import java.io.Closeable;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
++import java.util.Set;
+ 
+ /** Utilities that come in handy when unit-testing the worker code. */
+ public class WorkerTestUtils {
+@@ -336,7 +337,7 @@ public class WorkerTestUtils {
        }
  
        @Override
@@ -1661,20 +1990,23 @@ index f28160d7005..c25d6518e68 100644
          return true;
        }
  
-@@ -346,6 +346,12 @@ public class WorkerTestUtils {
+@@ -346,6 +347,15 @@ public class WorkerTestUtils {
          return ImmutableSet.of();
        }
  
 +      @Override
++      public void onWaitingRequestsProcessed(Set<WorkerKey> missingWorkers) {}
++
++      @Override
 +      public void evictExtraWorkers(double availableMemoryMb) {}
 +
 +      @Override
-+      public void destroyEvictedWorkers() {}
++      public void finishPendingWork() {}
 +
        @Override
        public ImmutableSet<Integer> getIdleWorkers() throws InterruptedException {
          return ImmutableSet.of();
-@@ -363,7 +369,7 @@ public class WorkerTestUtils {
+@@ -363,7 +373,7 @@ public class WorkerTestUtils {
        public void invalidateWorker(Worker worker) throws InterruptedException {}
  
        @Override

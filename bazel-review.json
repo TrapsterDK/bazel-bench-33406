@@ -1,6 +1,3 @@
 [
- {"name": "contents cache size and free space limits, windows", "repo": "TrapsterDK/bazel", "base": "275ce07e5c2417a0796dcf710ab07a53eeee038e", "script": "contents-cache-windows", "os": "windows-2022"},
- {"name": "contents cache read-only and shared entries, windows", "repo": "TrapsterDK/bazel", "base": "0552e825f5dd99014d0c931474cabd8f8f413b58", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
- {"name": "contents cache size and free space limits, macos", "repo": "TrapsterDK/bazel", "base": "8425ad97b2fccc16c2b95e21d6777f81e416ae38", "script": "contents-cache-macos", "os": "macos-15"},
- {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "d79f6ec20e3505c43b20e655529f9bdb89cbe651", "script": "contents-cache-macos-vendor", "os": "macos-15"}
+ {"name": "worker pool size benchmark, linux", "repo": "TrapsterDK/bazel", "base": "8cb2fa73b8c10248083c78574ce5631d40f5a1bc", "script": "pool-size", "os": "ubuntu-24.04"}
 ]
