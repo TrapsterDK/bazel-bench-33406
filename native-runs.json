@@ -1,16 +1,7 @@
 [
  {
-  "name": "rules_perl-script-path",
-  "ref": "upstream-test/native-rules_perl-script-path",
-  "os": "windows-2022",
-  "script": "rules_perl.sh",
-  "args": "",
-  "bazel": "9.4.0",
-  "xcode": ""
- },
- {
-  "name": "rules_powershell-exit-256",
-  "ref": "upstream-test/native-rules_powershell-exit-256",
+  "name": "rules_powershell-binding",
+  "ref": "upstream-test/native-rules_powershell-binding",
   "os": "windows-2022",
   "script": "rules_powershell.sh",
   "args": "",
