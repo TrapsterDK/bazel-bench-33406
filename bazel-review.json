@@ -1,16 +1,3 @@
 [
-  {
-    "name": "contents cache read-only and shared entries, windows",
-    "repo": "TrapsterDK/bazel",
-    "base": "999da2061df3ae4081ee818051695f28a2cdb686",
-    "script": "contents-cache-windows-vendor",
-    "os": "windows-2022"
-  },
-  {
-    "name": "contents cache read-only and shared entries, macos",
-    "repo": "TrapsterDK/bazel",
-    "base": "cf96ccfedc86618c57ffcb5bdf3b82eb3a3635f4",
-    "script": "contents-cache-macos-vendor",
-    "os": "macos-15"
-  }
+ {"name": "CPU load scheduling benchmark, linux", "repo": "bazelbuild/bazel", "base": "d748002913640f4c7b46db0e52b2931acb008be5", "script": "cpu-load", "os": "ubuntu-24.04"}
 ]

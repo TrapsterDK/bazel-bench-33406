@@ -1,48 +1,168 @@
-From 91bbdc4f1b782a2ed783fdf7be2f36f31a98114e Mon Sep 17 00:00:00 2001
+From 561194017146a95c14dce0231e8d3eae225a4051 Mon Sep 17 00:00:00 2001
 From: TrapsterDK <56176095+TrapsterDK@users.noreply.github.com>
-Date: Wed, 30 Dec 2026 20:20:54 +0100
+Date: Wed, 30 Dec 2026 21:06:39 +0100
 Subject: [PATCH] Read the CPU load once per window in CPU load scheduling
 
 --experimental_cpu_load_scheduling asked the JDK for the CPU load for every
-waiting request. The JDK returns the average since the previous call, so later
-requests in one pass saw no load on a busy machine.
+waiting request. The JDK returns the average since the previous call by anyone
+in the process, so later requests in one pass saw no load on a busy machine.
 
 Read the load once at the start of each window and split it over the CPUs that
 are reserved at that time. An action that finishes then takes its share of the
 load with it. Without a valid reading, count the reserved CPUs.
----
- .../lib/actions/MachineLoadProvider.java      | 13 +++-
- .../build/lib/actions/ResourceManager.java    | 14 +++-
- .../lib/actions/ResourceManagerTest.java      | 67 +++++++++++++++++++
- 3 files changed, 90 insertions(+), 4 deletions(-)
 
+The profiler reads the same JDK counter every 200 ms. Let it sample through
+MachineLoadProvider, which averages all samples since the previous window.
+
+Stop the window updates at the end of the build.
+---
+ .../google/devtools/build/lib/actions/BUILD   | 19 +++--
+ .../lib/actions/MachineLoadProvider.java      | 66 ++++++++++++++--
+ .../build/lib/actions/ResourceManager.java    | 20 ++++-
+ .../google/devtools/build/lib/buildtool/BUILD |  1 +
+ .../build/lib/buildtool/ExecutionTool.java    |  2 +
+ .../google/devtools/build/lib/profiler/BUILD  |  1 +
+ .../LocalResourceUsageCollectors.java         | 28 +------
+ .../google/devtools/build/lib/actions/BUILD   |  1 +
+ .../lib/actions/MachineLoadProviderTest.java  | 77 ++++++++++++++++++
+ .../lib/actions/ResourceManagerTest.java      | 79 +++++++++++++++++++
+ 10 files changed, 254 insertions(+), 40 deletions(-)
+ create mode 100644 src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java
+
+diff --git a/src/main/java/com/google/devtools/build/lib/actions/BUILD b/src/main/java/com/google/devtools/build/lib/actions/BUILD
+index 6e668090172..14bf61efbd6 100644
+--- a/src/main/java/com/google/devtools/build/lib/actions/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/actions/BUILD
+@@ -885,11 +885,19 @@ java_library(
+ )
+ 
+ java_library(
+-    name = "resource_manager",
+-    srcs = [
+-        "MachineLoadProvider.java",
+-        "ResourceManager.java",
++    name = "machine_load_provider",
++    srcs = ["MachineLoadProvider.java"],
++    deps = [
++        "//src/main/java/com/google/devtools/build/lib/clock",
++        "//src/main/java/com/google/devtools/build/lib/unix:procmeminfo_parser",
++        "//src/main/java/com/google/devtools/build/lib/util:os",
++        "//third_party/java/guava:annotations",
+     ],
++)
++
++java_library(
++    name = "resource_manager",
++    srcs = ["ResourceManager.java"],
+     visibility = [
+         "//src/main/java/com/google/devtools/build/lib:build_lib",
+         "//src/main/java/com/google/devtools/build/lib:full_access",
+@@ -898,12 +906,11 @@ java_library(
+         ":actions",
+         ":exec_exception",
+         ":localhost_capacity",
++        ":machine_load_provider",
+         "//src/main/java/com/google/devtools/build/lib/clock",
+         "//src/main/java/com/google/devtools/build/lib/concurrent:thread_safety",
+         "//src/main/java/com/google/devtools/build/lib/profiler",
+         "//src/main/java/com/google/devtools/build/lib/profiler:auto_profiler",
+-        "//src/main/java/com/google/devtools/build/lib/unix:procmeminfo_parser",
+-        "//src/main/java/com/google/devtools/build/lib/util:os",
+         "//src/main/java/com/google/devtools/build/lib/worker",
+         "//src/main/java/com/google/devtools/build/lib/worker:worker_key",
+         "//src/main/java/com/google/devtools/build/lib/worker:worker_pool",
 diff --git a/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java b/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java
-index acbc8691add..5bf33c6c3ad 100644
+index acbc8691add..47fe435c544 100644
 --- a/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java
 +++ b/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java
-@@ -37,9 +37,18 @@ public class MachineLoadProvider {
+@@ -13,11 +13,15 @@
+ // limitations under the License.
+ package com.google.devtools.build.lib.actions;
  
-   private MachineLoadProvider() {}
++import com.google.common.annotations.VisibleForTesting;
++import com.google.devtools.build.lib.clock.BlazeClock;
++import com.google.devtools.build.lib.clock.Clock;
+ import com.google.devtools.build.lib.unix.ProcMeminfoParser;
+ import com.google.devtools.build.lib.util.OS;
+ import com.sun.management.OperatingSystemMXBean;
+ import java.io.IOException;
+ import java.lang.management.ManagementFactory;
++import java.util.function.DoubleSupplier;
+ 
+ /** A provider that collects the load of a machine for the resource manager. */
+ public class MachineLoadProvider {
+@@ -35,13 +39,63 @@ public class MachineLoadProvider {
+     return Singleton.instance;
+   }
+ 
+-  private MachineLoadProvider() {}
++  private final DoubleSupplier cpuLoad;
++  private final Clock clock;
++  private long lastSampleNanos;
++  // CPU time used by the machine, and how long that was measured, since the previous
++  // getCurrentCpuUsage().
++  private double usedCpuNanos;
++  private long measuredNanos;
  
 -  /** Returns "recent" CPU load of the machine as number between 0 and number of cores. */
-+  /**
-+   * Returns the average CPU load of the machine since the previous call, as a number between 0 and
-+   * the number of cores. The result is negative or NaN if the load is not available.
-+   */
-   public double getCurrentCpuUsage() {
+-  public double getCurrentCpuUsage() {
 -    double cpuLoad = osBean.getCpuLoad();
-+    double cpuLoad;
+-    int numProcessors = Runtime.getRuntime().availableProcessors();
+-    return cpuLoad * numProcessors;
++  private MachineLoadProvider() {
++    this(osBean::getCpuLoad, BlazeClock.instance());
++  }
++
++  @VisibleForTesting
++  MachineLoadProvider(DoubleSupplier cpuLoad, Clock clock) {
++    this.cpuLoad = cpuLoad;
++    this.clock = clock;
++    this.lastSampleNanos = clock.nanoTime();
++  }
++
++  /**
++   * Returns the average number of CPUs in use on the machine since the previous call of this
++   * method, or a negative value if it is not available.
++   */
++  public synchronized double getCurrentCpuUsage() {
++    sampleCpuUsage();
++    double usage = measuredNanos > 0 ? usedCpuNanos / measuredNanos : -1;
++    usedCpuNanos = 0;
++    measuredNanos = 0;
++    return usage;
++  }
++
++  /**
++   * Returns the average number of CPUs in use on the machine since the previous sample, or 0 if it
++   * is not available.
++   *
++   * <p>The JDK averages the load since the previous call by anyone in the process, so nothing else
++   * may call {@link OperatingSystemMXBean#getCpuLoad}.
++   */
++  public synchronized double sampleCpuUsage() {
++    long now = clock.nanoTime();
++    long elapsedNanos = now - lastSampleNanos;
++    lastSampleNanos = now;
++    double load;
 +    try {
-+      cpuLoad = osBean.getCpuLoad();
++      load = cpuLoad.getAsDouble();
 +    } catch (NullPointerException unused) {
-+      // See https://github.com/bazelbuild/bazel/issues/24519.
-+      return -1;
++      // A race in the JDK on Linux, see https://github.com/bazelbuild/bazel/issues/24519.
++      return 0;
 +    }
-     int numProcessors = Runtime.getRuntime().availableProcessors();
-     return cpuLoad * numProcessors;
++    // The load is negative when unknown, and sometimes NaN on macOS.
++    if (!(load >= 0)) {
++      return 0;
++    }
++    double usage = load * Runtime.getRuntime().availableProcessors();
++    usedCpuNanos += usage * elapsedNanos;
++    measuredNanos += elapsedNanos;
++    return usage;
    }
+ 
+   /** Returns current memory usage of the machine in MB. */
 diff --git a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
-index 4fe0f1fc886..58a092d634b 100644
+index 4fe0f1fc886..391a9ea015d 100644
 --- a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
 +++ b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
 @@ -234,7 +234,8 @@ public class ResourceManager implements ResourceEstimator {
@@ -69,16 +189,32 @@ index 4fe0f1fc886..58a092d634b 100644
      windowEstimationCpu = 0.0;
      windowEstimationMemory = 0.0;
 +    if (cpuLoadScheduling) {
-+      // The JDK averages the load since the previous call, so a second call right after returns 0.
++      // This is the average since the previous call, so call it only once per window.
 +      double load = machineLoadProvider.getCurrentCpuUsage();
 +      double used = getUsedCPU();
-+      // Without a valid reading (negative or NaN), count the reserved CPUs.
++      // Without a valid reading, count the reserved CPUs.
 +      loadPerReservedCpu = load >= 0 && used > 0 ? load / used : 1.0;
 +    }
      processAllWaitingRequests();
    }
  
-@@ -743,7 +753,7 @@ public class ResourceManager implements ResourceEstimator {
+@@ -340,10 +350,14 @@ public class ResourceManager implements ResourceEstimator {
+     logger.atInfo().log("Set available resources: %s", resources);
+   }
+ 
+-  public synchronized void scheduleLoadWindowUpdate() {
++  public synchronized void cancelLoadWindowUpdate() {
+     if (windowUpdateFuture != null) {
+       windowUpdateFuture.cancel(true);
+     }
++  }
++
++  public synchronized void scheduleLoadWindowUpdate() {
++    cancelLoadWindowUpdate();
+ 
+     if (cpuLoadScheduling || memoryLoadScheduling) {
+       windowUpdateFuture =
+@@ -743,7 +757,7 @@ public class ResourceManager implements ResourceEstimator {
        return isAvailable(
            available,
            used,
@@ -87,11 +223,199 @@ index 4fe0f1fc886..58a092d634b 100644
            requested);
      }
  
+diff --git a/src/main/java/com/google/devtools/build/lib/buildtool/BUILD b/src/main/java/com/google/devtools/build/lib/buildtool/BUILD
+index 2600d4ee10a..4cf55e25603 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildtool/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/buildtool/BUILD
+@@ -189,6 +189,7 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/actions:localhost_capacity",
+         "//src/main/java/com/google/devtools/build/lib/actions:output_checker",
+         "//src/main/java/com/google/devtools/build/lib/actions:package_roots",
++        "//src/main/java/com/google/devtools/build/lib/actions:machine_load_provider",
+         "//src/main/java/com/google/devtools/build/lib/actions:resource_manager",
+         "//src/main/java/com/google/devtools/build/lib/actions/cache",
+         "//src/main/java/com/google/devtools/build/lib/analysis:analysis_and_execution_result",
+diff --git a/src/main/java/com/google/devtools/build/lib/buildtool/ExecutionTool.java b/src/main/java/com/google/devtools/build/lib/buildtool/ExecutionTool.java
+index 0a0939459d4..d7e2762ffb8 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildtool/ExecutionTool.java
++++ b/src/main/java/com/google/devtools/build/lib/buildtool/ExecutionTool.java
+@@ -613,6 +613,8 @@ public class ExecutionTool {
+    */
+   void unconditionalExecutionPhaseFinalizations(
+       Stopwatch executionTimer, SkyframeExecutor skyframeExecutor) {
++    env.getLocalResourceManager().cancelLoadWindowUpdate();
++
+     // These may flush logs, which may help if there is a catastrophic failure.
+     for (ExecutorLifecycleListener executorLifecycleListener : executorLifecycleListeners) {
+       executorLifecycleListener.executionPhaseEnding();
+diff --git a/src/main/java/com/google/devtools/build/lib/profiler/BUILD b/src/main/java/com/google/devtools/build/lib/profiler/BUILD
+index 05b822e6426..c9cd5c3a6be 100644
+--- a/src/main/java/com/google/devtools/build/lib/profiler/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/profiler/BUILD
+@@ -20,6 +20,7 @@ java_library(
+         ":network_metrics_collector",
+         ":profiler",
+         "//src/main/java/com/google/devtools/build/lib/actions",
++        "//src/main/java/com/google/devtools/build/lib/actions:machine_load_provider",
+         "//src/main/java/com/google/devtools/build/lib/bugreport",
+         "//src/main/java/com/google/devtools/build/lib/skyframe:sky_functions",
+         "//src/main/java/com/google/devtools/build/lib/unix:procmeminfo_parser",
+diff --git a/src/main/java/com/google/devtools/build/lib/profiler/LocalResourceUsageCollectors.java b/src/main/java/com/google/devtools/build/lib/profiler/LocalResourceUsageCollectors.java
+index a0175e21905..e1c15f51c48 100644
+--- a/src/main/java/com/google/devtools/build/lib/profiler/LocalResourceUsageCollectors.java
++++ b/src/main/java/com/google/devtools/build/lib/profiler/LocalResourceUsageCollectors.java
+@@ -23,6 +23,7 @@ import com.google.common.base.Preconditions;
+ import com.google.common.collect.HashMultiset;
+ import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.Multiset;
++import com.google.devtools.build.lib.actions.MachineLoadProvider;
+ import com.google.devtools.build.lib.actions.ResourceEstimator;
+ import com.google.devtools.build.lib.bugreport.BugReporter;
+ import com.google.devtools.build.lib.skyframe.SkyFunctions;
+@@ -78,7 +79,7 @@ public class LocalResourceUsageCollectors {
+     Profiler.instance().registerCounterSeriesCollector(new LocalCpuUsageCollector(osBean));
+     Profiler.instance()
+         .registerCounterSeriesCollector(new LocalMemoryUsageCollector(memoryBean, bugReporter));
+-    Profiler.instance().registerCounterSeriesCollector(new SystemCpuUsageCollector(osBean));
++    Profiler.instance().registerCounterSeriesCollector(new SystemCpuUsageCollector());
+     Profiler.instance().registerCounterSeriesCollector(new SystemMemoryUsageCollector(osBean));
+ 
+     if (collectWorkerDataInProfiler
+@@ -167,33 +168,10 @@ public class LocalResourceUsageCollectors {
+   static class SystemCpuUsageCollector implements CounterSeriesCollector {
+     private static final CounterSeriesTask SYSTEM_CPU_USAGE =
+         new CounterSeriesTask("CPU usage (total)", "system cpu", CounterSeriesTask.Color.RAIL_LOAD);
+-    private final OperatingSystemMXBean osBean;
+-    private final int numProcessors;
+-
+-    private SystemCpuUsageCollector(OperatingSystemMXBean osBean) {
+-      this.osBean = osBean;
+-      this.numProcessors = Runtime.getRuntime().availableProcessors();
+-    }
+ 
+     @Override
+     public void collect(double deltaNanos, BiConsumer<CounterSeriesTask, Double> consumer) {
+-      double systemCpuLoad;
+-      try {
+-        systemCpuLoad = osBean.getCpuLoad();
+-      } catch (NullPointerException unused) {
+-        // OperatingSystemMXBean.getCpuLoad() suffers from a TOCTOU issue on Linux that can
+-        // cause a NullPointerException. See https://github.com/bazelbuild/bazel/issues/24519 for
+-        // details.
+-        systemCpuLoad = 0;
+-      }
+-      if (Double.isNaN(systemCpuLoad)) {
+-        // Unlike advertised, on Mac the system CPU load is NaN sometimes.
+-        // There is no good way to handle this, so to avoid any downstream method crashing on
+-        // this,
+-        // we reset the CPU value here.
+-        systemCpuLoad = 0;
+-      }
+-      consumer.accept(SYSTEM_CPU_USAGE, systemCpuLoad * numProcessors);
++      consumer.accept(SYSTEM_CPU_USAGE, MachineLoadProvider.instance().sampleCpuUsage());
+     }
+   }
+ 
+diff --git a/src/test/java/com/google/devtools/build/lib/actions/BUILD b/src/test/java/com/google/devtools/build/lib/actions/BUILD
+index 12690c5815f..6c6c10ed76f 100644
+--- a/src/test/java/com/google/devtools/build/lib/actions/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/actions/BUILD
+@@ -39,6 +39,7 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/actions:fileset_output_symlink",
+         "//src/main/java/com/google/devtools/build/lib/actions:fileset_output_tree",
+         "//src/main/java/com/google/devtools/build/lib/actions:localhost_capacity",
++        "//src/main/java/com/google/devtools/build/lib/actions:machine_load_provider",
+         "//src/main/java/com/google/devtools/build/lib/actions:metadata_digest_utils",
+         "//src/main/java/com/google/devtools/build/lib/actions:output_checker",
+         "//src/main/java/com/google/devtools/build/lib/actions:output_metadata_store",
+diff --git a/src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java b/src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java
+new file mode 100644
+index 00000000000..7291a785337
+--- /dev/null
++++ b/src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java
+@@ -0,0 +1,77 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package com.google.devtools.build.lib.actions;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import com.google.devtools.build.lib.testutil.ManualClock;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.junit.runners.JUnit4;
++
++/** Tests for {@link MachineLoadProvider}. */
++@RunWith(JUnit4.class)
++public final class MachineLoadProviderTest {
++  private static final int CPUS = Runtime.getRuntime().availableProcessors();
++
++  private final ManualClock clock = new ManualClock();
++  private double load;
++  private final MachineLoadProvider provider = new MachineLoadProvider(() -> load, clock);
++
++  private double sample(long millis, double load) {
++    advance(millis, load);
++    return provider.sampleCpuUsage();
++  }
++
++  private void advance(long millis, double load) {
++    clock.advanceMillis(millis);
++    this.load = load;
++  }
++
++  @Test
++  public void getCurrentCpuUsage_includesSamplesSincePreviousCall() {
++    assertThat(sample(200, 0.25)).isEqualTo(0.25 * CPUS);
++    assertThat(sample(799, 1.0)).isEqualTo(1.0 * CPUS);
++    advance(1, 0.0);
++    assertThat(provider.getCurrentCpuUsage()).isWithin(1e-9).of(0.849 * CPUS);
++
++    advance(1000, 0.5);
++    assertThat(provider.getCurrentCpuUsage()).isWithin(1e-9).of(0.5 * CPUS);
++  }
++
++  @Test
++  public void getCurrentCpuUsage_skipsInvalidSamples() {
++    assertThat(sample(100, 0.5)).isEqualTo(0.5 * CPUS);
++    assertThat(sample(100, Double.NaN)).isEqualTo(0.0);
++    advance(100, -1);
++    assertThat(provider.getCurrentCpuUsage()).isWithin(1e-9).of(0.5 * CPUS);
++
++    advance(100, Double.NaN);
++    assertThat(provider.getCurrentCpuUsage()).isLessThan(0.0);
++  }
++
++  @Test
++  public void jdkRaceIsNoSample() {
++    MachineLoadProvider failing =
++        new MachineLoadProvider(
++            () -> {
++              throw new NullPointerException();
++            },
++            clock);
++    clock.advanceMillis(100);
++
++    assertThat(failing.sampleCpuUsage()).isEqualTo(0.0);
++    assertThat(failing.getCurrentCpuUsage()).isLessThan(0.0);
++  }
++}
 diff --git a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
-index 4b854e41aaa..a2c7173b33f 100644
+index 4b854e41aaa..26f5f2baca9 100644
 --- a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
-@@ -809,6 +809,73 @@ public final class ResourceManagerTest {
+@@ -809,6 +809,85 @@ public final class ResourceManagerTest {
      thread.joinAndAssertState(10000);
    }
  
@@ -140,13 +464,25 @@ index 4b854e41aaa..a2c7173b33f 100644
 +        /* memoryLoadScheduling= */ false,
 +        Duration.ofSeconds(5));
 +    acquire(0, 1, 0);
++    when(machineLoadProvider.getCurrentCpuUsage()).thenReturn(-1.0);
++    manager.windowUpdate();
 +
-+    for (double load : new double[] {-1, Double.NaN}) {
-+      when(machineLoadProvider.getCurrentCpuUsage()).thenReturn(load);
-+      manager.windowUpdate();
-+      assertThat(isAvailable(manager, 0, 1, 0)).isFalse();
-+      assertThat(isAvailable(manager, 0, 0, 0)).isTrue();
-+    }
++    assertThat(isAvailable(manager, 0, 1, 0)).isFalse();
++  }
++
++  @Test
++  public void testCancelLoadWindowUpdate() throws Exception {
++    manager.initializeLoadFunctionality(
++        machineLoadProvider,
++        /* cpuLoadScheduling= */ true,
++        /* memoryLoadScheduling= */ false,
++        Duration.ofSeconds(5));
++    manager.scheduleLoadWindowUpdate();
++    assertThat(manager.windowUpdateFuture.isCancelled()).isFalse();
++
++    manager.cancelLoadWindowUpdate();
++
++    assertThat(manager.windowUpdateFuture.isCancelled()).isTrue();
 +  }
 +
 +  @Test
