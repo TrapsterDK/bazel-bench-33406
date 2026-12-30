@@ -1,3 +1,3 @@
 [
- {"name": "stale shared inputs of worker sandboxes 3, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "stale-links", "os": "windows-2022"}
+ {"name": "worker sandbox tests, linux", "repo": "TrapsterDK/bazel", "base": "12673b2afa5fca368f0cd93624ad5b0f028eaa1c", "script": "worker-tests", "os": "ubuntu-latest"}
 ]
