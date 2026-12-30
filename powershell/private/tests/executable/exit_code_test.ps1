@@ -23,6 +23,7 @@ function Invoke-Launcher {
 
 $expected = [ordered]@{
     'exit_42'              = 42
+    'exit_256'             = if ($IsWindows) { 256 } else { 1 }
     'nonterminating_error' = 0
     'terminating_error'    = 1
     'parse_error'          = 1

@@ -25,6 +25,11 @@ pwsh_binary(
 )
 
 pwsh_binary(
+    name = "exit_256",
+    srcs = ["exit_256.ps1"],
+)
+
+pwsh_binary(
     name = "nonterminating_error",
     srcs = ["nonterminating_error.ps1"],
 )
@@ -49,6 +54,7 @@ pwsh_test(
     name = "exit_code_test",
     srcs = ["exit_code_test.ps1"],
     data = [
+        ":exit_256",
         ":exit_42",
         ":missing_module",
         ":nonterminating_error",

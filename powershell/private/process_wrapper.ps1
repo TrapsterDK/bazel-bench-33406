@@ -8,7 +8,7 @@
     - Resolving the config file and main script through the runfiles directory or manifest
     - Prepending the module directories of all dependencies to `PSModulePath`
     - Running the main script so that `param()`, `exit` and error handling behave
-      exactly as they would under `pwsh -File`
+      as they would under `pwsh -File`, except for `exit 256` (see below)
 
     Every helper defined here carries a `RulesPowerShell` infix so it cannot collide with
     commands defined by user scripts or modules.
@@ -165,7 +165,8 @@ $RulesPowerShellMain = Initialize-RulesPowerShellEnvironment
 $ErrorActionPreference = 'Continue'
 
 # Run the script and reproduce the exit code `pwsh -File` would have given it:
-#   - `exit N` inside the script becomes the process exit code,
+#   - `exit N` inside the script becomes the process exit code, but on Unix a nonzero
+#     multiple of 256 becomes 1,
 #   - an uncaught terminating error exits 1 (it propagates out of this wrapper),
 #   - a script that fails to parse, including one whose `using module` statement
 #     fails, exits 1,
@@ -186,6 +187,10 @@ if (-not $RulesPowerShellSucceeded) {
         exit 1
     }
     if ($LASTEXITCODE -ne 0) {
+        # Unix keeps only the low byte, which would turn 256 into success.
+        if (-not $IsWindows -and $LASTEXITCODE % 256 -eq 0) {
+            exit 1
+        }
         exit $LASTEXITCODE
     }
 }

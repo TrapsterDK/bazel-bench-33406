@@ -159,7 +159,8 @@ the extension (e.g. `.ps1`); the rule name and the file name must be distinct.
 
 The script runs with the same semantics as `pwsh -File`: `param()` blocks receive the
 command line arguments, `exit N` sets the process exit code, and an uncaught terminating
-error exits with code 1.
+error exits with code 1. The one difference: on Linux and macOS, `exit N` with a nonzero
+multiple of 256 exits with code 1, not 0.
 
 For a simple Powershell script with no dependencies and some data files:
 
