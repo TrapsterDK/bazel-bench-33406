@@ -1,4 +1,4 @@
 [
- {"name": "worker sandbox tracking 4, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking", "os": "windows-2022"},
- {"name": "worker sandbox tracking 4, macos", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking", "os": "macos-latest"}
+ {"name": "worker sandbox tracking 5, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking", "os": "windows-2022"},
+ {"name": "worker sandbox tracking 5, macos", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-tracking", "os": "macos-latest"}
 ]
