@@ -167,22 +167,25 @@ $ErrorActionPreference = 'Continue'
 # Run the script and reproduce the exit code `pwsh -File` would have given it:
 #   - `exit N` inside the script becomes the process exit code,
 #   - an uncaught terminating error exits 1 (it propagates out of this wrapper),
-#   - a script that fails to parse, including one whose `using module` statement
-#     fails, exits 1,
+#   - a script that fails to parse, has an unmet `#Requires` or whose parameters cannot
+#     be bound exits 1,
 #   - anything else exits 0, regardless of `$LASTEXITCODE` left behind by native
 #     commands the script ran.
 #
 # A nested script's `exit N` only ends that script; it leaves `$?` false and
-# `$LASTEXITCODE` set to N. A parse failure likewise only fails the call itself,
-# recording a ParseException. Both have to be turned into exit codes here.
+# `$LASTEXITCODE` set to N. Parse, `#Requires` and binding errors likewise only
+# fail the call, without the script in the stack trace.
+# An error in a parameter default has the same stack, so `exit N` takes precedence.
+$RulesPowerShellMainPath = $ExecutionContext.InvokeCommand.GetCommand($RulesPowerShellMain, 'ExternalScript').Path
 $global:LASTEXITCODE = 0
 $RulesPowerShellErrorCount = $Error.Count
 & $RulesPowerShellMain @args
 $RulesPowerShellSucceeded = $?
 
 if (-not $RulesPowerShellSucceeded) {
-    if ($Error.Count -gt $RulesPowerShellErrorCount -and
-        $Error[0].Exception -is [System.Management.Automation.ParseException]) {
+    if ($LASTEXITCODE -eq 0 -and $Error.Count -gt $RulesPowerShellErrorCount -and
+        "$($Error[0].ScriptStackTrace)".Contains(", ${PSCommandPath}:") -and
+        -not "$($Error[0].ScriptStackTrace)".Contains(", ${RulesPowerShellMainPath}:")) {
         exit 1
     }
     if ($LASTEXITCODE -ne 0) {

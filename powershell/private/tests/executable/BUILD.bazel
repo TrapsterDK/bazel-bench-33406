@@ -1,4 +1,5 @@
 load("//powershell:pwsh_binary.bzl", "pwsh_binary")
+load("//powershell:pwsh_library.bzl", "pwsh_library")
 load("//powershell:pwsh_test.bzl", "pwsh_test")
 
 # Arguments must survive the launcher untouched, including spaces and `!`.
@@ -44,6 +45,32 @@ pwsh_binary(
     srcs = ["missing_module.ps1"],
 )
 
+pwsh_binary(
+    name = "parameter_default",
+    srcs = ["parameter_default.ps1"],
+)
+
+pwsh_binary(
+    name = "parameter_error",
+    srcs = ["parameter_error.ps1"],
+)
+
+pwsh_library(
+    name = "throwing_module_library",
+    srcs = ["ThrowingModule/ThrowingModule.psm1"],
+)
+
+pwsh_binary(
+    name = "throwing_module",
+    srcs = ["throwing_module.ps1"],
+    deps = [":throwing_module_library"],
+)
+
+pwsh_binary(
+    name = "write_error",
+    srcs = ["write_error.ps1"],
+)
+
 # Exit codes must propagate through the launcher with `pwsh -File` semantics.
 pwsh_test(
     name = "exit_code_test",
@@ -52,8 +79,12 @@ pwsh_test(
         ":exit_42",
         ":missing_module",
         ":nonterminating_error",
+        ":parameter_default",
+        ":parameter_error",
         ":parse_error",
         ":terminating_error",
+        ":throwing_module",
+        ":write_error",
     ],
     deps = ["//powershell/runfiles"],
 )

@@ -27,6 +27,10 @@ $expected = [ordered]@{
     'terminating_error'    = 1
     'parse_error'          = 1
     'missing_module'       = 1
+    'parameter_error'      = 1
+    'parameter_default'    = 5
+    'throwing_module'      = 1
+    'write_error'          = 0
 }
 
 $checked = 0
