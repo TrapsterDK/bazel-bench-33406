@@ -1,11 +1,20 @@
 [
  {
-  "name": "rules_jvm_external-pom-url",
-  "ref": "upstream-test/native-jvm-pom-url",
+  "name": "rules_perl-script-path",
+  "ref": "upstream-test/native-rules_perl-script-path",
   "os": "windows-2022",
-  "script": "jvm-pom-url.sh",
+  "script": "rules_perl.sh",
   "args": "",
-  "bazel": "",
+  "bazel": "9.4.0",
+  "xcode": ""
+ },
+ {
+  "name": "rules_powershell-exit-256",
+  "ref": "upstream-test/native-rules_powershell-exit-256",
+  "os": "windows-2022",
+  "script": "rules_powershell.sh",
+  "args": "",
+  "bazel": "9.4.0",
   "xcode": ""
  }
 ]
