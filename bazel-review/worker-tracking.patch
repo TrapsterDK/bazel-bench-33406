@@ -1,5 +1,5 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java b/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
-index 21cc766a109..cdfd6998026 100644
+index 21cc766a109..bb5ca0822b7 100644
 --- a/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
 +++ b/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
 @@ -24,6 +24,8 @@ import static com.google.devtools.build.lib.vfs.PathFragment.HIERARCHICAL_COMPAR
@@ -63,12 +63,15 @@ index 21cc766a109..cdfd6998026 100644
      /**
       * Maps names of known symlinks to input files to their target paths, relative to the exec root
       * if they are below it, and names of empty files to null.
-@@ -891,6 +901,25 @@ public final class SandboxHelpers {
+@@ -891,6 +901,28 @@ public final class SandboxHelpers {
      public Map<String, SandboxContents> dirMap() {
        return dirMap;
      }
 +
-+    /** Copies the change times from {@code previous}, the last contents of the same sandbox. */
++    /**
++     * Copies the change times from {@code previous}, the last contents of the same sandbox, or
++     * forgets them if it is null.
++     */
 +    public void takeChangeTimes(@Nullable SandboxContents previous) {
 +      changeTime = previous != null ? previous.changeTime : UNKNOWN_CHANGE_TIME;
 +      for (var entry : dirMap.entrySet()) {
@@ -89,7 +92,7 @@ index 21cc766a109..cdfd6998026 100644
    }
  
    /**
-@@ -911,7 +940,7 @@ public final class SandboxHelpers {
+@@ -911,7 +943,7 @@ public final class SandboxHelpers {
        PathFragment stashedTarget;
        if (target == null) {
          stashedTarget = null;
@@ -98,7 +101,7 @@ index 21cc766a109..cdfd6998026 100644
          // The input's path is usually its exec path, which its artifact retains anyway.
          stashedTarget = entry.getKey();
        } else if (target.startsWith(execRoot)) {
-@@ -973,6 +1002,22 @@ public final class SandboxHelpers {
+@@ -973,6 +1005,22 @@ public final class SandboxHelpers {
      return dir.stat().getLastChangeTimeNanos();
    }
  
@@ -121,7 +124,7 @@ index 21cc766a109..cdfd6998026 100644
    /**
     * Updates a {@link SandboxContents} previously created by {@link #createContentMap} for {@code
     * execRoot} to reflect any filesystem modifications that occurred after the given timestamp,
-@@ -990,11 +1035,27 @@ public final class SandboxHelpers {
+@@ -990,11 +1038,27 @@ public final class SandboxHelpers {
    public static void updateContentMap(
        Path root, Path execRoot, long timestamp, SandboxContents stashContents)
        throws IOException, InterruptedException {
@@ -149,7 +152,7 @@ index 21cc766a109..cdfd6998026 100644
          getSandboxDirPermissions(root),
          /* parentChanged= */ false,
          /* parentMoved= */ false);
-@@ -1012,39 +1073,69 @@ public final class SandboxHelpers {
+@@ -1012,39 +1076,69 @@ public final class SandboxHelpers {
        Path execRoot,
        long timestamp,
        SandboxContents contents,
@@ -235,7 +238,7 @@ index 21cc766a109..cdfd6998026 100644
        int dirPermissions,
        boolean changed,
        boolean moved)
-@@ -1066,15 +1157,24 @@ public final class SandboxHelpers {
+@@ -1066,15 +1160,24 @@ public final class SandboxHelpers {
          SandboxContents subdirContents = contents.dirMap().get(dirent.getName());
          if (subdirContents != null) {
            dirsToKeep.add(dirent.getName());
@@ -263,7 +266,7 @@ index 21cc766a109..cdfd6998026 100644
            filesAndSymlinksToKeep.add(dirent.getName());
          } else {
            absPath.delete();
-@@ -1084,19 +1184,38 @@ public final class SandboxHelpers {
+@@ -1084,19 +1187,38 @@ public final class SandboxHelpers {
        }
      }
      contents.dirMap().keySet().retainAll(dirsToKeep);
@@ -307,7 +310,7 @@ index 21cc766a109..cdfd6998026 100644
      boolean symlinksAreCopies =
          !dir.getFileSystem().supportsSymbolicLinksNatively(dir.asFragment());
      for (var it = entries.entrySet().iterator(); it.hasNext(); ) {
-@@ -1105,7 +1224,7 @@ public final class SandboxHelpers {
+@@ -1105,7 +1227,7 @@ public final class SandboxHelpers {
          continue;
        }
        Path file = dir.getChild(entry.getKey());
@@ -316,7 +319,7 @@ index 21cc766a109..cdfd6998026 100644
          file.delete();
          it.remove();
        }
-@@ -1116,9 +1235,10 @@ public final class SandboxHelpers {
+@@ -1116,9 +1238,10 @@ public final class SandboxHelpers {
    private static boolean hasKnownTarget(Path symlink, Path execRoot, SandboxContents parentContents)
        throws IOException {
      PathFragment target = parentContents.fileMap().get(symlink.getBaseName());
@@ -331,7 +334,7 @@ index 21cc766a109..cdfd6998026 100644
      }
      return target != null && target.equals(symlink.readSymbolicLink());
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
-index ae58ba593a5..0a935bcab34 100644
+index ae58ba593a5..df56572ac98 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
 +++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
 @@ -24,6 +24,7 @@ import com.google.devtools.build.lib.vfs.FileSystemUtils;
@@ -342,15 +345,16 @@ index ae58ba593a5..0a935bcab34 100644
  import java.util.LinkedHashSet;
  import java.util.List;
  import java.util.Set;
-@@ -37,7 +38,6 @@ final class WorkerExecRoot {
+@@ -37,7 +38,7 @@ final class WorkerExecRoot {
  
    private final boolean useInMemoryTracking;
    @Nullable private SandboxContents sandboxContents;
 -  private long sandboxContentsTimestamp;
++  private boolean lastRequestPrepared = false;
  
    /**
     * Creates a new WorkerExecRoot.
-@@ -52,7 +52,10 @@ final class WorkerExecRoot {
+@@ -52,7 +53,10 @@ final class WorkerExecRoot {
      this.workDir = workDir;
      this.execRoot = execRoot;
      this.extraDirs = extraDirs;
@@ -362,10 +366,15 @@ index ae58ba593a5..0a935bcab34 100644
    }
  
    public void createFileSystem(
-@@ -78,8 +81,22 @@ final class WorkerExecRoot {
+@@ -78,8 +82,27 @@ final class WorkerExecRoot {
      // filesystem changes that have happened in the interim, to speed up the cleanup process below.
      // TODO(tjgq): Consider doing this asynchronously in between worker invocations.
      if (sandboxContents != null) {
++      if (!lastRequestPrepared) {
++        // It may have recorded a directory's change time without cleaning everything below it.
++        sandboxContents.takeChangeTimes(null);
++      }
++      lastRequestPrepared = false;
 +      // Taken before the first read, so that a late write of the worker is found at the next
 +      // request if it is missed now.
 +      long timestamp = takeTimestamp();
@@ -386,7 +395,7 @@ index ae58ba593a5..0a935bcab34 100644
      }
  
      // Then do a full traversal of the parent directory of `workDir`. This will use what we computed
-@@ -104,13 +121,23 @@ final class WorkerExecRoot {
+@@ -104,13 +127,24 @@ final class WorkerExecRoot {
  
      // Track the sandbox contents in memory. This makes the cleanup faster in subsequent runs.
      if (useInMemoryTracking) {
@@ -403,6 +412,7 @@ index ae58ba593a5..0a935bcab34 100644
 +        contents.takeChangeTimes(sandboxContents);
 +      }
 +      sandboxContents = contents;
++      lastRequestPrepared = true;
      }
    }
  
@@ -472,16 +482,18 @@ index faf8d0f23aa..27ebcc405ce 100644
          workerArgs,
          env,
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
-index 978630a6e36..d2bbe2ebd3a 100644
+index 978630a6e36..bf4387ceb5f 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
-@@ -14,18 +14,33 @@
+@@ -14,18 +14,35 @@
  package com.google.devtools.build.lib.worker;
  
  import static com.google.common.truth.Truth.assertThat;
 +import static com.google.devtools.build.lib.vfs.Dirent.Type.SYMLINK;
 +import static java.nio.charset.StandardCharsets.ISO_8859_1;
 +import static java.util.concurrent.TimeUnit.MILLISECONDS;
++import static java.util.concurrent.TimeUnit.NANOSECONDS;
++import static org.junit.Assert.assertThrows;
  
  import com.google.common.collect.ImmutableList;
 +import com.google.common.collect.ImmutableMap;
@@ -509,7 +521,7 @@ index 978630a6e36..d2bbe2ebd3a 100644
  import org.junit.Before;
  import org.junit.Test;
  import org.junit.runner.RunWith;
-@@ -35,6 +50,8 @@ import org.junit.runners.JUnit4;
+@@ -35,6 +52,8 @@ import org.junit.runners.JUnit4;
  @RunWith(JUnit4.class)
  public class WorkerExecRootTest {
  
@@ -518,7 +530,7 @@ index 978630a6e36..d2bbe2ebd3a 100644
    /** The global execroot directory, where real files live. */
    private Path execRoot;
    /** The {@code workDir} directory of the worker. This is the CWD of the worker process. */
-@@ -42,7 +59,6 @@ public class WorkerExecRootTest {
+@@ -42,7 +61,6 @@ public class WorkerExecRootTest {
  
    @Before
    public final void setupTestDirs() throws IOException {
@@ -526,7 +538,7 @@ index 978630a6e36..d2bbe2ebd3a 100644
      Path testRoot = fileSystem.getPath(TestUtils.tmpDir());
      testRoot.createDirectoryAndParents();
  
-@@ -92,6 +108,280 @@ public class WorkerExecRootTest {
+@@ -92,6 +110,321 @@ public class WorkerExecRootTest {
      assertThat(workDir.getRelative("temp.txt").exists()).isFalse();
    }
  
@@ -677,6 +689,47 @@ index 978630a6e36..d2bbe2ebd3a 100644
 +  }
 +
 +  @Test
++  public void checksMovedDirectoryAfterAnInterruptedRequest() throws Exception {
++    SandboxHelper first =
++        new SandboxHelper(execRoot, workDir)
++            .addAndCreateInputFile("dir/a/sub/in", "a", "a")
++            .addAndCreateInputFile("dir/b/sub/in", "b", "b");
++    SandboxHelper interrupted = new SandboxHelper(execRoot, workDir).addInputFile("dir/in", "a");
++    SandboxHelper last = new SandboxHelper(execRoot, workDir).addInputFile("dir/a/sub/in", "a");
++    WorkerExecRoot workerExecRoot = new WorkerExecRoot(workDir, execRoot, ImmutableList.of(), true);
++    createFileSystem(workerExecRoot, first);
++    Path a = workDir.getRelative("dir/a");
++    Path sub = a.getRelative("sub");
++    long changeTime = sub.stat().getLastChangeTimeNanos();
++    a.deleteTree();
++    workDir.getRelative("dir/b").renameTo(a);
++    // Directories that Bazel creates together can have the same change time.
++    long now = fileSystem.clock.millis.get();
++    fileSystem.clock.millis.addAndGet(NANOSECONDS.toMillis(changeTime) - 1 - now);
++    sub.chmod(0755);
++    fileSystem.clock.millis.addAndGet(now - NANOSECONDS.toMillis(changeTime));
++    assertThat(sub.stat().getLastChangeTimeNanos()).isEqualTo(changeTime);
++
++    assertThrows(
++        InterruptedException.class,
++        () ->
++            workerExecRoot.createFileSystem(
++                interrupted.getWorkerFiles(),
++                interrupted.getSandboxInputs(),
++                interrupted.getSandboxOutputs(),
++                new SynchronousTreeDeleter() {
++                  @Override
++                  public void deleteTree(Path path) {
++                    Thread.currentThread().interrupt();
++                  }
++                }));
++    createFileSystem(workerExecRoot, last);
++
++    assertThat(sub.getRelative("in").readSymbolicLink())
++        .isEqualTo(execRoot.getRelative("a").asFragment());
++  }
++
++  @Test
 +  public void keepsEmptyInputsThatAreNewInALaterRequest() throws Exception {
 +    SandboxHelper first =
 +        new SandboxHelper(execRoot, workDir).addAndCreateInputFile("pkg/in", "pkg/in", "input");
@@ -807,7 +860,7 @@ index 978630a6e36..d2bbe2ebd3a 100644
    @Test
    public void createsAndCleansInputSymlinks() throws Exception {
      // Simulate existing symlinks in the exec root to check that `WorkerExecRoot` correctly deletes
-@@ -208,4 +498,92 @@ public class WorkerExecRootTest {
+@@ -208,4 +541,92 @@ public class WorkerExecRootTest {
              FileSystemUtils.readContent(workDir.getRelative("some_file"), Charset.defaultCharset()))
          .isEmpty();
    }

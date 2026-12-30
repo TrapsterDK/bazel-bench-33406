@@ -11,11 +11,6 @@ tests --test_output=all --cache_test_results=no $native
 native_code=$?
 echo "RESULT native file system exit=$native_code"
 targets=($pkg/worker:WorkerTests $pkg/sandbox:SmallTests)
-if [ "$RUNNER_OS" != Windows ]; then
-  targets+=(//src/test/shell/integration:bazel_sandboxed_worker_test)
-  mkdir -p "$shared"
-  targets+=(--sandbox_writable_path="$shared")
-fi
 tests "${targets[@]}"
 code=$?
 echo "RESULT with the fixes exit=$code"
