@@ -1,0 +1,1029 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java b/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
+index 8ecb863336eb26c2959373f6e4a32c52586f069f..a2daeabfaed1dea661ef8c257ecfa6cf9bdd2a6c 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
+@@ -368,6 +368,7 @@ public final class SandboxHelpers {
+       @Nullable Path execRoot,
+       @Nullable SandboxContents sandboxContents)
+       throws IOException, InterruptedException {
++    EditTimestamp timestamp = new EditTimestamp(root);
+     cleanExisting(
+         root,
+         inputs,
+@@ -378,7 +379,8 @@ public final class SandboxHelpers {
+         execRoot,
+         sandboxContents,
+         (copy, input, target) ->
+-            isUnchangedCopy(copy, input, target, inputs, /* workerFiles= */ ImmutableSet.of()));
++            isUnchangedCopy(
++                copy, input, target, inputs, /* workerFiles= */ ImmutableSet.of(), timestamp));
+   }
+ 
+   /** Decides whether a regular file that was staged for an input can stay for the next request. */
+@@ -647,19 +649,26 @@ public final class SandboxHelpers {
+    * is {@code target}, is still an unchanged copy of that input.
+    *
+    * <p>It is if its size and digest match the input's metadata from {@link
+-   * SandboxInputs#getInputMetadata}. The persistent worker's own {@code workerFiles} cannot change
+-   * while the worker lives, since their digests are part of the worker key, so a copy of one is
+-   * also unchanged if its size and modification time match its source.
++   * SandboxInputs#getInputMetadata}. If a copy of one of the worker's own {@code workerFiles} can't
++   * be read, because the worker has it open exclusively, its size and modification time have to
++   * match its source instead, since a new worker would open it like that again.
+    */
+   public static boolean isUnchangedCopy(
+       Path copy,
+       PathFragment input,
+       PathFragment target,
+       SandboxInputs inputs,
+-      Set<PathFragment> workerFiles)
++      Set<PathFragment> workerFiles,
++      EditTimestamp timestamp)
+       throws IOException {
+-    return (workerFiles.contains(input) && hasSameSizeAndModificationTime(copy, target))
+-        || hasSizeAndDigestOfInput(copy, input, inputs);
++    try {
++      return hasSizeAndDigestOfInput(copy, input, inputs, timestamp);
++    } catch (IOException e) {
++      if (workerFiles.contains(input) && hasSameSizeAndModificationTime(copy, target)) {
++        return true;
++      }
++      throw e;
++    }
+   }
+ 
+   /**
+@@ -681,11 +690,12 @@ public final class SandboxHelpers {
+ 
+   /**
+    * Returns whether {@code copy} is a regular file with the size and digest that {@code inputs}
+-   * knows for {@code input}. The copy is only read once as long as it doesn't change, since {@link
+-   * DigestUtils} remembers its digest.
++   * knows for {@code input}. The copy is usually only read once as long as it doesn't change, since
++   * {@link DigestUtils} remembers its digest.
+    */
+   private static boolean hasSizeAndDigestOfInput(
+-      Path copy, PathFragment input, SandboxInputs inputs) throws IOException {
++      Path copy, PathFragment input, SandboxInputs inputs, EditTimestamp timestamp)
++      throws IOException {
+     FileArtifactValue metadata = inputs.getInputMetadata(input);
+     byte[] digest = metadata == null ? null : metadata.getDigest();
+     if (digest == null || digest.length == 0) {
+@@ -695,11 +705,36 @@ public final class SandboxHelpers {
+     if (stat == null || !stat.isFile() || stat.getSize() != metadata.getSize()) {
+       return false;
+     }
+-    // On Windows, the change time is looked up when it is first needed. DigestUtils only needs it
+-    // after reading the file, but then a write in between would be cached under the old digest.
+-    var unused = stat.getLastChangeTimeNanos();
+     return Arrays.equals(
+-        DigestUtils.getDigestWithManualFallback(copy, SyscallCache.NO_CACHE, stat), digest);
++        timestamp.isAfter(stat.getLastChangeTimeNanos())
++            ? DigestUtils.getDigestWithManualFallback(copy, SyscallCache.NO_CACHE, stat)
++            : copy.getDigest(),
++        digest);
++  }
++
++  /**
++   * Tells whether the contents of a file can be remembered for its change time.
++   *
++   * <p>An edit in the same tick of the file system's clock as the last change can leave the change
++   * time as it is. So the last change must be older than a timestamp, which is only taken when none
++   * is known that is late enough. Any edit after that gives the file times at or after it.
++   */
++  public static final class EditTimestamp {
++    private final Path dir;
++    private long timestamp = Long.MIN_VALUE;
++
++    /** See {@link #takeContentMapTimestamp} for {@code dir}. */
++    public EditTimestamp(Path dir) {
++      this.dir = dir;
++    }
++
++    /** Returns whether every later edit of a file gives it a time after {@code fileTime}. */
++    public boolean isAfter(long fileTime) throws IOException {
++      if (fileTime >= timestamp) {
++        timestamp = takeContentMapTimestamp(dir);
++      }
++      return fileTime < timestamp;
++    }
+   }
+ 
+   /**
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
+index 088173e3f240e3b600dc687ba5ddaee04edddc7b..91c7593a47a5632b3bf76de1d1fdd9b46aa661e7 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
+@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableSet;
+ import com.google.common.collect.Iterables;
+ import com.google.devtools.build.lib.exec.TreeDeleter;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers;
++import com.google.devtools.build.lib.sandbox.SandboxHelpers.EditTimestamp;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxContents;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxInputs;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxOutputs;
+@@ -101,19 +102,22 @@ final class WorkerExecRoot {
+         Iterables.concat(workerFiles, inputs.getFiles().keySet(), inputs.getSymlinks().keySet()),
+         outputs);
+ 
++    EditTimestamp editTimestamp = newEditTimestamp();
+     SandboxHelpers.StagedCopyChecker stagedCopyChecker =
+         (copy, input, target) -> {
+           StoredFile storedInput = storedInputs.get(input);
+           if (storedInput != null) {
+-            // Doesn't read the file. DigestUtils would do that each time, as the change time of a
+-            // file changes whenever another worker links or unlinks it.
++            // DigestUtils would read the file again for each worker that has a link to it.
+             return storedInput.hasContents(inputs.getInputMetadata(input))
+-                && storedInput.isUnmodifiedLink(copy);
++                && storedInput.isUnmodifiedLink(copy, editTimestamp);
+           }
+-          return SandboxHelpers.isUnchangedCopy(copy, input, target, inputs, workerFiles);
++          return SandboxHelpers.isUnchangedCopy(
++              copy, input, target, inputs, workerFiles, editTimestamp);
+         };
+ 
+     try {
++      deleteOldStoredInputs(inputs, editTimestamp);
++
+       // If we have information about the previous contents of the sandbox, update it to reflect
+       // filesystem changes that have happened in the interim, to speed up the cleanup process
+       // below.
+@@ -150,7 +154,7 @@ final class WorkerExecRoot {
+     releaseStoredInputsExcept(
+         input -> inputs.getFiles().containsKey(input) && !inputsToCreate.contains(input));
+     if (!workDir.getFileSystem().supportsSymbolicLinksNatively(workDir.asFragment())) {
+-      linkStoredInputs(inputsToCreate, inputs);
++      linkStoredInputs(inputsToCreate, inputs, editTimestamp);
+     }
+     createInputs(inputsToCreate, inputs, workDir);
+ 
+@@ -162,8 +166,31 @@ final class WorkerExecRoot {
+     }
+   }
+ 
++  private EditTimestamp newEditTimestamp() {
++    return new EditTimestamp(workDir.getParentDirectory());
++  }
++
++  /** Deletes the links that aren't needed anymore, as far as {@link #inputStore} can do that. */
++  private void deleteOldStoredInputs(SandboxInputs inputs, EditTimestamp timestamp)
++      throws IOException, InterruptedException {
++    for (Iterator<Map.Entry<PathFragment, StoredFile>> it = storedInputs.entrySet().iterator();
++        it.hasNext(); ) {
++      if (Thread.interrupted()) {
++        throw new InterruptedException();
++      }
++      Map.Entry<PathFragment, StoredFile> storedInput = it.next();
++      PathFragment input = storedInput.getKey();
++      StoredFile file = storedInput.getValue();
++      if (!file.hasContents(inputs.getInputMetadata(input))
++          && inputStore.deleteLink(file, workDir.getRelative(input), timestamp)) {
++        it.remove();
++      }
++    }
++  }
++
+   /** Creates and removes those of {@code inputsToCreate} that {@link #inputStore} can link. */
+-  private void linkStoredInputs(Set<PathFragment> inputsToCreate, SandboxInputs inputs)
++  private void linkStoredInputs(
++      Set<PathFragment> inputsToCreate, SandboxInputs inputs, EditTimestamp timestamp)
+       throws IOException, InterruptedException {
+     for (Iterator<PathFragment> it = inputsToCreate.iterator(); it.hasNext(); ) {
+       if (Thread.interrupted()) {
+@@ -176,7 +203,7 @@ final class WorkerExecRoot {
+       }
+       StoredFile storedInput =
+           inputStore.createLink(
+-              workDir.getRelative(input), source, inputs.getInputMetadata(input));
++              workDir.getRelative(input), source, inputs.getInputMetadata(input), timestamp);
+       if (storedInput != null) {
+         storedInputs.put(input, storedInput);
+         it.remove();
+@@ -234,8 +261,9 @@ final class WorkerExecRoot {
+   public void copyOutputs(Path execRoot, SandboxOutputs outputs)
+       throws IOException, InterruptedException {
+     Set<FileVersion> inputVersions = new HashSet<>();
++    EditTimestamp editTimestamp = newEditTimestamp();
+     for (Map.Entry<PathFragment, StoredFile> storedInput : storedInputs.entrySet()) {
+-      if (storedInput.getValue().wasModified()) {
++      if (storedInput.getValue().wasModified(editTimestamp)) {
+         throw new IOException(
+             "input dependency " + storedInput.getKey() + " was modified during execution.");
+       }
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java
+index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..d61eae30053d0c91ee241be7e9ead116c5db13c0 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java
+@@ -18,6 +18,7 @@ import com.google.common.flogger.GoogleLogger;
+ import com.google.common.hash.HashCode;
+ import com.google.common.util.concurrent.Striped;
+ import com.google.devtools.build.lib.actions.FileArtifactValue;
++import com.google.devtools.build.lib.sandbox.SandboxHelpers.EditTimestamp;
+ import com.google.devtools.build.lib.vfs.FileStatus;
+ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.OutputPermissions;
+@@ -96,10 +97,11 @@ final class WorkerInputStore {
+    *
+    * @return the file that {@code link} leads to, to be passed to {@link #release} by the caller, or
+    *     null if there is no link, because {@code source} is empty, isn't such a file or can't be
+-   *     linked
++   *     linked, or the file in the store has to be read again, but a tool has it open exclusively
+    */
+   @Nullable
+-  StoredFile createLink(Path link, Path source, @Nullable FileArtifactValue metadata)
++  StoredFile createLink(
++      Path link, Path source, @Nullable FileArtifactValue metadata, EditTimestamp timestamp)
+       throws IOException {
+     byte[] digest = metadata == null ? null : metadata.getDigest();
+     // A link to an empty file saves nothing, but all empty inputs would share one file and its
+@@ -112,10 +114,18 @@ final class WorkerInputStore {
+     lock.lock();
+     try {
+       StoredFile file = files.get(key);
+-      FileStatus stat = file == null ? null : file.path.statIfFound(Symlinks.NOFOLLOW);
+-      if (file != null && !file.isUnmodified(stat)) {
+-        remove(file);
+-        file = null;
++      if (file != null) {
++        boolean unmodified;
++        try {
++          unmodified = file.hasRightContents(file.path, timestamp);
++        } catch (IOException e) {
++          // Another worker couldn't read a link to it either.
++          return null;
++        }
++        if (!unmodified) {
++          remove(file);
++          file = null;
++        }
+       }
+       if (file == null) {
+         file = copy(source, key);
+@@ -124,12 +134,9 @@ final class WorkerInputStore {
+         }
+         files.put(key, file);
+         unusedBytes.addAndGet(file.size());
+-      } else if ((stat.getPermissions() & 0200) != 0) {
+-        // A tool made all links writable through its own.
+-        file.path.chmod(PERMISSIONS);
+       }
+       try {
+-        file.path.createHardLink(link);
++        file.createLink(link, timestamp);
+       } catch (IOException e) {
+         // NTFS allows 1024 links per file.
+         if (warnedAboutCopies.compareAndSet(false, true)) {
+@@ -154,7 +161,31 @@ final class WorkerInputStore {
+   }
+ 
+   /**
+-   * Must be called once for each link that isn't needed anymore.
++   * Deletes {@code link}, which {@link #createLink} created, and releases {@code file}.
++   *
++   * <p>If anyone else deletes the link, the file has to be read again for its other links.
++   *
++   * @return false if the caller has to delete whatever is there and call {@link #release}, because
++   *     {@code link} may not lead to the unmodified file anymore or can't be deleted
++   */
++  boolean deleteLink(StoredFile file, Path link, EditTimestamp timestamp) {
++    Lock lock = locks.get(file.key);
++    lock.lock();
++    try {
++      if (!file.deleteLink(link, timestamp)) {
++        return false;
++      }
++    } catch (IOException e) {
++      return false;
++    } finally {
++      lock.unlock();
++    }
++    release(file);
++    return true;
++  }
++
++  /**
++   * Must be called once for each deleted link, unless {@link #deleteLink} deleted it.
+    *
+    * <p>Deletes all files without links if they take up too much space.
+    */
+@@ -195,7 +226,7 @@ final class WorkerInputStore {
+         return null;
+       }
+       path.chmod(PERMISSIONS);
+-      StoredFile file = new StoredFile(path, key, FileVersion.of(path.stat()));
++      StoredFile file = new StoredFile(path, key, path.stat());
+       stored = true;
+       return file;
+     } finally {
+@@ -264,10 +295,15 @@ final class WorkerInputStore {
+     /** Guarded by the lock for {@link #key}. */
+     private int links = 0;
+ 
+-    private StoredFile(Path path, HashCode key, FileVersion version) {
++    /** The change time with which the contents are known to be right, if any. */
++    @Nullable private Long checkedChangeTime;
++
++    /** The file must have the right contents and no links yet. */
++    private StoredFile(Path path, HashCode key, FileStatus stat) throws IOException {
+       this.path = path;
+       this.key = key;
+-      this.version = version;
++      this.version = FileVersion.of(stat);
++      this.checkedChangeTime = stat.getLastChangeTimeNanos();
+     }
+ 
+     private long size() {
+@@ -279,27 +315,105 @@ final class WorkerInputStore {
+     }
+ 
+     /** Returns whether the file was changed through one of its links. */
+-    boolean wasModified() throws IOException {
+-      return !isUnmodifiedLink(path);
++    boolean wasModified(EditTimestamp timestamp) throws IOException {
++      return !isUnmodifiedLink(path, timestamp);
+     }
+ 
+-    /** Returns whether {@code link}, which was created for this file, still leads to it. */
+-    boolean isUnmodifiedLink(Path link) throws IOException {
+-      return isUnmodified(link.statIfFound(Symlinks.NOFOLLOW));
++    /**
++     * Returns whether {@code link}, which was created for this file, still leads to it.
++     *
++     * <p>If a tool has the file open exclusively, the size and modification time have to be enough,
++     * since Windows can't delete the link then either.
++     */
++    synchronized boolean isUnmodifiedLink(Path link, EditTimestamp timestamp) throws IOException {
++      try {
++        return hasRightContents(link, timestamp);
++      } catch (IOException e) {
++        // Another worker may have found an edit and deleted the file in the store.
++        return hasVersion(link.statIfFound(Symlinks.NOFOLLOW));
++      }
+     }
+ 
+-    private boolean isUnmodified(@Nullable FileStatus stat) throws IOException {
++    private boolean hasVersion(@Nullable FileStatus stat) throws IOException {
+       return stat != null && stat.isFile() && version.equals(FileVersion.of(stat));
+     }
+ 
++    private boolean isChecked(@Nullable FileStatus stat) throws IOException {
++      return hasVersion(stat)
++          && checkedChangeTime != null
++          && checkedChangeTime == stat.getLastChangeTimeNanos();
++    }
++
++    /** An edit can keep the modification time, but not the change time. */
++    private synchronized boolean hasRightContents(Path link, EditTimestamp timestamp)
++        throws IOException {
++      FileStatus stat = link.statIfFound(Symlinks.NOFOLLOW);
++      if (!hasVersion(stat)) {
++        return false;
++      }
++      long changeTime = stat.getLastChangeTimeNanos();
++      if (checkedChangeTime != null && checkedChangeTime == changeTime) {
++        return true;
++      }
++      boolean remember = timestamp.isAfter(changeTime);
++      if (!Arrays.equals(link.getDigest(), key.asBytes())) {
++        return false;
++      }
++      if (remember) {
++        checkedChangeTime = changeTime;
++      }
++      return true;
++    }
++
++    private synchronized void createLink(Path link, EditTimestamp timestamp) throws IOException {
++      FileStatus stat = path.stat();
++      boolean isChecked = isChecked(stat);
++      if ((stat.getPermissions() & 0200) != 0) {
++        // A tool made all links writable through its own.
++        path.chmod(PERMISSIONS);
++      }
++      path.createHardLink(link);
++      if (isChecked) {
++        rememberOwnChange(timestamp);
++      }
++    }
++
++    private synchronized boolean deleteLink(Path link, EditTimestamp timestamp)
++        throws IOException {
++      if (!isChecked(link.statIfFound(Symlinks.NOFOLLOW)) || !link.delete()) {
++        return false;
++      }
++      rememberOwnChange(timestamp);
++      return true;
++    }
++
++    /**
++     * Saves reading the file again after creating or deleting a link changed the change time.
++     *
++     * <p>The file was checked right before that. An edit since then goes unnoticed only if it keeps
++     * the size, sets the modification time back and isn't later than the clock tick of this change.
++     */
++    private void rememberOwnChange(EditTimestamp timestamp) {
++      checkedChangeTime = null;
++      try {
++        FileStatus stat = path.statIfFound(Symlinks.NOFOLLOW);
++        // Otherwise, an edit in the current clock tick could keep the modification time by chance.
++        if (hasVersion(stat) && timestamp.isAfter(version.lastModifiedTimeNanos())) {
++          checkedChangeTime = stat.getLastChangeTimeNanos();
++        }
++      } catch (IOException e) {
++        // The next check reads the file.
++      }
++    }
++
+     boolean hasContents(@Nullable FileArtifactValue metadata) {
+       return metadata != null && Arrays.equals(metadata.getDigest(), key.asBytes());
+     }
+   }
+ 
+   /**
+-   * What an edit of a file changes, unlike the creation or deletion of a hard link to it. The node
+-   * ID is always the same on Windows.
++   * What most edits of a file change, unlike the creation or deletion of a hard link to it. The
++   * node ID is always the same on Windows.
+    */
+   record FileVersion(long nodeId, long size, long lastModifiedTimeNanos) {
+     static FileVersion of(FileStatus stat) throws IOException {
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
+index 1f96814d78a6095704b1266667831e126a30716a..3bf7123e20cc0f9d1d50c03e03f76a92b383c510 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
+@@ -246,6 +246,8 @@ public class WorkerExecRootTest {
+     private int filesCopied = 0;
+     private boolean hardLinksFail = false;
+     private final Set<PathFragment> openFiles = new HashSet<>();
++    // The node IDs of files that Windows doesn't let anyone else open or delete.
++    private final Set<Long> exclusivelyOpen = new HashSet<>();
+     private final List<PathFragment> digestedFiles = new ArrayList<>();
+     // New contents that a file gets right after it was read for its digest.
+     private final Map<PathFragment, String> writesAfterDigest = new HashMap<>();
+@@ -258,6 +260,13 @@ public class WorkerExecRootTest {
+       super(clock, DigestHashFunction.SHA256);
+     }
+ 
++    private void checkNotExclusivelyOpen(PathFragment path) throws IOException {
++      FileStatus status = super.statIfFound(path, /* followSymlinks= */ false);
++      if (status != null && exclusivelyOpen.contains(status.getNodeId())) {
++        throw new IOException(path + " (being used by another process)");
++      }
++    }
++
+     @Override
+     public void createSymbolicLink(
+         PathFragment linkPath, PathFragment targetFragment, SymlinkTargetType type)
+@@ -289,6 +298,7 @@ public class WorkerExecRootTest {
+ 
+     @Override
+     public byte[] getDigest(PathFragment path) throws IOException {
++      checkNotExclusivelyOpen(path);
+       digestedFiles.add(path);
+       byte[] digest = super.getDigest(path);
+       String newContents = writesAfterDigest.remove(path);
+@@ -306,9 +316,15 @@ public class WorkerExecRootTest {
+ 
+     @Override
+     public boolean delete(PathFragment path) throws IOException {
++      checkNotExclusivelyOpen(path);
+       if (openFiles.contains(path)) {
+         throw new IOException(path + " (Permission denied)");
+       }
++      FileStatus status = super.statIfFound(path, /* followSymlinks= */ false);
++      if (status != null && status.isFile()) {
++        // This changes the change time of the other links, too.
++        setLastModifiedTimeNanos(path, status.getLastModifiedTimeNanos());
++      }
+       return super.delete(path);
+     }
+   }
+@@ -391,21 +407,13 @@ public class WorkerExecRootTest {
+             .addWorkerFile("worker.exe");
+     WorkerExecRoot workerExecRoot =
+         new WorkerExecRoot(workDir, execRoot, ImmutableList.of(), false, inputStore);
+-    workerExecRoot.createFileSystem(
+-        sandboxHelper.getWorkerFiles(),
+-        sandboxHelper.getSandboxInputs(),
+-        sandboxHelper.getSandboxOutputs(),
+-        new SynchronousTreeDeleter());
++    createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
+     assertThat(workDir.getRelative("worker.exe").isSymbolicLink()).isFalse();
+ 
+     // The running worker holds its own executable open.
+     fileSystem.openFiles.add(workDir.getRelative("worker.exe").asFragment());
+ 
+-    workerExecRoot.createFileSystem(
+-        sandboxHelper.getWorkerFiles(),
+-        sandboxHelper.getSandboxInputs(),
+-        sandboxHelper.getSandboxOutputs(),
+-        new SynchronousTreeDeleter());
++    createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
+ 
+     assertThat(FileSystemUtils.readContent(workDir.getRelative("worker.exe"), ISO_8859_1))
+         .isEqualTo("worker");
+@@ -524,7 +532,8 @@ public class WorkerExecRootTest {
+   @Test
+   public void readsUnchangedCopiesOfInputsOnce(@TestParameter boolean useInMemoryTracking)
+       throws Exception {
+-    CopyingFileSystem fileSystem = new CopyingFileSystem();
++    ManualClock clock = new ManualClock();
++    CopyingFileSystem fileSystem = new CopyingFileSystem(clock);
+     fileSystem.hardLinksFail = true;
+     setupTestDirs(fileSystem);
+     SandboxHelper sandboxHelper =
+@@ -540,6 +549,7 @@ public class WorkerExecRootTest {
+     try {
+       createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
+       FileSystemUtils.writeContentAsLatin1(execRoot.getRelative("app.jar"), "longer");
++      clock.advanceMillis(1);
+ 
+       createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
+ 
+@@ -547,6 +557,7 @@ public class WorkerExecRootTest {
+       assertThat(fileSystem.digestedFiles).contains(libCopy.asFragment());
+       assertThat(fileSystem.digestedFiles).doesNotContain(appCopy.asFragment());
+ 
++      clock.advanceMillis(1);
+       createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
+       createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
+ 
+@@ -590,6 +601,79 @@ public class WorkerExecRootTest {
+     }
+   }
+ 
++  @Test
++  public void editWithTheSameSizeAndModificationTimeReachesNoLaterRequest(
++      @TestParameter boolean useInMemoryTracking,
++      @TestParameter boolean isWorkerFile,
++      @TestParameter boolean inTheSameClockTick)
++      throws Exception {
++    ManualClock clock = new ManualClock();
++    CopyingFileSystem fileSystem = new CopyingFileSystem(clock);
++    fileSystem.hardLinksFail = true;
++    setupTestDirs(fileSystem);
++    SandboxHelper sandboxHelper =
++        new SandboxHelper(execRoot, workDir).addAndCreateInputFile("lib.jar", "lib.jar", "old");
++    if (isWorkerFile) {
++      sandboxHelper.addWorkerFile("lib.jar");
++    }
++    WorkerExecRoot workerExecRoot =
++        new WorkerExecRoot(
++            workDir, execRoot, ImmutableList.of(), useInMemoryTracking, inputStore);
++    Path copy = workDir.getRelative("lib.jar");
++    DigestUtils.configureCache(/* maximumSize= */ 100);
++    try {
++      createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++      // This already checks the copy.
++      createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++      if (!inTheSameClockTick) {
++        clock.advanceMillis(1);
++        createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++        clock.advanceMillis(1);
++      }
++      long modificationTime = copy.getLastModifiedTimeNanos();
++      FileSystemUtils.writeContentAsLatin1(copy, "bad");
++      copy.setLastModifiedTimeNanos(modificationTime);
++
++      createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++
++      assertThat(FileSystemUtils.readContent(copy, ISO_8859_1)).isEqualTo("old");
++    } finally {
++      DigestUtils.configureCache(/* maximumSize= */ 0);
++    }
++  }
++
++  @Test
++  public void keepsExclusivelyOpenCopiesOfWorkerFilesOnly(
++      @TestParameter boolean useInMemoryTracking, @TestParameter boolean isWorkerFile)
++      throws Exception {
++    CopyingFileSystem fileSystem = new CopyingFileSystem();
++    fileSystem.hardLinksFail = true;
++    setupTestDirs(fileSystem);
++    SandboxHelper sandboxHelper =
++        new SandboxHelper(execRoot, workDir)
++            .addAndCreateInputFile("tool.db", "tool.db", "tool");
++    if (isWorkerFile) {
++      sandboxHelper.addWorkerFile("tool.db");
++    }
++    WorkerExecRoot workerExecRoot =
++        new WorkerExecRoot(
++            workDir, execRoot, ImmutableList.of(), useInMemoryTracking, inputStore);
++    createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++    Path copy = workDir.getRelative("tool.db");
++    long nodeId = copy.stat().getNodeId();
++    fileSystem.exclusivelyOpen.add(nodeId);
++
++    if (!isWorkerFile) {
++      // The worker is replaced by one without this file open.
++      assertThrows(
++          IOException.class, () -> createFileSystemWithMetadata(workerExecRoot, sandboxHelper));
++      return;
++    }
++    createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++
++    assertThat(copy.stat().getNodeId()).isEqualTo(nodeId);
++  }
++
+   @Test
+   public void keepsCopyStagedInTheSameClockTickAsTheTrackingTimestamp() throws Exception {
+     // The clock never advances, so the copy has the same change time as the timestamp.
+@@ -621,7 +705,10 @@ public class WorkerExecRootTest {
+     workerExecRoot.createFileSystem(
+         sandboxHelper.getWorkerFiles(),
+         inputs.withInputMetadata(
+-            input -> FileArtifactValue.createForTesting(inputs.getFiles().get(input))),
++            input ->
++                inputs.getFiles().containsKey(input)
++                    ? FileArtifactValue.createForTesting(inputs.getFiles().get(input))
++                    : null),
+         sandboxHelper.getSandboxOutputs(),
+         new SynchronousTreeDeleter());
+   }
+@@ -921,6 +1008,52 @@ public class WorkerExecRootTest {
+     }
+   }
+ 
++  @Test
++  public void editOfAHardLinkWithTheSameSizeAndModificationTimeReachesNoLaterRequest(
++      @TestParameter boolean useInMemoryTracking, @TestParameter boolean inTheSameClockTick)
++      throws Exception {
++    ManualClock clock = new ManualClock();
++    CopyingFileSystem fileSystem = new CopyingFileSystem(clock);
++    setupTestDirs(fileSystem);
++    Path otherWorkDir = execRoot.getRelative("sandbox2/execroot/__main__");
++    SandboxHelper sandboxHelper =
++        new SandboxHelper(execRoot, workDir)
++            .addAndCreateInputFile("sdk/lib.dll", "sdk/lib.dll", "old");
++    ImmutableMap<Path, WorkerExecRoot> workers =
++        ImmutableMap.of(
++            workDir, newExecRoot(workDir, useInMemoryTracking),
++            otherWorkDir, newExecRoot(otherWorkDir, useInMemoryTracking));
++    // The second request already checks the files of the first one.
++    for (int request = 0; request < 2; request++) {
++      for (WorkerExecRoot worker : workers.values()) {
++        createFileSystemWithMetadata(worker, sandboxHelper);
++      }
++    }
++    if (!inTheSameClockTick) {
++      clock.advanceMillis(1);
++      for (WorkerExecRoot worker : workers.values()) {
++        createFileSystemWithMetadata(worker, sandboxHelper);
++      }
++      clock.advanceMillis(1);
++    }
++    Path staged = workDir.getRelative("sdk/lib.dll");
++    long modificationTime = staged.getLastModifiedTimeNanos();
++    editReadOnlyFile(staged, "bad");
++    staged.setLastModifiedTimeNanos(modificationTime);
++
++    for (WorkerExecRoot worker : workers.values()) {
++      assertThrows(
++          IOException.class,
++          () -> worker.copyOutputs(execRoot, sandboxHelper.getSandboxOutputs()));
++    }
++    for (Map.Entry<Path, WorkerExecRoot> worker : workers.entrySet()) {
++      createFileSystemWithMetadata(worker.getValue(), sandboxHelper);
++      assertThat(
++              FileSystemUtils.readContent(worker.getKey().getRelative("sdk/lib.dll"), ISO_8859_1))
++          .isEqualTo("old");
++    }
++  }
++
+   @Test
+   public void copiesOutputsThatAreHardLinksToInputs(@TestParameter boolean useInMemoryTracking)
+       throws Exception {
+@@ -983,7 +1116,7 @@ public class WorkerExecRootTest {
+   }
+ 
+   @Test
+-  public void keepsHardLinksOfInputsWithoutReadingThem(@TestParameter boolean useInMemoryTracking)
++  public void readsHardLinkedInputsOnceForAllWorkers(@TestParameter boolean useInMemoryTracking)
+       throws Exception {
+     ManualClock clock = new ManualClock();
+     CopyingFileSystem fileSystem = new CopyingFileSystem(clock);
+@@ -991,23 +1124,93 @@ public class WorkerExecRootTest {
+     SandboxHelper sandboxHelper =
+         new SandboxHelper(execRoot, workDir)
+             .addAndCreateInputFile("sdk/lib.dll", "sdk/lib.dll", "library");
+-    WorkerExecRoot workerExecRoot = newExecRoot(workDir, useInMemoryTracking);
+-    createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++    SandboxHelper withoutInput = new SandboxHelper(execRoot, workDir).addOutput("out/x");
+     Path staged = workDir.getRelative("sdk/lib.dll");
++    Path otherWorkDir = execRoot.getRelative("sandbox2/execroot/__main__");
++    Path otherStaged = otherWorkDir.getRelative("sdk/lib.dll");
++    WorkerExecRoot worker = newExecRoot(workDir, useInMemoryTracking);
++    WorkerExecRoot otherWorker = newExecRoot(otherWorkDir, useInMemoryTracking);
++
++    clock.advanceMillis(1);
++    runRequests(worker, sandboxHelper);
++    assertThat(readsOfCopies(fileSystem, "sdk/lib.dll")).isEqualTo(1);
+     // The worker has this file open, so it can't be deleted on Windows.
+     fileSystem.openFiles.add(staged.asFragment());
+ 
+-    for (int otherWorker = 0; otherWorker < 3; otherWorker++) {
+-      // This changes the change time of all links to the file.
++    for (int link = 0; link < 3; link++) {
+       clock.advanceMillis(1);
+-      Path otherWorkDir = execRoot.getRelative("sandbox_" + otherWorker + "/execroot/__main__");
+-      createFileSystemWithMetadata(
+-          newExecRoot(otherWorkDir, useInMemoryTracking), sandboxHelper);
+-      assertIsHardLink("sdk/lib.dll", otherWorkDir.getRelative("sdk/lib.dll"));
+-      createFileSystemWithMetadata(workerExecRoot, sandboxHelper);
++      createFileSystemWithMetadata(otherWorker, sandboxHelper);
++      assertIsHardLink("sdk/lib.dll", otherStaged);
++      clock.advanceMillis(1);
++      runRequests(worker, sandboxHelper);
++      runRequests(otherWorker, sandboxHelper);
++      createFileSystemWithMetadata(otherWorker, withoutInput);
++      assertThat(otherStaged.exists()).isFalse();
++      clock.advanceMillis(1);
++      runRequests(worker, sandboxHelper);
++      assertThat(readsOfCopies(fileSystem, "sdk/lib.dll")).isEqualTo(1);
++    }
++
++    // The files of a worker that has ended aren't deleted by the store.
++    createFileSystemWithMetadata(otherWorker, sandboxHelper);
++    clock.advanceMillis(1);
++    otherWorkDir.deleteTree();
++    otherWorker.releaseStoredInputs();
++    clock.advanceMillis(1);
++    runRequests(worker, sandboxHelper);
++    assertThat(readsOfCopies(fileSystem, "sdk/lib.dll")).isEqualTo(2);
++  }
++
++  private void runRequests(WorkerExecRoot worker, SandboxHelper sandboxHelper) throws Exception {
++    for (int request = 0; request < 2; request++) {
++      createFileSystemWithMetadata(worker, sandboxHelper);
++      worker.copyOutputs(execRoot, sandboxHelper.getSandboxOutputs());
+     }
++  }
++
++  private long readsOfCopies(CopyingFileSystem fileSystem, String input) {
++    PathFragment source = execRoot.getRelative(input).asFragment();
++    return fileSystem.digestedFiles.stream().filter(file -> !file.equals(source)).count();
++  }
+ 
+-    assertThat(fileSystem.digestedFiles).doesNotContain(staged.asFragment());
++  @Test
++  public void exclusivelyOpenHardLinkedInputFailsNoRequest(
++      @TestParameter boolean useInMemoryTracking) throws Exception {
++    ManualClock clock = new ManualClock();
++    CopyingFileSystem fileSystem = new CopyingFileSystem(clock);
++    setupTestDirs(fileSystem);
++    SandboxHelper sandboxHelper =
++        new SandboxHelper(execRoot, workDir)
++            .addAndCreateInputFile("sdk/lib.dll", "sdk/lib.dll", "old");
++    Path staged = workDir.getRelative("sdk/lib.dll");
++    Path otherWorkDir = execRoot.getRelative("sandbox2/execroot/__main__");
++    Path otherStaged = otherWorkDir.getRelative("sdk/lib.dll");
++    WorkerExecRoot worker = newExecRoot(workDir, useInMemoryTracking);
++    WorkerExecRoot otherWorker = newExecRoot(otherWorkDir, useInMemoryTracking);
++
++    clock.advanceMillis(1);
++    createFileSystemWithMetadata(worker, sandboxHelper);
++    long nodeId = staged.stat().getNodeId();
++    fileSystem.exclusivelyOpen.add(nodeId);
++    worker.copyOutputs(execRoot, sandboxHelper.getSandboxOutputs());
++
++    createFileSystemWithMetadata(worker, sandboxHelper);
++    assertThat(staged.stat().getNodeId()).isEqualTo(nodeId);
++
++    long modificationTime = staged.getLastModifiedTimeNanos();
++    clock.advanceMillis(1);
++    editReadOnlyFile(staged, "bad");
++    staged.setLastModifiedTimeNanos(modificationTime);
++    createFileSystemWithMetadata(otherWorker, sandboxHelper);
++    assertThat(FileSystemUtils.readContent(otherStaged, ISO_8859_1)).isEqualTo("old");
++    otherWorker.copyOutputs(execRoot, sandboxHelper.getSandboxOutputs());
++
++    fileSystem.exclusivelyOpen.clear();
++    assertThrows(
++        IOException.class,
++        () -> worker.copyOutputs(execRoot, sandboxHelper.getSandboxOutputs()));
++    createFileSystemWithMetadata(worker, sandboxHelper);
++    assertThat(FileSystemUtils.readContent(staged, ISO_8859_1)).isEqualTo("old");
+   }
+ 
+   private void assertIsHardLink(String stagedFile, Path source) throws IOException {
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java
+index 3845de080fb39b49095c397e08f9875a2f8824fa..bac4113d5f3b73e3ee209fbae6cb5648e0216176 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java
+@@ -17,6 +17,9 @@ import static com.google.common.truth.Truth.assertThat;
+ import static java.nio.charset.StandardCharsets.ISO_8859_1;
+ 
+ import com.google.devtools.build.lib.actions.FileArtifactValue;
++import com.google.devtools.build.lib.clock.Clock;
++import com.google.devtools.build.lib.sandbox.SandboxHelpers.EditTimestamp;
++import com.google.devtools.build.lib.testutil.ManualClock;
+ import com.google.devtools.build.lib.testutil.TestThread;
+ import com.google.devtools.build.lib.testutil.TestUtils;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
+@@ -38,10 +41,13 @@ import org.junit.runner.RunWith;
+ /** Tests for {@link WorkerInputStore}. {@link WorkerExecRootTest} has more. */
+ @RunWith(TestParameterInjector.class)
+ public final class WorkerInputStoreTest {
+-  private final LimitedLinksFileSystem fileSystem = new LimitedLinksFileSystem();
++  private static final PathFragment STORE_DIR = PathFragment.create("/inputs");
++
++  private final ManualClock clock = new ManualClock();
++  private final LimitedLinksFileSystem fileSystem = new LimitedLinksFileSystem(clock);
+   private final Path sources = fileSystem.getPath("/sources");
+   private final Path sandbox = fileSystem.getPath("/sandbox");
+-  private final Path storeDir = fileSystem.getPath("/inputs");
++  private final Path storeDir = fileSystem.getPath(STORE_DIR);
+ 
+   @Before
+   public void createDirectories() throws IOException {
+@@ -132,6 +138,116 @@ public final class WorkerInputStoreTest {
+     assertThat(storeDir.getDirectoryEntries()).hasSize(1);
+   }
+ 
++  @Test
++  public void noticesEditBeforeAnotherLinkIsDeleted() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    Path source = createSource("source", "old");
++    clock.advanceMillis(1);
++    StoredFile file = createLink(store, "first", source);
++    createLink(store, "second", source);
++    clock.advanceMillis(1);
++    edit(sandbox.getChild("first"));
++
++    assertThat(deleteLink(store, "second", file)).isFalse();
++
++    assertThat(file.wasModified(new EditTimestamp(storeDir))).isTrue();
++  }
++
++  @Test
++  public void noticesEditBetweenCheckAndNewLink() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    Path source = createSource("source", "old");
++    clock.advanceMillis(1);
++    StoredFile file = createLink(store, "first", source);
++    clock.advanceMillis(1);
++    touch(sandbox.getChild("first"));
++    clock.advanceMillis(1);
++    fileSystem.afterNextDigest =
++        () -> {
++          clock.advanceMillis(1);
++          edit(sandbox.getChild("first"));
++          clock.advanceMillis(1);
++        };
++    createLink(store, "second", source);
++
++    assertThat(file.wasModified(new EditTimestamp(storeDir))).isTrue();
++  }
++
++  @Test
++  public void noticesEditInTheClockTickInWhichTheInputWasCreatedAndLinked() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    StoredFile file = createLink(store, "link", createSource("source", "old"));
++
++    edit(sandbox.getChild("link"));
++
++    assertThat(file.wasModified(new EditTimestamp(storeDir))).isTrue();
++  }
++
++  @Test
++  public void noticesEditThatAnotherWorkerNoticesAtTheSameTime() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    Path source = createSource("source", "old");
++    StoredFile file = createLink(store, "first", source);
++    clock.advanceMillis(1);
++    edit(sandbox.getChild("first"));
++    // This deletes the edited file in the store.
++    fileSystem.beforeNextDigest = () -> createLink(store, "second", source);
++
++    assertThat(file.wasModified(new EditTimestamp(storeDir))).isTrue();
++
++    assertThat(FileSystemUtils.readContent(sandbox.getChild("second"), ISO_8859_1))
++        .isEqualTo("old");
++  }
++
++  @Test
++  public void doesNotDeleteAnotherFileInThePlaceOfALink() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    clock.advanceMillis(1);
++    StoredFile file = createLink(store, "link", createSource("source", "contents"));
++    Path link = sandbox.getChild("link");
++    link.delete();
++    FileSystemUtils.writeContentAsLatin1(link, "contents");
++
++    assertThat(deleteLink(store, "link", file)).isFalse();
++
++    assertThat(link.exists()).isTrue();
++  }
++
++  @Test
++  public void readsAFileOnceForChecksThatBeganBeforeItsLastChange() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    StoredFile file = createLink(store, "link", createSource("source", "contents"));
++    clock.advanceMillis(1);
++    List<EditTimestamp> timestamps = new ArrayList<>();
++    for (int i = 0; i < 3; i++) {
++      EditTimestamp timestamp = new EditTimestamp(storeDir);
++      assertThat(timestamp.isAfter(0)).isTrue();
++      timestamps.add(timestamp);
++    }
++    clock.advanceMillis(1);
++    touch(sandbox.getChild("link"));
++    clock.advanceMillis(1);
++    fileSystem.digests = 0;
++
++    for (EditTimestamp timestamp : timestamps) {
++      assertThat(file.wasModified(timestamp)).isFalse();
++    }
++
++    assertThat(fileSystem.digests).isEqualTo(1);
++  }
++
++  /** Changes only the change time, like a tool that links or unlinks the file. */
++  private static void touch(Path link) throws IOException {
++    link.setLastModifiedTimeNanos(link.getLastModifiedTimeNanos());
++  }
++
++  private static void edit(Path link) throws IOException {
++    long modificationTime = link.getLastModifiedTimeNanos();
++    link.setWritable(true);
++    FileSystemUtils.writeContentAsLatin1(link, "bad");
++    link.setLastModifiedTimeNanos(modificationTime);
++  }
++
+   @Test
+   public void concurrentWorkersGetTheRightContents() throws Exception {
+     int workers = 8;
+@@ -140,6 +256,7 @@ public final class WorkerInputStoreTest {
+     for (int i = 0; i < 5; i++) {
+       inputs.add(createSource("input" + i, "contents" + i));
+     }
++    clock.advanceMillis(1);
+     CyclicBarrier start = new CyclicBarrier(workers);
+     List<TestThread> threads = new ArrayList<>();
+     for (int i = 0; i < workers; i++) {
+@@ -156,11 +273,13 @@ public final class WorkerInputStoreTest {
+                   if (request % 50 == worker) {
+                     store.deleteUnusedFiles();
+                   }
+-                  assertThat(file.wasModified()).isFalse();
++                  assertThat(file.wasModified(new EditTimestamp(storeDir))).isFalse();
+                   assertThat(FileSystemUtils.readContent(sandbox.getChild(name), ISO_8859_1))
+                       .isEqualTo(FileSystemUtils.readContent(input, ISO_8859_1));
+-                  sandbox.getChild(name).delete();
+-                  store.release(file);
++                  if (request % 2 == 0 || !deleteLink(store, name, file)) {
++                    sandbox.getChild(name).delete();
++                    store.release(file);
++                  }
+                 }
+               }));
+     }
+@@ -187,14 +306,44 @@ public final class WorkerInputStoreTest {
+   private StoredFile createLink(WorkerInputStore store, String name, Path source)
+       throws IOException {
+     return store.createLink(
+-        sandbox.getChild(name), source, FileArtifactValue.createForTesting(source));
++        sandbox.getChild(name),
++        source,
++        FileArtifactValue.createForTesting(source),
++        new EditTimestamp(storeDir));
++  }
++
++  private boolean deleteLink(WorkerInputStore store, String name, StoredFile file) {
++    return store.deleteLink(file, sandbox.getChild(name), new EditTimestamp(storeDir));
++  }
++
++  private interface FileSystemAction {
++    void run() throws IOException;
+   }
+ 
+   private static final class LimitedLinksFileSystem extends InMemoryFileSystem {
+     private boolean hardLinksFail = false;
++    private volatile int digests = 0;
++    private FileSystemAction beforeNextDigest = () -> {};
++    private FileSystemAction afterNextDigest = () -> {};
++
++    LimitedLinksFileSystem(Clock clock) {
++      super(clock, DigestHashFunction.SHA256);
++    }
+ 
+-    LimitedLinksFileSystem() {
+-      super(DigestHashFunction.SHA256);
++    @Override
++    public byte[] getDigest(PathFragment path) throws IOException {
++      if (!path.startsWith(STORE_DIR)) {
++        return super.getDigest(path);
++      }
++      digests++;
++      FileSystemAction before = beforeNextDigest;
++      beforeNextDigest = () -> {};
++      before.run();
++      byte[] digest = super.getDigest(path);
++      FileSystemAction after = afterNextDigest;
++      afterNextDigest = () -> {};
++      after.run();
++      return digest;
+     }
+ 
+     @Override
