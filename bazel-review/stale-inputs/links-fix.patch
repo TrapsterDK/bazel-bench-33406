@@ -212,7 +212,7 @@ index 088173e3f240e3b600dc687ba5ddaee04edddc7b..91c7593a47a5632b3bf76de1d1fdd9b4
              "input dependency " + storedInput.getKey() + " was modified during execution.");
        }
 diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java
-index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..bef3145519d21c51092f04b00ac39dfc585a6aea 100644
+index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..4c7c63d3abf53d35bd9351d83378fbdabfeba81f 100644
 --- a/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java
 +++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerInputStore.java
 @@ -18,6 +18,7 @@ import com.google.common.flogger.GoogleLogger;
@@ -334,7 +334,7 @@ index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..bef3145519d21c51092f04b00ac39dfc
      }
  
      private long size() {
-@@ -279,27 +315,114 @@ final class WorkerInputStore {
+@@ -279,27 +315,108 @@ final class WorkerInputStore {
      }
  
      /** Returns whether the file was changed through one of its links. */
@@ -348,10 +348,8 @@ index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..bef3145519d21c51092f04b00ac39dfc
 -    boolean isUnmodifiedLink(Path link) throws IOException {
 -      return isUnmodified(link.statIfFound(Symlinks.NOFOLLOW));
 +    /**
-+     * Returns whether {@code link}, which was created for this file, still leads to it.
-+     *
-+     * <p>If a tool has the file open exclusively, the size and modification time have to be enough,
-+     * since Windows can't delete the link then either.
++     * Returns whether {@code link}, which was created for this file, still leads to it. Its size
++     * and modification time have to be enough while a tool has the file open exclusively.
 +     */
 +    boolean isUnmodifiedLink(Path link, EditTimestamp timestamp) throws IOException {
 +      try {
@@ -395,8 +393,8 @@ index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..bef3145519d21c51092f04b00ac39dfc
 +    }
 +
 +    /**
-+     * Returns whether every later edit changes the modification time, unless it sets that back. An
-+     * edit in the clock tick of the last one could keep it by chance.
++     * Returns whether later edits change the modification time, unless they set it back. One in the
++     * clock tick of the last edit may not, and Windows guarantees it only once the file is closed.
 +     */
 +    private boolean editsChangeVersion(EditTimestamp timestamp) throws IOException {
 +      return timestamp.isAfter(version.lastModifiedTimeNanos());
@@ -426,12 +424,8 @@ index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..bef3145519d21c51092f04b00ac39dfc
 +    }
 +
 +    /**
-+     * Returns what {@link #checkedChangeTime} can be after this class created or deleted a link,
-+     * which changes the change time. This saves reading the file again.
-+     *
-+     * <p>The caller called {@link #editsChangeVersion} and then checked the file, right before the
-+     * change. An edit since then goes unnoticed only if it keeps the size, sets the modification
-+     * time back and comes before this has read the change time, or in the clock tick of that time.
++     * Returns the change time after this class created or deleted a link, which saves reading the
++     * file again. Only the size and modification time show edits since the check before that.
 +     */
 +    @Nullable
 +    private Long changeTimeAfterOwnChange() {
@@ -458,7 +452,7 @@ index a8857d90c8b40136531bf2e02d7ec5e06098c2aa..bef3145519d21c51092f04b00ac39dfc
    record FileVersion(long nodeId, long size, long lastModifiedTimeNanos) {
      static FileVersion of(FileStatus stat) throws IOException {
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
-index 1f96814d78a6095704b1266667831e126a30716a..3bf7123e20cc0f9d1d50c03e03f76a92b383c510 100644
+index 1f96814d78a6095704b1266667831e126a30716a..783c8c1ede0f9bf2e1b25db9873360b5db3cdbf7 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerExecRootTest.java
 @@ -246,6 +246,8 @@ public class WorkerExecRootTest {
@@ -712,7 +706,7 @@ index 1f96814d78a6095704b1266667831e126a30716a..3bf7123e20cc0f9d1d50c03e03f76a92
        throws Exception {
      ManualClock clock = new ManualClock();
      CopyingFileSystem fileSystem = new CopyingFileSystem(clock);
-@@ -991,23 +1124,93 @@ public class WorkerExecRootTest {
+@@ -991,23 +1124,96 @@ public class WorkerExecRootTest {
      SandboxHelper sandboxHelper =
          new SandboxHelper(execRoot, workDir)
              .addAndCreateInputFile("sdk/lib.dll", "sdk/lib.dll", "library");
@@ -793,13 +787,16 @@ index 1f96814d78a6095704b1266667831e126a30716a..3bf7123e20cc0f9d1d50c03e03f76a92
 +    clock.advanceMillis(1);
 +    createFileSystemWithMetadata(worker, sandboxHelper);
 +    long nodeId = staged.stat().getNodeId();
++    long modificationTime = staged.getLastModifiedTimeNanos();
++    clock.advanceMillis(1);
++    // This changes the change time, so the file would have to be read again.
++    staged.setLastModifiedTimeNanos(modificationTime);
 +    fileSystem.exclusivelyOpen.add(nodeId);
 +    worker.copyOutputs(execRoot, sandboxHelper.getSandboxOutputs());
 +
 +    createFileSystemWithMetadata(worker, sandboxHelper);
 +    assertThat(staged.stat().getNodeId()).isEqualTo(nodeId);
 +
-+    long modificationTime = staged.getLastModifiedTimeNanos();
 +    clock.advanceMillis(1);
 +    editReadOnlyFile(staged, "bad");
 +    staged.setLastModifiedTimeNanos(modificationTime);
@@ -817,7 +814,7 @@ index 1f96814d78a6095704b1266667831e126a30716a..3bf7123e20cc0f9d1d50c03e03f76a92
  
    private void assertIsHardLink(String stagedFile, Path source) throws IOException {
 diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java
-index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1fb6242ee2 100644
+index 3845de080fb39b49095c397e08f9875a2f8824fa..f3725964e913fd552d111e8398af5439704764e0 100644
 --- a/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerInputStoreTest.java
 @@ -17,6 +17,9 @@ import static com.google.common.truth.Truth.assertThat;
@@ -846,7 +843,7 @@ index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1f
  
    @Before
    public void createDirectories() throws IOException {
-@@ -132,6 +138,156 @@ public final class WorkerInputStoreTest {
+@@ -132,6 +138,174 @@ public final class WorkerInputStoreTest {
      assertThat(storeDir.getDirectoryEntries()).hasSize(1);
    }
  
@@ -988,6 +985,24 @@ index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1f
 +    assertThat(fileSystem.digests).isEqualTo(1);
 +  }
 +
++  @Test
++  public void noticesEditWhileTheFileIsReadInTheClockTickOfItsLastChange() throws Exception {
++    WorkerInputStore store = new WorkerInputStore(storeDir);
++    StoredFile file = createLink(store, "link", createSource("source", "old"));
++    clock.advanceMillis(1);
++    touch(sandbox.getChild("link"));
++    fileSystem.afterNextDigest =
++        () -> {
++          edit(sandbox.getChild("link"));
++          clock.advanceMillis(1);
++        };
++
++    // The edit came too late for this check.
++    assertThat(file.wasModified(new EditTimestamp(storeDir))).isFalse();
++
++    assertThat(file.wasModified(new EditTimestamp(storeDir))).isTrue();
++  }
++
 +  /** Changes only the change time, like a tool that links or unlinks the file. */
 +  private static void touch(Path link) throws IOException {
 +    link.setLastModifiedTimeNanos(link.getLastModifiedTimeNanos());
@@ -1003,7 +1018,7 @@ index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1f
    @Test
    public void concurrentWorkersGetTheRightContents() throws Exception {
      int workers = 8;
-@@ -140,6 +296,7 @@ public final class WorkerInputStoreTest {
+@@ -140,6 +314,7 @@ public final class WorkerInputStoreTest {
      for (int i = 0; i < 5; i++) {
        inputs.add(createSource("input" + i, "contents" + i));
      }
@@ -1011,7 +1026,7 @@ index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1f
      CyclicBarrier start = new CyclicBarrier(workers);
      List<TestThread> threads = new ArrayList<>();
      for (int i = 0; i < workers; i++) {
-@@ -156,11 +313,13 @@ public final class WorkerInputStoreTest {
+@@ -156,11 +331,13 @@ public final class WorkerInputStoreTest {
                    if (request % 50 == worker) {
                      store.deleteUnusedFiles();
                    }
@@ -1028,7 +1043,7 @@ index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1f
                  }
                }));
      }
-@@ -187,14 +346,46 @@ public final class WorkerInputStoreTest {
+@@ -187,14 +364,46 @@ public final class WorkerInputStoreTest {
    private StoredFile createLink(WorkerInputStore store, String name, Path source)
        throws IOException {
      return store.createLink(
@@ -1078,7 +1093,7 @@ index 3845de080fb39b49095c397e08f9875a2f8824fa..d13ded3f233f371276503665e2b85a1f
      }
  
      @Override
-@@ -204,6 +395,19 @@ public final class WorkerInputStoreTest {
+@@ -204,6 +413,19 @@ public final class WorkerInputStoreTest {
          throw new IOException(linkPath + " (Too many links)");
        }
        super.createFSDependentHardLink(linkPath, originalPath);
