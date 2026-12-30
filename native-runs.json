@@ -1,10 +1,10 @@
 [
  {
-  "name": "rules_swift-premature-exit",
-  "ref": "upstream-test/native-rules_swift-exit",
-  "os": "macos-latest",
-  "script": "swift.sh",
-  "args": "//test:xctest_runner //tools/test_observer/... //examples/xplatform/xctest //examples/xplatform/swift_testing",
+  "name": "rules_jvm_external-pom-url",
+  "ref": "upstream-test/native-jvm-pom-url",
+  "os": "windows-2022",
+  "script": "jvm-pom-url.sh",
+  "args": "",
   "bazel": "",
   "xcode": ""
  }
