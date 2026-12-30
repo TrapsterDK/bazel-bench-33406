@@ -1,0 +1,48 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutor.java b/src/main/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutor.java
+index 19ad2dd..f6dc30b 100644
+--- a/src/main/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutor.java
++++ b/src/main/java/com/google/devtools/build/lib/concurrent/WorkStealingThreadPoolExecutor.java
+@@ -58,6 +58,23 @@ public final class WorkStealingThreadPoolExecutor extends AbstractExecutorServic
+   private final Condition remainingTasksAvailableCondition =
+       remainingTasksAvailableLock.newCondition();
+ 
++  private static final java.util.concurrent.atomic.LongAdder scans =
++      new java.util.concurrent.atomic.LongAdder();
++  private static final java.util.concurrent.atomic.LongAdder visits =
++      new java.util.concurrent.atomic.LongAdder();
++
++  private static synchronized void writeCounts() {
++    try {
++      java.nio.file.Files.writeString(
++          java.nio.file.Path.of(System.getProperty("scan.count")),
++          scans.sum() + " " + visits.sum() + "\n",
++          java.nio.file.StandardOpenOption.CREATE,
++          java.nio.file.StandardOpenOption.APPEND);
++    } catch (java.io.IOException e) {
++      throw new java.io.UncheckedIOException(e);
++    }
++  }
++
+   /** A task queue that is local to a worker thread. All methods must be thread-safe. */
+   private static final class TaskQueue {
+     private final ConcurrentLinkedDeque<Runnable> queue = new ConcurrentLinkedDeque<>();
+@@ -200,6 +217,9 @@ public final class WorkStealingThreadPoolExecutor extends AbstractExecutorServic
+     // If the worker is assigned to a different thread, do nothing.
+     if (workerMap.remove(thread) != null) {
+       deregisteredWorkersCountDown.countDown();
++      if (deregisteredWorkersCountDown.getCount() == 0) {
++        writeCounts();
++      }
+     }
+   }
+ 
+@@ -215,7 +235,9 @@ public final class WorkStealingThreadPoolExecutor extends AbstractExecutorServic
+     // that each of the `numWorkers` iterations visits a distinct worker.
+     int i = ThreadLocalRandom.current().nextInt(numWorkers);
+     int step = 31;
++    scans.increment();
+     for (int n = numWorkers; n > 0; n--) {
++      visits.increment();
+       Runnable task = workers.get(i).steal();
+       if (task != null) {
+         return task;

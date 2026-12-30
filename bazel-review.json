@@ -1,3 +1,16 @@
 [
- {"name": "worker pool size benchmark, linux", "repo": "TrapsterDK/bazel", "base": "8cb2fa73b8c10248083c78574ce5631d40f5a1bc", "script": "pool-size", "os": "ubuntu-24.04"}
+  {
+    "name": "worker sandbox tracking benchmark, linux",
+    "repo": "TrapsterDK/bazel",
+    "base": "b1d1d89613f9617c336598a93386544c80e5fa71",
+    "script": "worker-sandbox",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "idle worker scan benchmark, linux",
+    "repo": "TrapsterDK/bazel",
+    "base": "e80d688298de191d0aafbc06a2e89377ec5347a1",
+    "script": "idle-scan",
+    "os": "ubuntu-24.04"
+  }
 ]
