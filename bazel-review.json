@@ -1,5 +1,3 @@
 [
- {"name": "contents cache tests, linux", "repo": "TrapsterDK/bazel", "base": "ded64c021a7abeb3a40c2ac59d963dfd791bc5a7", "script": "contents-cache-tests", "os": "ubuntu-latest"},
- {"name": "contents cache tests, macos", "repo": "TrapsterDK/bazel", "base": "ded64c021a7abeb3a40c2ac59d963dfd791bc5a7", "script": "contents-cache-tests", "os": "macos-15"},
- {"name": "contents cache tests, windows", "repo": "TrapsterDK/bazel", "base": "6a0eed4ba5e1c38398a058993f3157988d085cae", "script": "contents-cache-windows", "os": "windows-2022"}
+ {"name": "contents cache tests, macos", "repo": "TrapsterDK/bazel", "base": "aa60291875eb0c8fec839af053e26bdd133cae34", "script": "contents-cache-macos", "os": "macos-15"}
 ]
