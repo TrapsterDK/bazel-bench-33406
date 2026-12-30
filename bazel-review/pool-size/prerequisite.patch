@@ -1,0 +1,87 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
+index 45bac52d605..aded068e7ce 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
+@@ -129,6 +129,13 @@ public class WorkerProcessMetricsCollector {
+   }
+ 
+   public ImmutableList<WorkerProcessMetrics> collectMetrics() {
++    // Workers can start and finish their first action while the resource usage is collected, which
++    // can take a while with ps. The snapshot says nothing about those.
++    ImmutableSet<Long> usedPids =
++        pidToWorkerProcessMetrics.values().stream()
++            .filter(m -> m.getActionsExecuted() > 0)
++            .map(WorkerProcessMetrics::getProcessId)
++            .collect(toImmutableSet());
+     ResourceSnapshot resourceSnapshot = collectResourceUsage();
+ 
+     ImmutableMap<Long, Integer> pidToMemoryInKb = resourceSnapshot.pidToMemoryInKb();
+@@ -149,11 +156,12 @@ public class WorkerProcessMetricsCollector {
+       int memoryInKb = pidToMemoryInKb.getOrDefault(pid, 0);
+ 
+       if (memoryInKb == 0) {
+-        // If it is not measurable, not killed by Bazel but has executed actions, then we assume
+-        // that something has happened to the worker process that is not accounted for by Bazel
+-        // and set this to KILLED_UNKNOWN. If a separate thread comes along to update the status
+-        // with a more specific reason why it is killed, then we allow such an update.
+-        if (workerMetric.getActionsExecuted() > 0) {
++        // If it is not measurable, not killed by Bazel but had executed actions before the
++        // collection, then we assume that something has happened to the worker process that is not
++        // accounted for by Bazel and set this to KILLED_UNKNOWN. If a separate thread comes along
++        // to update the status with a more specific reason why it is killed, then we allow such an
++        // update.
++        if (usedPids.contains(pid)) {
+           workerMetric.getStatus().maybeUpdateStatus(WorkerProcessStatus.Status.KILLED_UNKNOWN);
+         }
+         // We want to add the worker metric even if it is not measurable.
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java
+index 50232535ac6..ed1f064cf61 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollectorTest.java
+@@ -17,6 +17,7 @@ package com.google.devtools.build.lib.worker;
+ import static com.google.common.collect.ImmutableSet.toImmutableSet;
+ import static com.google.common.truth.Truth.assertThat;
+ import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.doReturn;
+ import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.spy;
+@@ -403,6 +404,38 @@ public class WorkerProcessMetricsCollectorTest {
+     assertThat(s5.get()).isEqualTo(Status.KILLED_UNKNOWN);
+   }
+ 
++  @Test
++  public void testCollectMetrics_workerStartedDuringCollectionIsNotKilled() {
++    WorkerProcessStatus status = new WorkerProcessStatus();
++    ResourceSnapshot snapshotWithoutWorker =
++        ResourceSnapshot.createEmpty(DEFAULT_CLOCK_START_INSTANT);
++    doAnswer(
++            invocation -> {
++              spyCollector.registerWorker(
++                  WORKER_ID_1,
++                  PROCESS_ID_1,
++                  status,
++                  JAVAC_MNEMONIC,
++                  /* isMultiplex= */ false,
++                  /* isSandboxed= */ false,
++                  WORKER_KEY_HASH_1,
++                  /* cgroup= */ null);
++              status.maybeUpdateStatus(Status.ALIVE);
++              spyCollector.onWorkerFinishExecution(PROCESS_ID_1);
++              return snapshotWithoutWorker;
++            })
++        .doReturn(snapshotWithoutWorker)
++        .when(spyCollector)
++        .collectResourceUsage();
++
++    assertThat(spyCollector.getLiveWorkerProcessMetrics()).hasSize(1);
++    assertThat(status.get()).isEqualTo(Status.ALIVE);
++
++    // The next collection includes the worker, so now it is known to be gone.
++    assertThat(spyCollector.getLiveWorkerProcessMetrics()).isEmpty();
++    assertThat(status.get()).isEqualTo(Status.KILLED_UNKNOWN);
++  }
++
+   @Test
+   public void testCollectResourceUsage_windows() {
+     Instant collectionTime = DEFAULT_CLOCK_START_INSTANT.plusSeconds(10);

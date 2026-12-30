@@ -1,0 +1,3 @@
+module(name = "pool_size")
+
+bazel_dep(name = "rules_java", version = "10.0.0")

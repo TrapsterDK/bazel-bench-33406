@@ -1,4 +1,3 @@
 [
- {"name": "contents cache size and free space limits, macos", "repo": "TrapsterDK/bazel", "base": "8425ad97b2fccc16c2b95e21d6777f81e416ae38", "script": "contents-cache-macos", "os": "macos-15"},
- {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "564239de16fb72bfe0b1a9f1739c43edb03dd6c3", "script": "contents-cache-macos-vendor", "os": "macos-15"}
+ {"name": "worker pool size benchmark, linux", "repo": "TrapsterDK/bazel", "base": "8cb2fa73b8c10248083c78574ce5631d40f5a1bc", "script": "pool-size", "os": "ubuntu-24.04"}
 ]
