@@ -1,9 +1,23 @@
 [
  {
-  "name": "rules_scala strict deps by name, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
-  "script": "rules-scala-strict-deps",
+  "name": "rules_py extras without dependency groups, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
   "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "macos-15"
  }
 ]
