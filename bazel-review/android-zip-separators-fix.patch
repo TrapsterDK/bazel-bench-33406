@@ -11,6 +11,31 @@ index e1a7af9..4a9efe7 100644
  	})
  }
  
+diff --git a/src/tools/ak/bucketize/partitioner.go b/src/tools/ak/bucketize/partitioner.go
+index 97a328d..47b8087 100644
+--- a/src/tools/ak/bucketize/partitioner.go
++++ b/src/tools/ak/bucketize/partitioner.go
+@@ -22,7 +22,6 @@ import (
+ 	"io"
+ 	"os"
+ 	"path"
+-	"path/filepath"
+ 	"sort"
+ 	"strings"
+ 
+@@ -311,9 +310,9 @@ func pathIdx(path string, order map[string]int) int {
+ 	return idx
+ }
+ 
+-func pathResSuffix(path string) string {
++func pathResSuffix(p string) string {
+ 	// returns the relative resource path from the full path
+ 	// e.g. /foo/bar/res/values/strings.xml -> res/values/strings.xml
+-	parentDir := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+-	return strings.TrimPrefix(path, parentDir+string(filepath.Separator))
++	parentDir := path.Dir(path.Dir(path.Dir(p)))
++	return strings.TrimPrefix(p, parentDir+"/")
+ }
 diff --git a/src/tools/ak/nativelib/nativelib.go b/src/tools/ak/nativelib/nativelib.go
 index 403a878..3adf6af 100644
 --- a/src/tools/ak/nativelib/nativelib.go

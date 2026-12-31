@@ -1,20 +1,41 @@
 diff --git a/e2e/packages/asset_bundle/external_repo/BUILD.bazel b/e2e/packages/asset_bundle/external_repo/BUILD.bazel
-index 17b0e694..5ee01124 100644
+index 17b0e694..381392de 100644
 --- a/e2e/packages/asset_bundle/external_repo/BUILD.bazel
 +++ b/e2e/packages/asset_bundle/external_repo/BUILD.bazel
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,4 @@
 -load("@rules_flutter//flutter:defs.bzl", "dart_package_metadata", "flutter_library")
-+load("@renamed_rules_flutter//flutter:android.bzl", "flutter_android_manifest_gen")
 +load("@renamed_rules_flutter//flutter:defs.bzl", "dart_package_metadata", "flutter_library")
-+load("@renamed_rules_flutter//flutter:ios.bzl", "flutter_ios_info_plist_gen")
-+load("@renamed_rules_flutter//flutter:macos.bzl", "flutter_macos_info_plist_gen")
  
  dart_package_metadata(
      name = "pubspec-metadata",
-@@ -12,3 +15,21 @@ flutter_library(
-     package = ":pubspec-metadata",
-     visibility = ["//visibility:public"],
- )
+diff --git a/e2e/packages/asset_bundle/external_repo/MODULE.bazel b/e2e/packages/asset_bundle/external_repo/MODULE.bazel
+index c5840379..66a8d4ac 100644
+--- a/e2e/packages/asset_bundle/external_repo/MODULE.bazel
++++ b/e2e/packages/asset_bundle/external_repo/MODULE.bazel
+@@ -1,3 +1,5 @@
+ module(name = "ext_assets")
+ 
+-bazel_dep(name = "rules_flutter", version = "0.0.0")
++# Not `@rules_flutter`, and no `platforms`, so a macro that names a label of
++# either as a string fails here.
++bazel_dep(name = "rules_flutter", version = "0.0.0", repo_name = "renamed_rules_flutter")
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel b/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel
+new file mode 100644
+index 00000000..31f6fa82
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel
+@@ -0,0 +1,125 @@
++load("@renamed_rules_flutter//flutter:android.bzl", "flutter_android_app", "flutter_android_manifest_gen", "flutter_android_plugin_library", "flutter_android_runner_lib_gen")
++load("@renamed_rules_flutter//flutter:integration_test.bzl", "flutter_ios_simulator_integration_test", "flutter_linux_integration_test", "flutter_macos_integration_test", "flutter_windows_integration_test")
++load("@renamed_rules_flutter//flutter:ios.bzl", "IOS_DEFAULT_LAUNCH_STORYBOARD", "IOS_DEFAULT_MAIN_STORYBOARD", "flutter_apple_plugin_library", "flutter_ios_info_plist_gen", "flutter_ios_runner_lib_gen")
++load("@renamed_rules_flutter//flutter:macos.bzl", "flutter_macos_info_plist_gen", "flutter_macos_menu_xib_gen", "flutter_macos_runner_lib_gen")
++load(":visible_labels.bzl", "visible_labels")
++
++# Only the manifest, the plists and the menu are built. The other macros are
++# called for `visible_labels` to read what they declare, so most files and
++# targets they name do not exist. The files under `ios` and `macos` do, because
++# the macros glob them. Each integration test macro also calls the app macro of
++# its platform.
 +
 +flutter_android_manifest_gen(
 +    name = "android_manifest",
@@ -33,35 +54,51 @@ index 17b0e694..5ee01124 100644
 +    app_name = "ext_assets",
 +    visibility = ["//visibility:public"],
 +)
-diff --git a/e2e/packages/asset_bundle/external_repo/MODULE.bazel b/e2e/packages/asset_bundle/external_repo/MODULE.bazel
-index c5840379..66a8d4ac 100644
---- a/e2e/packages/asset_bundle/external_repo/MODULE.bazel
-+++ b/e2e/packages/asset_bundle/external_repo/MODULE.bazel
-@@ -1,3 +1,5 @@
- module(name = "ext_assets")
- 
--bazel_dep(name = "rules_flutter", version = "0.0.0")
-+# Not `@rules_flutter`, and no `platforms`, so a macro that names a label of
-+# either as a string fails here.
-+bazel_dep(name = "rules_flutter", version = "0.0.0", repo_name = "renamed_rules_flutter")
-diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel b/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel
-new file mode 100644
-index 00000000..c21b72dc
---- /dev/null
-+++ b/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel
-@@ -0,0 +1,57 @@
-+load("@renamed_rules_flutter//flutter:integration_test.bzl", "flutter_ios_simulator_integration_test", "flutter_linux_integration_test", "flutter_macos_integration_test", "flutter_windows_integration_test")
-+load("@renamed_rules_flutter//flutter:ios.bzl", "flutter_apple_plugin_library")
 +
-+# The macros here are only loaded, never built, so the application, the test
-+# and the `flutter_test` they name do not exist. The files under `ios` and
-+# `macos` do because the macros glob them. Each integration test macro also
-+# calls the app macro of its platform.
++flutter_macos_menu_xib_gen(
++    name = "macos_menu_xib",
++    app_name = "ext_assets",
++    visibility = ["//visibility:public"],
++)
 +
 +filegroup(
-+    name = "loaded",
-+    srcs = ["BUILD.bazel"],
-+    visibility = ["//visibility:public"],
++    name = "ios_storyboards",
++    srcs = [
++        IOS_DEFAULT_LAUNCH_STORYBOARD,
++        IOS_DEFAULT_MAIN_STORYBOARD,
++    ],
++)
++
++flutter_android_app(
++    name = "android_app",
++    application = ":app",
++    application_id = "com.example.ext_assets",
++    debug_manifest = "debug/AndroidManifest.xml",
++    manifest = "AndroidManifest.xml",
++    profile_manifest = "profile/AndroidManifest.xml",
++)
++
++flutter_android_runner_lib_gen(
++    name = "android_runner",
++    engine = ":engine",
++    namespace = "com.example.ext_assets",
++)
++
++flutter_ios_runner_lib_gen(
++    name = "ios_runner",
++    engine = ":engine",
++    registrant = ":registrant",
++)
++
++flutter_macos_runner_lib_gen(
++    name = "macos_runner",
++    engine = ":engine",
++    registrant = ":registrant",
++)
++
++flutter_android_plugin_library(
++    name = "android_plugin",
++    srcs = ["Plugin.kt"],
 +)
 +
 +[
@@ -107,6 +144,12 @@ index 00000000..c21b72dc
 +    application = ":app",
 +    deps = [":flutter_test"],
 +)
++
++# Last, so that it reads all of the above.
++visible_labels(
++    name = "visible_labels",
++    visibility = ["//visibility:public"],
++)
 diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/AppDelegate.swift b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/AppDelegate.swift
 new file mode 100644
 index 00000000..0c28e8fd
@@ -139,8 +182,41 @@ index 00000000..0c28e8fd
 +++ b/e2e/packages/asset_bundle/external_repo/app_macros/macos/Runner/AppDelegate.swift
 @@ -0,0 +1 @@
 +// Only globbed: see BUILD.bazel.
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/visible_labels.bzl b/e2e/packages/asset_bundle/external_repo/app_macros/visible_labels.bzl
+new file mode 100644
+index 00000000..3f7347c4
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/visible_labels.bzl
+@@ -0,0 +1,27 @@
++"""Finds the labels that this module cannot see in what the macros declared."""
++
++def visible_labels(name, visibility = None):
++    """Declares `name`, unless a target above it names a repository this module cannot see.
++
++    Such a label fails only when Bazel follows it, and most of these targets
++    are for a platform the host may not build. So this reads the attributes
++    instead, which works on every host.
++
++    Args:
++        name: Name of the target, an empty filegroup.
++        visibility: Target visibility.
++    """
++    unseen = [
++        # `@@[unknown repo 'platforms' requested from @@ext_assets+]//`
++        str(native.package_relative_label("@%s//:any" % repo)).removesuffix(":any")
++        for repo in ["platforms", "rules_flutter"]
++    ]
++    found = [
++        "%s of %s: %s" % (attribute, target, value)
++        for target, attributes in native.existing_rules().items()
++        for attribute, value in attributes.items()
++        if any([repo in repr(value) for repo in unseen])
++    ]
++    if found:
++        fail("labels this module cannot see:\n" + "\n".join(found))
++    native.filegroup(name = name, visibility = visibility)
 diff --git a/e2e/packages/asset_bundle/tests/BUILD.bazel b/e2e/packages/asset_bundle/tests/BUILD.bazel
-index 7d4839de..50ded6a7 100644
+index 7d4839de..0d6b844b 100644
 --- a/e2e/packages/asset_bundle/tests/BUILD.bazel
 +++ b/e2e/packages/asset_bundle/tests/BUILD.bazel
 @@ -1,3 +1,4 @@
@@ -148,19 +224,20 @@ index 7d4839de..50ded6a7 100644
  load("@rules_dart//dart:defs.bzl", "dart_library")
  load("@rules_flutter//flutter:defs.bzl", "dart_package_metadata")
  load("//asset_bundle/tools:bundle.bzl", "bundle_test", "notices_test")
-@@ -441,3 +442,15 @@ notices_test(
+@@ -441,3 +442,16 @@ notices_test(
      subdir = "assets",
      web = True,
  )
 +
-+# Property: the app macros work in a module that has neither `@rules_flutter`
-+# nor `@platforms`.
++# Property: the app macros name no label of the caller's `@rules_flutter` or
++# `@platforms`, which the module that calls them here does not have.
 +build_test(
 +    name = "macros_in_another_module_test",
 +    targets = [
-+        "@ext_assets//:android_manifest",
-+        "@ext_assets//:ios_info_plist",
-+        "@ext_assets//:macos_info_plist",
-+        "@ext_assets//app_macros:loaded",
++        "@ext_assets//app_macros:android_manifest",
++        "@ext_assets//app_macros:ios_info_plist",
++        "@ext_assets//app_macros:macos_info_plist",
++        "@ext_assets//app_macros:macos_menu_xib",
++        "@ext_assets//app_macros:visible_labels",
 +    ],
 +)

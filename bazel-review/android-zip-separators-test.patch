@@ -70,6 +70,24 @@ index 0000000..42e944f
 +		t.Errorf("Got entry %q, expected %q", got, want)
 +	}
 +}
+diff --git a/src/tools/ak/bucketize/partitioner_test.go b/src/tools/ak/bucketize/partitioner_test.go
+index 846718e..aa3fdad 100644
+--- a/src/tools/ak/bucketize/partitioner_test.go
++++ b/src/tools/ak/bucketize/partitioner_test.go
+@@ -155,6 +155,13 @@ func TestInternalStorePathResource(t *testing.T) {
+ 	}
+ }
+ 
++func TestPathResSuffix(t *testing.T) {
++	const p = "java/com/example/res/values/strings.xml"
++	if got, want := pathResSuffix(p), "res/values/strings.xml"; got != want {
++		t.Errorf("pathResSuffix(%q) = %q, want %q", p, got, want)
++	}
++}
++
+ func TestCollectValues(t *testing.T) {
+ 	tcs := []struct {
+ 		name       string
 diff --git a/src/tools/javatests/com/google/devtools/build/android/AarGeneratorActionTest.java b/src/tools/javatests/com/google/devtools/build/android/AarGeneratorActionTest.java
 index fb5429c..28853f3 100644
 --- a/src/tools/javatests/com/google/devtools/build/android/AarGeneratorActionTest.java

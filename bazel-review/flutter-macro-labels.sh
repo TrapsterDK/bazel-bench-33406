@@ -24,37 +24,99 @@ PY
 # The lock files still name what was removed.
 opts="$opts --lockfile_mode=off"
 
-fails() { # <text of the failure> <command> <target>
-  local code=0
-  run "$2" "$3" > "$root/base.log" 2>&1 || code=$?
+fails() { # <texts of the failure, each on its line> <bazel arguments>
+  local code=0 texts=$1 text
+  shift
+  run "$@" > "$root/base.log" 2>&1 || code=$?
   tail -n 40 "$root/base.log"
-  [ "$code" != 0 ] || { echo "ERROR: $3 works without the fix"; exit 1; }
-  grep -q "$1" "$root/base.log" || { echo "ERROR: failed for another reason"; exit 1; }
+  [ "$code" != 0 ] || { echo "ERROR: $* works without the fix"; exit 1; }
+  while read -r text; do
+    grep -qF "$text" "$root/base.log" || { echo "ERROR: no '$text' in the failure"; exit 1; }
+  done <<< "$texts"
   rm "$root/base.log"
-  echo "RESULT: $2 $3 fails without the fix"
+  echo "RESULT: $* fails without the fix"
 }
 
 # The result of each test. Those that need the Android SDK fail on both sides.
 flutter_tests() {
   local code=0
-  run test --keep_going --test_summary=short //flutter/tests/... > "$root/$1.log" 2>&1 || code=$?
+  # emulator_runner_build_test downloads Google's emulator and system image.
+  run test --keep_going --test_summary=short -- //flutter/tests/... -//flutter/tests:emulator_runner_build_test > "$root/$1.log" 2>&1 || code=$?
   grep -E '^//flutter/tests.* (PASSED|FAILED|NO STATUS|SKIPPED|FLAKY|TIMEOUT)' "$root/$1.log" |
     sed -E 's/ in [0-9.]+s.*//; s/\(cached\) //; s/ +/ /g' | sort > "$root/$1.txt" || true
   tail -n 5 "$root/$1.log"
   echo "exit code $code, $(grep -c PASSED "$root/$1.txt") passed"
+  ! grep -q emulator_runner_build_test "$root/$1.txt" || { echo "ERROR: the emulator test ran"; exit 1; }
   [ "$(grep -c PASSED "$root/$1.txt")" -gt 500 ] || { grep ERROR "$root/$1.log" | head -20; echo "ERROR: too few tests ran"; exit 1; }
 }
 
 flutter_tests before
 git apply "$patches/flutter-macro-labels-test.patch"
 cd e2e/packages
-fails "No repository visible as '@rules_flutter'" query @ext_assets//:all
-fails "No repository visible as '@platforms'" query @ext_assets//app_macros:all
-fails "No repository visible as" test $test
+fails "labels this module cannot see
+[unknown repo 'rules_flutter' requested from
+[unknown repo 'platforms' requested from" test $test
+
+# Bazel's own error for two of the targets, with the check of the test off.
+check=asset_bundle/external_repo/app_macros/visible_labels.bzl
+macros=@ext_assets//app_macros
+cp $check "$root/check.bzl"
+python3 - $check <<'PY'
+import sys
+text = open(sys.argv[1]).read()
+assert text.count("    if found:\n") == 1
+open(sys.argv[1], "w").write(text.replace("    if found:\n", "    if False:\n"))
+PY
+fails "No repository visible as '@rules_flutter'" build --nobuild $macros:android_manifest
+fails "No repository visible as '@platforms'" query "labels(target_compatible_with, $macros:linux_test)"
+mv "$root/check.bzl" $check
+
 cd "$root"
 git apply "$patches/flutter-macro-labels-fix.patch"
 cd e2e/packages
-run query @ext_assets//app_macros:all
+run query "labels(target_compatible_with, $macros:linux_test)" | tee "$root/labels.txt"
+grep -q 'platforms.*//os:linux' "$root/labels.txt" || { echo "ERROR: no label"; exit 1; }
+
+# The test must notice each label of the fix: undo them one at a time.
+cat > "$root/undo.py" <<'PY'
+import re
+import subprocess
+import sys
+
+root, target, command = sys.argv[1], sys.argv[2], sys.argv[3:]
+LABEL = re.compile(r'Label\(("@(?:rules_flutter|platforms)//[^()]*)\)')
+diff = subprocess.run(["git", "-C", root, "diff", "-U0", "--", "flutter"], check=True, capture_output=True, text=True).stdout
+places = []
+for line in diff.splitlines():
+    if line.startswith("+++ b/"):
+        path = line[6:]
+    elif line.startswith("@@"):
+        number = int(re.match(r"@@ -\S+ \+(\d+)", line)[1])
+    elif line.startswith("+"):
+        assert len(LABEL.findall(line)) == 1, line
+        places.append((path, number))
+        number += 1
+assert len(places) == 49, len(places)
+unnoticed = []
+for path, number in places:
+    file = root + "/" + path
+    text = open(file).read()
+    lines = text.splitlines(True)
+    lines[number - 1] = LABEL.sub(r"\1", lines[number - 1])
+    open(file, "w").write("".join(lines))
+    done = subprocess.run(command + [target], capture_output=True, text=True)
+    open(file, "w").write(text)
+    noticed = done.returncode != 0 and "labels this module cannot see" in done.stderr
+    print("noticed" if noticed else "NOT NOTICED", f"{path}:{number}", lines[number - 1].strip(), flush=True)
+    if not noticed:
+        unnoticed.append(number)
+        print(done.stderr[-1500:], flush=True)
+if unnoticed:
+    sys.exit(f"ERROR: {len(unnoticed)} of {len(places)} labels can be undone unnoticed")
+print(f"RESULT: the test fails when any one of the {len(places)} labels is undone")
+PY
+python3 "$root/undo.py" "$root" $macros:all bazel $startup query $opts
+run query $macros:all
 run test --test_output=errors $test
 echo "RESULT: $test passes with the fix"
 run test --test_output=errors //asset_bundle/tests/...
