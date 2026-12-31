@@ -1,7 +1,30 @@
 [
- {"name": "fork downloads, remote repo contents cache tests, linux", "repo": "devhusdk/bazel", "base": "b2234c788947fd513a6252fcd4e5b4d8d0d1b25d", "script": "fork-downloads-python", "os": "ubuntu-22.04"},
- {"name": "fork downloads, build_without_the_bytes_test, linux", "repo": "devhusdk/bazel", "base": "b2234c788947fd513a6252fcd4e5b4d8d0d1b25d", "script": "fork-downloads-shell", "os": "ubuntu-22.04"},
- {"name": "fork downloads, rewinding and disk cache tests, linux", "repo": "devhusdk/bazel", "base": "b2234c788947fd513a6252fcd4e5b4d8d0d1b25d", "script": "fork-downloads-java", "os": "ubuntu-22.04"},
- {"name": "fork downloads base, build_without_the_bytes_test, linux", "repo": "devhusdk/bazel", "base": "ca737f2b9a44c3219956db92667470fd546a56a1", "script": "fork-downloads-shell", "os": "ubuntu-22.04"},
- {"name": "fork downloads base, rewinding and disk cache tests, linux", "repo": "devhusdk/bazel", "base": "ca737f2b9a44c3219956db92667470fd546a56a1", "script": "fork-downloads-java", "os": "ubuntu-22.04"}
+ {
+  "name": "rules_py extras without dependency groups, sixth round, Bazel 8, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py extras without dependency groups, sixth round, Bazel 9, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras-bazel9",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py extras without dependency groups, sixth round, Bazel 8, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_py extras without dependency groups, sixth round, Bazel 8, windows-2022",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
+  "os": "windows-2022"
+ }
 ]

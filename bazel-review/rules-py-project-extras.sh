@@ -1,7 +1,7 @@
 # The hub of a project without dependency groups offers what its extras need.
 NAME=rules-py-project-extras
 . ../bench/bazel-review/rules-py-common.sh
-must_fail "does not contain symbol 'markers_without_extras'" . //uv/private/extension/tests/...
+must_fail "does not contain symbol '(installs_only_extras_need|markers_without_extras)'" . //uv/private/extension/tests/...
 # On the base the hub has no package that only an extra needs.
 must_fail 'no such package .*//packaging' e2e/cases //uv-project-extras:test
 git apply "$patches/$NAME.fix.patch" || exit 1
