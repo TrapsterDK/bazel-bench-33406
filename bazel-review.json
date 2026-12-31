@@ -1,1 +1,16 @@
-[{"name": "rules_scala scalac path mapping review round, linux", "repo": "bazel-contrib/rules_scala", "base": "4f1556adafc83dcab90fdbaeb5d7831f5292d13f", "script": "scalac-path-mapping-review", "os": "ubuntu-24.04"}]
+[
+ {
+  "name": "rules_flutter macro labels, //... in e2e/packages, ubuntu-24.04",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-macro-labels-nested",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_flutter macro labels, //... in e2e/packages, macos-15",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-macro-labels-nested",
+  "os": "macos-15"
+ }
+]

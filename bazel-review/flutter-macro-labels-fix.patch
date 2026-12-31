@@ -1,5 +1,5 @@
 diff --git a/flutter/android.bzl b/flutter/android.bzl
-index a80f4572..20b4a1aa 100644
+index a80f4572c686aed4dc34bfe092838e1089eeb2e8..20b4a1aaaa2eccdcb65f1d0cb444b2a7c60a4933 100644
 --- a/flutter/android.bzl
 +++ b/flutter/android.bzl
 @@ -182,9 +182,9 @@ def _android_only():
@@ -95,7 +95,7 @@ index a80f4572..20b4a1aa 100644
      else:
          actual_manifest = base_manifest
 diff --git a/flutter/integration_test.bzl b/flutter/integration_test.bzl
-index d2468e54..2af53dfd 100644
+index d2468e54aa199047d9adfce511a68eb71ae9cbff..2af53dfd88b9c9e7c1bba29d94c8ae5fcf3ed612 100644
 --- a/flutter/integration_test.bzl
 +++ b/flutter/integration_test.bzl
 @@ -310,7 +310,7 @@ def flutter_macos_integration_test(
@@ -152,7 +152,7 @@ index d2468e54..2af53dfd 100644
          **test_kwargs
      )
 diff --git a/flutter/ios.bzl b/flutter/ios.bzl
-index 835813ab..bb4e4cbe 100644
+index 835813ab0af7993f3ec592e45564435b83e5936e..bb4e4cbe03df8641b7ed6787300b45b25e076274 100644
 --- a/flutter/ios.bzl
 +++ b/flutter/ios.bzl
 @@ -86,8 +86,8 @@ load("//flutter/private:validation.bzl", "validate_minimum_os_version")
@@ -250,7 +250,7 @@ index 835813ab..bb4e4cbe 100644
          testonly = testonly,
          visibility = visibility,
 diff --git a/flutter/macos.bzl b/flutter/macos.bzl
-index 6630fce6..ac2479b9 100644
+index 6630fce67f3f87834509aebd230841d65e35dc50..ac2479b9ca6d758e20546ff1ae97d17de89ae8ff 100644
 --- a/flutter/macos.bzl
 +++ b/flutter/macos.bzl
 @@ -208,7 +208,7 @@ def flutter_macos_info_plist_gen(name, app_name, **kwargs):
@@ -294,7 +294,7 @@ index 6630fce6..ac2479b9 100644
          testonly = testonly,
          visibility = visibility,
 diff --git a/flutter/private/android_build_config.bzl b/flutter/private/android_build_config.bzl
-index 48c407b6..bafb557d 100644
+index 48c407b66b1bb1a5f02980a81965a0c91d4a9411..bafb557d24c2ad9f656fcb234d46cfa2c65ff2a7 100644
 --- a/flutter/private/android_build_config.bzl
 +++ b/flutter/private/android_build_config.bzl
 @@ -102,13 +102,13 @@ def android_build_config(name, package, fields = [], tags = None):
@@ -316,7 +316,7 @@ index 48c407b6..bafb557d 100644
          }),
          tags = tags,
 diff --git a/flutter/private/flutter_apple_plugin_library.bzl b/flutter/private/flutter_apple_plugin_library.bzl
-index 3eb7c312..c240cc8e 100644
+index 3eb7c3128b89a5dbc59552a990c018244d873e2b..c240cc8e8b5a68faf441801b4cb92c2ffd41f8ba 100644
 --- a/flutter/private/flutter_apple_plugin_library.bzl
 +++ b/flutter/private/flutter_apple_plugin_library.bzl
 @@ -312,7 +312,7 @@ def flutter_apple_plugin_library(
