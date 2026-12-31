@@ -1,0 +1,53 @@
+diff --git a/jest/private/jest_config_template.mjs b/jest/private/jest_config_template.mjs
+index 1baab8d..f5daa5b 100644
+--- a/jest/private/jest_config_template.mjs
++++ b/jest/private/jest_config_template.mjs
+@@ -293,21 +293,11 @@ export default async function jestConfig() {
+       }
+     }
+ 
+-    let coverageFile = path.basename(process.env.COVERAGE_OUTPUT_FILE);
+-    let coverageDirectory = path.dirname(process.env.COVERAGE_OUTPUT_FILE);
+-
+     // Users can opt out of auto-configured reporting to integrate their own coverage
+-    // reporters; in that case they're also responsible for split coverage processing.
++    // reporters; in that case they're also responsible for the lcov_merger, which makes
++    // COVERAGE_OUTPUT_FILE from the reports in COVERAGE_DIR.
+     if (autoConfReporting) {
+-      if (process.env.SPLIT_COVERAGE_POST_PROCESSING == "1") {
+-        // In split coverage post-processing mode Bazel expects COVERAGE_OUTPUT_FILE to
+-        // be produced by lcov_merger, which runs as a separate action over everything
+-        // in COVERAGE_DIR. Emit at `COVERAGE_DIR/coverage.dat` for merger.sh to pick up.
+-        coverageDirectory = process.env.COVERAGE_DIR;
+-        coverageFile = "coverage.dat";
+-      }
+-
+-      config.coverageDirectory = coverageDirectory;
++      config.coverageDirectory = process.env.COVERAGE_DIR;
+       // Bazel expects LCOV source paths relative to the workspace root; with
+       // `chdir`, jest's working directory, which istanbul names sources
+       // relative to by default, is a package below it.
+@@ -315,7 +305,7 @@ export default async function jestConfig() {
+         "text",
+         [
+           "lcovonly",
+-          { file: coverageFile, projectRoot: _resolveRunfilesPath(".") },
++          { file: "coverage.dat", projectRoot: _resolveRunfilesPath(".") },
+         ],
+       ];
+     }
+diff --git a/jest/private/merger.sh b/jest/private/merger.sh
+index ea212ff..e1e9cdb 100755
+--- a/jest/private/merger.sh
++++ b/jest/private/merger.sh
+@@ -1,8 +1,7 @@
+ #!/usr/bin/env bash
+ 
+-# When --experimental_split_coverage_postprocessing is enabled copy the
+-# $COVERAGE_DIR/coverage.dat to final destination that is $COVERAGE_OUTPUT_FILE
+-if [[ $SPLIT_COVERAGE_POST_PROCESSING == 1 ]]; then
++# Copy the $COVERAGE_DIR/coverage.dat to final destination that is $COVERAGE_OUTPUT_FILE
++if [[ -f "${COVERAGE_DIR}/coverage.dat" ]]; then
+ 	cp "${COVERAGE_DIR}/coverage.dat" "${COVERAGE_OUTPUT_FILE}"
+ fi
+ 

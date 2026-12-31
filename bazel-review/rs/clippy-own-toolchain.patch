@@ -1,0 +1,105 @@
+diff --git a/README.md b/README.md
+index 5d2ee58..1db74dc 100644
+--- a/README.md
++++ b/README.md
+@@ -358,7 +358,7 @@ label can instead be combined with `exec_triples`. Use `target_triples` to limit
+ supported target platforms. Omit `rustc` to use the generated compiler while
+ overriding another component.
+ 
+-Register the custom package in `MODULE.bazel` to select both Rust and Cargo
++Register the custom package in `MODULE.bazel` to select Rust, Clippy and Cargo
+ for the declared execution and target triples.
+ 
+ ```bzl
+diff --git a/rs/private/clippy_repository.bzl b/rs/private/clippy_repository.bzl
+index 5c7080a..1ccb57c 100644
+--- a/rs/private/clippy_repository.bzl
++++ b/rs/private/clippy_repository.bzl
+@@ -1,7 +1,7 @@
+ load(":rust_repository_utils.bzl", "RUST_PREVIEW_REPOSITORY_ATTR", "install_rust_preview")
+ 
+ _build_file_tmpl = """\
+-# rust_toolchain runs copies of these files next to the libraries of its own
++# clippy_toolchain runs copies of these files next to the libraries of its own
+ # sysroot, so it takes them without the data of the filegroups below.
+ exports_files([
+     "bin/cargo-clippy{binary_ext}",
+diff --git a/rs/toolchains/declare_rustc_toolchains.bzl b/rs/toolchains/declare_rustc_toolchains.bzl
+index 5aee832..b23295b 100644
+--- a/rs/toolchains/declare_rustc_toolchains.bzl
++++ b/rs/toolchains/declare_rustc_toolchains.bzl
+@@ -1,6 +1,7 @@
+ """Definitions for declaring Rust compiler toolchains."""
+ 
+ load("@rules_rust//cargo:cargo_toolchain.bzl", "cargo_toolchain")
++load("@rules_rust//rust:clippy_toolchain.bzl", "clippy_toolchain")
+ load("@rules_rust//rust:rust_toolchain.bzl", "rust_toolchain")
+ load("@rules_rust//rust/platform:triple.bzl", _parse_triple = "triple")
+ load("@rules_rust//rust/platform:triple_mappings.bzl", "system_to_binary_ext")
+@@ -38,7 +39,7 @@ def declare_rustc_toolchains(
+         rust_lld = None,
+         bpf_linker = None,
+         rust_std = None):
+-    """Declares Rust compiler and Cargo toolchains from the same release.
++    """Declares Rust compiler, Clippy and Cargo toolchains from the same release.
+ 
+     Register the generated toolchain targets before default toolchains when
+     these toolchains should take precedence for their supported target triples.
+@@ -171,8 +172,6 @@ def declare_rustc_toolchains(
+             channel = channel,
+             iso_date = iso_date,
+             version = base_version,
+-            clippy_driver = _component(clippy_driver, triple, clippy_repo_label + "bin/clippy-driver" + binary_ext),
+-            cargo_clippy = _component(cargo_clippy, triple, clippy_repo_label + "bin/cargo-clippy" + binary_ext),
+             dlltool = select({
+                 "@llvm//constraints/windows/abi:gnu": "@llvm//tools:llvm-dlltool",
+                 "//conditions:default": None,
+@@ -289,20 +288,40 @@ def declare_rustc_toolchains(
+                 rust_std = rust_std_label if bootstrapping else toolchain_rust_std,
+                 **(rust_toolchain_kwargs | overrides)
+             )
+-            native.toolchain(
+-                name = name + "_{}_{}_to_{}_targets_{}{}".format(
+-                    exec_triple.system,
+-                    exec_triple.arch,
+-                    target_kind,
+-                    version_key,
+-                    bootstrap_suffix,
+-                ),
++            registration_name = name + "_{}_{}_to_{}_targets_{}{}".format(
++                exec_triple.system,
++                exec_triple.arch,
++                target_kind,
++                version_key,
++                bootstrap_suffix,
++            )
++            registration_kwargs = dict(
+                 exec_compatible_with = exec_compatible_with,
+                 target_settings = target_settings + [
+                     "@rules_rs//rs/toolchains:" + target_kind + "_targets",
+                     bootstrap_setting,
+                 ],
++                visibility = ["//visibility:public"],
++            )
++            native.toolchain(
++                name = registration_name,
+                 toolchain = toolchain_name,
+                 toolchain_type = "@rules_rust//rust:toolchain_type",
++                **registration_kwargs
++            )
++
++            clippy_toolchain_name = toolchain_prefix + "_clippy_toolchain" + toolchain_suffix + bootstrap_suffix
++            clippy_toolchain(
++                name = clippy_toolchain_name,
++                cargo_clippy = _component(cargo_clippy, triple, clippy_repo_label + "bin/cargo-clippy" + binary_ext),
++                clippy_driver = _component(clippy_driver, triple, clippy_repo_label + "bin/clippy-driver" + binary_ext),
++                rust_toolchain = toolchain_name,
++                tags = ["manual", "rust_version=" + version],
+                 visibility = ["//visibility:public"],
+             )
++            native.toolchain(
++                name = registration_name + "_clippy",
++                toolchain = clippy_toolchain_name,
++                toolchain_type = "@rules_rust//rust/clippy:toolchain_type",
++                **registration_kwargs
++            )

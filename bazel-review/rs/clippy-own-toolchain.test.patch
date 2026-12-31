@@ -1,0 +1,93 @@
+diff --git a/rs/toolchains/tests/declare_rustc_toolchains_test.bzl b/rs/toolchains/tests/declare_rustc_toolchains_test.bzl
+index 9af45ac..ec3f6d8 100644
+--- a/rs/toolchains/tests/declare_rustc_toolchains_test.bzl
++++ b/rs/toolchains/tests/declare_rustc_toolchains_test.bzl
+@@ -5,22 +5,24 @@ load("//rs/toolchains:declare_rustc_toolchains.bzl", "declare_rustc_toolchains")
+ 
+ _RUST_TOOLCHAIN = "@rules_rust//rust:toolchain_type"
+ _CARGO_TOOLCHAIN = "@rules_rust//cargo:toolchain_type"
++_CLIPPY_TOOLCHAIN = "@rules_rust//rust/clippy:toolchain_type"
+ _PLATFORM = "//command_line_option:platforms"
+ _BOOTSTRAP = str(Label("@rules_rust//rust/private:bootstrap_setting"))
+ _SOURCE_STDLIB = str(Label("//rs/private:source_stdlib_building"))
+ _PACKAGE = "//rs/toolchains/tests:"
+ 
+-_ResolvedToolchains = provider(fields = ["rust", "cargo"])
++_ResolvedToolchains = provider(fields = ["rust", "cargo", "clippy"])
+ 
+ def _resolved_toolchain_impl(ctx):
+     return [_ResolvedToolchains(
+         rust = ctx.toolchains[_RUST_TOOLCHAIN],
+         cargo = ctx.toolchains[_CARGO_TOOLCHAIN],
++        clippy = ctx.toolchains[_CLIPPY_TOOLCHAIN],
+     )]
+ 
+ _resolved_toolchain = rule(
+     implementation = _resolved_toolchain_impl,
+-    toolchains = [_RUST_TOOLCHAIN, _CARGO_TOOLCHAIN],
++    toolchains = [_RUST_TOOLCHAIN, _CARGO_TOOLCHAIN, _CLIPPY_TOOLCHAIN],
+ )
+ 
+ def _selection_test_impl(ctx):
+@@ -43,10 +45,12 @@ def _selection_test_impl(ctx):
+     asserts.equals(env, ctx.attr.expected_dlltool, toolchain.dlltool.basename if toolchain.dlltool else "")
+     asserts.equals(env, ctx.attr.expected_flags, toolchain.extra_rustc_flags)
+     asserts.equals(env, None, toolchain.cargo)
++    asserts.equals(env, None, toolchain.clippy_driver)
++    asserts.equals(env, toolchain.sysroot_anchor.path, resolved.clippy.rust_sysroot_anchor.path)
+     asserts.equals(env, ctx.attr.expected_cargo, resolved.cargo.cargo.basename)
+     if ctx.attr.expected_cargo == "custom-cargo":
+         asserts.true(env, "custom-cargo-version" in [f.basename for f in resolved.cargo.all_files.to_list()])
+-    for tc in [toolchain, resolved.cargo]:
++    for tc in [toolchain, resolved.cargo, resolved.clippy]:
+         asserts.equals(env, "1.92.0", tc.version)
+         asserts.equals(env, "stable", tc.channel)
+         asserts.equals(env, "", tc.iso_date)
+@@ -75,10 +79,15 @@ def _selection_test(triple, bootstrap = False, exec_triple = "x86_64-unknown-lin
+             "//command_line_option:extra_toolchains": [
+                 str(Label(_PACKAGE + "narrow_linux_x86_64_1_92_0_cargo")),
+                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_non_bpf_targets_1_92_0")),
++                str(Label(_PACKAGE + "narrow_linux_x86_64_to_non_bpf_targets_1_92_0_clippy")),
+                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_non_bpf_targets_1_92_0_bootstrap")),
++                str(Label(_PACKAGE + "narrow_linux_x86_64_to_non_bpf_targets_1_92_0_bootstrap_clippy")),
+                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_uefi_targets_1_92_0")),
++                str(Label(_PACKAGE + "narrow_linux_x86_64_to_uefi_targets_1_92_0_clippy")),
+                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_uefi_targets_1_92_0_bootstrap")),
++                str(Label(_PACKAGE + "narrow_linux_x86_64_to_uefi_targets_1_92_0_bootstrap_clippy")),
+                 str(Label(_PACKAGE + "narrow_linux_x86_64_to_bpf_targets_1_92_0")),
++                str(Label(_PACKAGE + "narrow_linux_x86_64_to_bpf_targets_1_92_0_clippy")),
+             ],
+         },
+     )
+diff --git a/test/tool_rustc_lib_test.bzl b/test/tool_rustc_lib_test.bzl
+index 9ddd47d..c8c7c6c 100644
+--- a/test/tool_rustc_lib_test.bzl
++++ b/test/tool_rustc_lib_test.bzl
+@@ -2,8 +2,8 @@
+ 
+ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+ 
++_CLIPPY_TOOLCHAIN = "@rules_rust//rust/clippy:toolchain_type"
+ _MIRI_TOOLCHAIN = "@rules_rs//rs/experimental/miri:sysroot_toolchain_type"
+-_RUST_TOOLCHAIN = "@rules_rust//rust:toolchain_type"
+ _RUSTFMT_TOOLCHAIN = "@rules_rust//rust/rustfmt:toolchain_type"
+ 
+ _ToolFilesInfo = provider(
+@@ -20,7 +20,7 @@ def _rustfmt_files_impl(ctx):
+     return [_ToolFilesInfo(binary = toolchain.rustfmt, files = toolchain.all_files)]
+ 
+ def _clippy_files_impl(ctx):
+-    toolchain = ctx.toolchains[_RUST_TOOLCHAIN]
++    toolchain = ctx.toolchains[_CLIPPY_TOOLCHAIN]
+     return [_ToolFilesInfo(binary = toolchain.clippy_driver, files = toolchain.all_files)]
+ 
+ miri_files = rule(
+@@ -35,7 +35,7 @@ rustfmt_files = rule(
+ 
+ clippy_files = rule(
+     implementation = _clippy_files_impl,
+-    toolchains = [_RUST_TOOLCHAIN],
++    toolchains = [_CLIPPY_TOOLCHAIN],
+ )
+ 
+ def _tool_rustc_lib_test_impl(ctx):

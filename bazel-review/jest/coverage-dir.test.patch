@@ -1,0 +1,103 @@
+diff --git a/e2e/coverage/BUILD.bazel b/e2e/coverage/BUILD.bazel
+index 6979a8c..7a7c0ff 100644
+--- a/e2e/coverage/BUILD.bazel
++++ b/e2e/coverage/BUILD.bazel
+@@ -1,4 +1,5 @@
+ load("@aspect_rules_jest//jest:defs.bzl", "jest_test")
++load("@aspect_rules_jest//jest/tests:bazel_merger_jest_test.bzl", "bazel_merger_jest_test")
+ load("@aspect_rules_js//js:defs.bzl", "js_library")
+ load("@npm//:defs.bzl", "npm_link_all_packages")
+ 
+@@ -118,3 +119,24 @@ jest_test(
+     ],
+     node_modules = "//:node_modules",
+ )
++
++# Bazel's own lcov merger reads only COVERAGE_DIR and overwrites
++# COVERAGE_OUTPUT_FILE, so the jest report must be in COVERAGE_DIR in every mode.
++bazel_merger_jest_test(
++    name = "cov_jest_bazel_merger",
++    testonly = True,
++    bazel_haste_map_module = ":_cov_jest_bazel_haste_map_module",
++    bazel_sequencer = ":_cov_jest_bazel_sequencer",
++    bazel_snapshot_reporter = ":_cov_jest_bazel_snapshot_reporter",
++    bazel_snapshot_resolver = ":_cov_jest_bazel_snapshot_resolver",
++    config = "jest.config.js",
++    data = [
++        "bar.js",
++        "child_report.test.js",
++        "foo.js",
++        "//:node_modules/jest-cli",
++        "//:node_modules/jest-junit",
++    ],
++    enable_runfiles = True,
++    entry_point = ":_cov_jest_jest_entrypoint",
++)
+diff --git a/e2e/coverage/child_report.test.js b/e2e/coverage/child_report.test.js
+new file mode 100644
+index 0000000..0b8433f
+--- /dev/null
++++ b/e2e/coverage/child_report.test.js
+@@ -0,0 +1,14 @@
++const fs = require("fs");
++const path = require("path");
++const foo = require("./foo");
++
++// Stands in for a child process that writes its own report to COVERAGE_DIR.
++test("a child process reports coverage too", () => {
++  if (process.env.COVERAGE_DIR) {
++    fs.writeFileSync(
++      path.join(process.env.COVERAGE_DIR, "child.dat"),
++      "SF:bar.js\nDA:1,1\nLH:1\nLF:1\nend_of_record\n",
++    );
++  }
++  expect(foo).toBeDefined();
++});
+diff --git a/e2e/coverage/test.sh b/e2e/coverage/test.sh
+index 3f907ab..0bb61ef 100755
+--- a/e2e/coverage/test.sh
++++ b/e2e/coverage/test.sh
+@@ -14,6 +14,9 @@ set -o errexit -o nounset -o pipefail
+ #
+ # cov_jest_lib asserts function-level coverage (FNDA) of a js_library dependency,
+ # and cov_jest_no_config asserts coverage for a jest_test with no `config` attr.
++#
++# cov_jest_bazel_merger asserts that Bazel's own merger, which reads only
++# COVERAGE_DIR, keeps the jest report next to the report of a child process.
+ 
+ cd "$(dirname "$0")"
+ 
+@@ -63,6 +66,8 @@ targets=(
+ 	"cov_jest_chdir chdir/half.js"
+ 	"cov_jest_lib bar.js foobar"
+ 	"cov_jest_no_config bar.js"
++	"cov_jest_bazel_merger foo.js"
++	"cov_jest_bazel_merger bar.js"
+ )
+ 
+ for mode in "inline" "split"; do
+diff --git a/jest/tests/bazel_merger_jest_test.bzl b/jest/tests/bazel_merger_jest_test.bzl
+new file mode 100644
+index 0000000..c946b4e
+--- /dev/null
++++ b/jest/tests/bazel_merger_jest_test.bzl
+@@ -0,0 +1,19 @@
++"A jest_test that uses Bazel's own LCOV merger, as a rule that wraps jest_test can"
++
++load("@aspect_rules_js//js:libs.bzl", "js_binary_lib")
++load("//jest/private:jest_test.bzl", "lib")
++
++_attrs = dict(lib.attrs)
++_attrs["_lcov_merger"] = attr.label(
++    executable = True,
++    default = configuration_field(fragment = "coverage", name = "output_generator"),
++    cfg = "exec",
++)
++
++bazel_merger_jest_test = rule(
++    attrs = _attrs,
++    implementation = lib.implementation,
++    fragments = ["coverage"],
++    test = True,
++    toolchains = js_binary_lib.toolchains,
++)
