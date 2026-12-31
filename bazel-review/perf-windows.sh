@@ -21,7 +21,7 @@ build_exe() {
 }
 
 measure() {
-  bz shutdown
+  bazel "${startup[@]}" shutdown
   nproc
   df -h "$out"
   python "$P/../bazel-review/$1" "$out/bazel-base.exe" "$out/bazel-fix.exe" "$out/measure"
