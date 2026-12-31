@@ -1,19 +1,51 @@
 [
-  {"name": "rules_cuda profiler API, ubuntu-24.04", "repo": "bazel-contrib/rules_cuda", "base": "10c90ec396ec756698b929fb45f8213e9a787a33", "script": "nodraft-cuda-profiler-api", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby bundle output base, Ruby 4.0.7, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-output-base", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby bundle output base, Ruby 4.0.7, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-output-base", "os": "macos-15"},
-  {"name": "rules_ruby bundle output base, JRuby, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-output-base-jruby", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby bundle output base, TruffleRuby, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-output-base-truffleruby", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby bundle logs on Windows, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-windows-logs", "os": "windows-2022"},
-  {"name": "rules_ruby gem install shebang, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-shebang", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby gem install shebang, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-shebang", "os": "macos-15"},
-  {"name": "rules_ruby gem install shebang, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-shebang", "os": "windows-2022"},
-  {"name": "rules_ruby ri docs, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-ri-docs", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby ri docs, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-ri-docs", "os": "macos-15"},
-  {"name": "rules_ruby ri docs, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "nodraft-ruby-ri-docs", "os": "windows-2022"},
-  {"name": "rules_swift swift_tools of xcode_swift_toolchain, ubuntu-24.04", "repo": "bazelbuild/rules_swift", "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c", "script": "nodraft-swift-xcode-swift-tools", "os": "ubuntu-24.04"},
-  {"name": "rules_swift swift_tools of xcode_swift_toolchain, macos-15", "repo": "bazelbuild/rules_swift", "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c", "script": "nodraft-swift-xcode-swift-tools", "os": "macos-15"},
-  {"name": "rules_haskell configuration-free outputs, ubuntu-24.04", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "nodraft-haskell-configuration-free", "os": "ubuntu-24.04"},
-  {"name": "rules_haskell configuration-free outputs, windows-2022", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "nodraft-haskell-configuration-free", "os": "windows-2022"},
-  {"name": "rules_js launchers on Windows, windows-2022", "repo": "aspect-build/rules_js", "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f", "script": "nodraft-js-windows-launcher", "os": "windows-2022"}
+  {
+    "name": "apple_support crosstool files once, macos-26",
+    "repo": "bazelbuild/apple_support",
+    "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
+    "script": "apple-host-actions",
+    "os": "macos-26"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, bb runner, windows-2022",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, bb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, bb runner, ubuntu-24.04",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, windows-2022",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, ubuntu-24.04",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "ubuntu-24.04"
+  }
 ]

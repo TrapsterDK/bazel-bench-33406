@@ -1,5 +1,5 @@
 # Sourced. rust_wasm_bindgen_test with a real Firefox 136.0, on the base and with the two fixes:
-#   args: the arguments of geckodriver are quoted
+#   args: the arguments of geckodriver are escaped
 #   home: Firefox gets a home directory it can use
 # `runner` is bb (the runner of this checkout) or hb (the one of hermeticbuild/rules_rust, which has
 # the same interface but no module with browser tests of its own).
@@ -96,16 +96,16 @@ unit_test() {
   fi
   # The old way to join the arguments must fail the test.
   git show HEAD:"$source_file" | grep -q 'args.join(" ").trim().to_string()'
-  sed 's/quote_args(&args)/args.join(" ")/; s/^        \.map(|arg| {$/        .map(|arg| if true { arg.clone() } else {/' \
-    "$source_file" > "$temp/runner.rs"
+  sed 's/if c\.is_whitespace() ||.*{$/if false {/' "$source_file" > "$temp/runner.rs"
+  grep -q 'if false {' "$temp/runner.rs"
   cp "$temp/runner.rs" "$source_file"
   rc=0
   b test --test_output=errors //private:wasm_bindgen_test_runner_test > "$log" 2>&1 || rc=$?
   tail -n 20 "$log" | cut -c1-600
-  if [ "$rc" = 3 ] && grep -q 'quotes_only_args_that_a_shell_would_change' "$log"; then
-    echo "RESULT unit test without quotes: fails as expected"
+  if [ "$rc" = 3 ] && grep -q 'escapes_what_a_shell_would_change' "$log"; then
+    echo "RESULT unit test without escapes: fails as expected"
   else
-    wrong "unit test without quotes: exit $rc"
+    wrong "unit test without escapes: exit $rc"
   fi
 }
 
@@ -148,6 +148,14 @@ windows() {
   if grep -q -- "$lost" "$log"; then wrong "only args: geckodriver still rejects the profile root"; fi
   use args home
   passes "firefox.exe, args and home" firefox
+  # wasm-bindgen before 0.2.102 only splits at white space, so geckodriver gets each `\` twice.
+  # Escape twice to give it the same arguments with the version pinned here.
+  use args home
+  sed -E 's/(profile_root|browser)\.display\(\)\)\);/\1.display().to_string().replace("\\\\", "\\\\\\\\")));/' \
+    "$source_file" > "$temp/runner.rs"
+  [ "$(grep -c 'display().to_string().replace' "$temp/runner.rs")" = 2 ]
+  cp "$temp/runner.rs" "$source_file"
+  passes "firefox.exe, args and home, arguments as before 0.2.102" firefox
   firefox_exe=no
 }
 
