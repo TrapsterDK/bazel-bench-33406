@@ -113,7 +113,7 @@ def main():
                             *args), cwd=workspace, timeout=BUILD_TIMEOUT).returncode
                 seconds = time.monotonic() - start
             log = pathlib.Path(bazel(arm, "info", "server_log")).read_text(errors="replace")
-            ended = sum(map(int, re.findall(r"Ending (\d+) idle worker processes", log)))
+            ended = sum(map(int, re.findall(r"Ended (\d+) idle worker processes", log)))
             bazel(arm, "shutdown")
             return {"exit": code, "seconds": seconds, "lowest_mb": lowest.mb, "ended": ended}
 
