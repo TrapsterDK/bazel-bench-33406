@@ -1,4 +1,4 @@
 [
- {"name": "genquery scope, heap and time, synthetic, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-scope-synthetic", "os": "ubuntu-latest"},
- {"name": "genquery scope, heap and time, intellij-community, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-scope-real", "os": "ubuntu-latest"}
+ {"name": "scalac path mapping, benchmark, linux", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scalac-path-mapping-bench", "os": "ubuntu-24.04"},
+ {"name": "scalac path mapping, tests, linux", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scalac-path-mapping-tests", "os": "ubuntu-24.04"}
 ]
