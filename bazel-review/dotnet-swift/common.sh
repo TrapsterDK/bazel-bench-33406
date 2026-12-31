@@ -17,8 +17,12 @@ b() {
     ${common_flags[@]+"${common_flags[@]}"} "$@"
 }
 
+# swift.sh replaces this on Windows.
+stop_workers() { :; }
+
 use() {
   cd "$root"
+  stop_workers
   git reset -q --hard
   git clean -qfd
   local patch

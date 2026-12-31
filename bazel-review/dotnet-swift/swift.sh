@@ -45,6 +45,20 @@ case $RUNNER_OS in
     )
     ;;
 esac
+# Windows can't delete a running program, so a patch that changes the persistent
+# worker can't be built while the worker of the last build runs.
+if [[ $RUNNER_OS == Windows ]]; then
+  stop_workers() {
+    bazel "${startup[@]}" shutdown --noannounce_rc
+    local _
+    for _ in {1..30}; do
+      tasklist | grep -i '^worker\.exe' >/dev/null || return 0
+      sleep 1
+    done
+    echo "WRONG: worker.exe still runs"
+    exit 1
+  }
+fi
 if [[ $RUNNER_OS == Linux ]]; then
   common_flags+=(--repo_env=CC=clang --//test:apple_build_tests=False)
 fi
