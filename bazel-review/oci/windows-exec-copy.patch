@@ -1,0 +1,316 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+index dd6a8fc0b0b702f68097055e0f345f78706d2e40..6f08170684b73ab82f1844acfcb8f71c2d574247 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -30,6 +30,9 @@ register_toolchains("@zstd_toolchains//:all")
+ jq = use_extension("@jq.bzl//jq:extensions.bzl", "toolchains")
+ use_repo(jq, "jq_toolchains")
+ 
++bazel_lib = use_extension("@aspect_bazel_lib//lib:extensions.bzl", "toolchains")
++use_repo(bazel_lib, "coreutils_toolchains")
++
+ tar = use_extension("@tar.bzl//tar:extensions.bzl", "toolchains")
+ use_repo(tar, "bsd_tar_toolchains")
+ 
+diff --git a/examples/copied_blobs/BUILD.bazel b/examples/copied_blobs/BUILD.bazel
+new file mode 100644
+index 0000000000000000000000000000000000000000..937adf7f06799f0ed65526482079e6898b8203cd
+--- /dev/null
++++ b/examples/copied_blobs/BUILD.bazel
+@@ -0,0 +1,55 @@
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
++load("@rules_oci//oci:defs.bzl", "oci_image")
++load("@tar.bzl", "tar")
++
++write_file(
++    name = "hello",
++    out = "hello.txt",
++    content = ["hello"],
++)
++
++tar(
++    name = "layer",
++    srcs = [":hello"],
++)
++
++oci_image(
++    name = "base",
++    architecture = "amd64",
++    os = "linux",
++    tars = [":layer"],
++)
++
++# image.sh copies blobs on Windows, where cp keeps the read-only attribute of its
++# Bazel input. It must not copy a layer twice, and the config and manifest of the
++# base must stay writable for regctl. The test fakes that cp, and passes image.sh
++# paths that do not work on Windows itself.
++sh_test(
++    name = "copied_blobs_test",
++    srcs = ["copied_blobs_test.bash"],
++    args = [
++        "$(rootpath //oci/private:image.sh)",
++        "$(JQ_BIN)",
++        "$(COREUTILS_BIN)",
++        "$(REGCTL_BIN)",
++        "$(rootpath :base)",
++        "$(rootpath :layer)",
++    ],
++    data = [
++        ":base",
++        ":layer",
++        "//oci/private:image.sh",
++        "@coreutils_toolchains//:resolved_toolchain",
++        "@jq_toolchains//:resolved_toolchain",
++        "@oci_regctl_toolchains//:current_toolchain",
++    ],
++    target_compatible_with = select({
++        "@platforms//os:windows": ["@platforms//:incompatible"],
++        "//conditions:default": [],
++    }),
++    toolchains = [
++        "@coreutils_toolchains//:resolved_toolchain",
++        "@jq_toolchains//:resolved_toolchain",
++        "@oci_regctl_toolchains//:current_toolchain",
++    ],
++)
+diff --git a/examples/copied_blobs/copied_blobs_test.bash b/examples/copied_blobs/copied_blobs_test.bash
+new file mode 100755
+index 0000000000000000000000000000000000000000..95dc4b3cc477e613bcf02bd653fac49c40a49ba3
+--- /dev/null
++++ b/examples/copied_blobs/copied_blobs_test.bash
+@@ -0,0 +1,72 @@
++#!/usr/bin/env bash
++# Runs image.sh in copy mode with a coreutils wrapper whose `cp` keeps a read-only
++# layer read-only, as cp does on Windows, so copying a layer a second time fails.
++# The wrapper rejects a config or manifest: regctl cannot replace a read-only one on
++# Windows, but on Linux and macOS it can, which would hide the problem.
++set -o pipefail -o errexit -o nounset
++
++readonly TEMPLATE="$1"
++readonly JQ="$PWD/${2/external\//../}"
++readonly COREUTILS="$PWD/${3/external\//../}"
++readonly REGCTL="$PWD/${4/external\//../}"
++readonly BASE="$5"
++readonly LAYER="$6"
++
++function jq() {
++    "$JQ" "$@"
++}
++
++function manifest() {
++    jq . "$1/blobs/$(jq -r '.manifests[0].digest | sub(":"; "/")' "$1/index.json")"
++}
++
++digest="$(manifest "$BASE" | jq -r '.layers[0].digest')"
++
++# The check of the repeated layer relies on Bazel outputs being read-only and the
++# test not running as root, who can write to a read-only file.
++readonly SHIM_DIR="$TEST_TMPDIR/shim"
++mkdir -p "$SHIM_DIR"
++# image.sh replaces PATH, so the wrapper only uses sh builtins and coreutils.
++cat >"$SHIM_DIR/coreutils" <<SHIM
++#!/bin/sh
++set -e
++"$COREUTILS" "\$@"
++if [ "\$1" = cp ]; then
++    src=""
++    dest=""
++    for arg in "\$@"; do
++        src="\$dest"
++        dest="\$arg"
++    done
++    case "\$dest" in
++    */blobs/*/${digest#*:}) [ -w "\$src" ] || "$COREUTILS" chmod a-w "\$dest" ;;
++    */blobs/*)
++        echo "regctl cannot replace this copy on Windows: \$dest" >&2
++        exit 1
++        ;;
++    esac
++fi
++SHIM
++chmod +x "$SHIM_DIR/coreutils"
++
++readonly OUTPUT="$TEST_TMPDIR/image"
++readonly SCRIPT="$TEST_TMPDIR/image.sh"
++sed \
++    -e "s#{{jq_path}}#$(dirname "$JQ")#" \
++    -e "s#{{regctl_path}}#$(dirname "$REGCTL")#" \
++    -e "s#{{coreutils_path}}#$SHIM_DIR#" \
++    -e "s#{{output}}#$OUTPUT#" \
++    -e "s#{{treeartifact_symlinks}}#0#" \
++    "$TEMPLATE" >"$SCRIPT"
++chmod +x "$SCRIPT"
++
++readonly DESCRIPTOR="$TEST_TMPDIR/descriptor.json"
++jq -n --arg digest "$digest" --argjson size "$("$COREUTILS" stat -L -c %s "$LAYER")" \
++    '{digest: $digest, diffid: $digest, size: $size, compression: "", history: {created_by: "test"}}' >"$DESCRIPTOR"
++
++"$SCRIPT" "--from=$BASE" "--layer=$LAYER=$DESCRIPTOR" "--layer=$LAYER=$DESCRIPTOR"
++count="$(manifest "$OUTPUT" | jq --arg digest "$digest" '[.layers[] | select(.digest == $digest)] | length')"
++if [[ "$count" != 3 ]]; then
++    echo "expected the layer three times in the manifest, got $count" >&2
++    exit 1
++fi
+diff --git a/oci/private/image.bzl b/oci/private/image.bzl
+index 0a69a2ac1abeb20badee7a521bca2954eb9d29ba..19700978ebf7c7677c75abca91212f2eb0fe1956 100644
+--- a/oci/private/image.bzl
++++ b/oci/private/image.bzl
+@@ -148,7 +148,8 @@ def _oci_image_impl(ctx):
+ 
+     output = ctx.actions.declare_directory(ctx.label.name)
+ 
+-    use_symlinks = bazel_features.rules.permits_treeartifact_uplevel_symlinks
++    # Creating a symlink on Windows needs a privilege that most users do not have.
++    use_symlinks = bazel_features.rules.permits_treeartifact_uplevel_symlinks and not util.is_windows_exec(ctx)
+ 
+     # create the image builder
+     builder = ctx.actions.declare_file("image_%s.sh" % ctx.label.name)
+@@ -177,10 +178,12 @@ def _oci_image_impl(ctx):
+         # reuse given base image
+         args.add(ctx.file.base.path, format = "--from=%s")
+         inputs.append(ctx.file.base)
+-        if use_symlinks:
+-            base_default_info = ctx.attr.base[DefaultInfo]
+-            transitive_inputs.append(base_default_info.default_runfiles.files)
+-            transitive_inputs.append(base_default_info.files)
++
++        # The blobs of the base can be symlinks even if this image gets copies: the
++        # base may have been built on another exec platform.
++        base_default_info = ctx.attr.base[DefaultInfo]
++        transitive_inputs.append(base_default_info.default_runfiles.files)
++        transitive_inputs.append(base_default_info.files)
+     else:
+         # create a scratch base image with given os/arch[/variant]
+         args.add(_platform_str(ctx.attr.os, ctx.attr.architecture, ctx.attr.variant), format = "--scratch=%s")
+@@ -276,7 +279,7 @@ def _oci_image_impl(ctx):
+     return [
+         DefaultInfo(
+             files = depset([output]),
+-            runfiles = ctx.runfiles(transitive_files = depset(transitive = transitive_inputs)),
++            runfiles = ctx.runfiles(transitive_files = depset(transitive = transitive_inputs if use_symlinks else [])),
+         ),
+     ]
+ 
+diff --git a/oci/private/image.sh b/oci/private/image.sh
+index ad112ce4619783d33a4e48d7af67fc2b7b3e87a0..1ec500420e07d73e1b4bcf9580fe92c24a16d020 100644
+--- a/oci/private/image.sh
++++ b/oci/private/image.sh
+@@ -32,6 +32,10 @@ function base_from_scratch() {
+ 
+ function base_from() {
+   local path="$1"
++  local manifest=
++  local layers=
++  manifest="$(jq -r '.manifests[0].digest | sub(":"; "/")' "$path/index.json")"
++  layers="$(jq -r '.layers[]?.digest | sub(":"; "/")' "$path/blobs/$manifest")"
+   # shellcheck disable=SC2045
+   for blob in $(coreutils ls -1 -d "$path/blobs/"*/*); do
+     local relative_to_blobs="${blob#"$path/blobs"}"
+@@ -40,8 +44,12 @@ function base_from() {
+       # Relative path from `output/blobs/sha256/` to `$blob`
+       relative="$(coreutils realpath --relative-to="$OUTPUT/blobs/sha256" "$blob" --no-symlinks)"
+       coreutils ln -s "$relative" "$OUTPUT/blobs/$relative_to_blobs"
+-    else
++    elif [[ "$layers" == *"${relative_to_blobs#/}"* ]]; then
+       coreutils cp --no-preserve=mode "$blob" "$OUTPUT/blobs/$relative_to_blobs"
++    else
++      # On Windows a file made by cp is read-only like its Bazel input, and regctl
++      # cannot replace it when it writes the same config or manifest again.
++      coreutils cat "$blob" >"$OUTPUT/blobs/$relative_to_blobs"
+     fi
+   done
+   coreutils cat "$path/oci-layout" >"$OUTPUT/oci-layout"
+@@ -110,7 +118,9 @@ function add_layer() {
+   if [[ "$USE_TREEARTIFACT_SYMLINKS" == "1" ]]; then
+     relative=$(coreutils realpath --no-symlinks --canonicalize-missing --relative-to="$OUTPUT/blobs/sha256" "$path" )
+     coreutils ln --force --symbolic "$relative" "$output_path"
+-  else
++  elif [[ ! -e "$output_path" ]]; then
++    # A blob that exists has the same content, and on Windows it may be a
++    # read-only copy that cp cannot write to.
+     coreutils cp --no-preserve=mode "$path" "$output_path"
+   fi
+ }
+diff --git a/oci/tests/BUILD.bazel b/oci/tests/BUILD.bazel
+index fb4996ffb3f08c42614a071dec4874e24d904347..58c9f4093b57e0caa234048adc9d20b424bb5b28 100644
+--- a/oci/tests/BUILD.bazel
++++ b/oci/tests/BUILD.bazel
+@@ -1,7 +1,9 @@
+ load("@aspect_bazel_lib//lib:diff_test.bzl", "diff_test")
+ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
+ load("@bazel_skylib//rules:build_test.bzl", "build_test")
++load("//oci:defs.bzl", "oci_image")
+ load(":pull_tests.bzl", "parse_image_test", "parse_www_authenticate_test")
++load(":windows_copy_tests.bzl", "windows_copy_test")
+ 
+ IMAGES_TO_TEST = {
+     "linux/amd64": {
+@@ -86,3 +88,37 @@ build_test(
+ parse_image_test(name = "parse_image_test")
+ 
+ parse_www_authenticate_test(name = "parse_www_authenticate_test")
++
++platform(
++    name = "windows_exec",
++    constraint_values = [
++        "@platforms//os:windows",
++        "@platforms//cpu:x86_64",
++    ],
++)
++
++oci_image(
++    name = "windows_copy_base",
++    architecture = "amd64",
++    os = "linux",
++    tags = ["manual"],
++)
++
++# Stands in for a base with symlinks to its blobs, which are in the runfiles.
++filegroup(
++    name = "windows_copy_base_with_runfiles",
++    srcs = [":windows_copy_base"],
++    data = ["windows_copy_tests.bzl"],
++    tags = ["manual"],
++)
++
++oci_image(
++    name = "windows_copy_image",
++    base = ":windows_copy_base_with_runfiles",
++    tags = ["manual"],
++)
++
++windows_copy_test(
++    name = "windows_copy_test",
++    target_under_test = ":windows_copy_image",
++)
+diff --git a/oci/tests/windows_copy_tests.bzl b/oci/tests/windows_copy_tests.bzl
+new file mode 100644
+index 0000000000000000000000000000000000000000..645906d8409bca652753377fac4af96b4d19e909
+--- /dev/null
++++ b/oci/tests/windows_copy_tests.bzl
+@@ -0,0 +1,25 @@
++"Analysis test that oci_image does not depend on symlinks when the exec platform is Windows"
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _windows_copy_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    # An image is only complete without runfiles if it holds copies of its blobs.
++    target = analysistest.target_under_test(env)
++    runfiles = target[DefaultInfo].default_runfiles.files.to_list()
++    asserts.equals(env, [], [f.short_path for f in runfiles])
++
++    # The base may have symlinks to its blobs, so the action needs its runfiles.
++    actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "OCIImage"]
++    asserts.equals(env, 1, len(actions))
++    inputs = [f.short_path for f in actions[0].inputs.to_list()]
++    asserts.true(env, "oci/tests/windows_copy_tests.bzl" in inputs, "the runfiles of the base are not inputs")
++    return analysistest.end(env)
++
++windows_copy_test = analysistest.make(
++    _windows_copy_test_impl,
++    config_settings = {
++        "//command_line_option:extra_execution_platforms": str(Label("//oci/tests:windows_exec")),
++    },
++)

@@ -1,0 +1,177 @@
+diff --git a/oci/private/BUILD.bazel b/oci/private/BUILD.bazel
+index 785813e944b8e28fb58df47add656b6c80322838..d3bd9a68814c549e3a476d58710f0944625983b8 100644
+--- a/oci/private/BUILD.bazel
++++ b/oci/private/BUILD.bazel
+@@ -50,6 +50,7 @@ bzl_library(
+         "//docs:__pkg__",
+         "//oci:__subpackages__",
+     ],
++    deps = [":util"],
+ )
+ 
+ # package_metadata doesn't have any bzl_library targets
+diff --git a/oci/private/image.bzl b/oci/private/image.bzl
+index 6d14b4a6e26c8b34dc93529089405a18a4edd40c..0a69a2ac1abeb20badee7a521bca2954eb9d29ba 100644
+--- a/oci/private/image.bzl
++++ b/oci/private/image.bzl
+@@ -111,7 +111,7 @@ def _calculate_descriptor(ctx, idx, layer, zstd, jq, coreutils, regctl):
+     args.add(descriptor)
+     args.add(layer.owner)
+     ctx.actions.run(
+-        executable = util.maybe_wrap_launcher_for_windows(ctx, ctx.executable._descriptor_sh),
++        executable = util.maybe_wrap_launcher_for_windows(ctx, ctx.executable._descriptor_sh, name = "_wrap/%s/descriptor_%s" % (ctx.label.name, idx)),
+         inputs = [layer],
+         outputs = [descriptor],
+         arguments = [args],
+@@ -124,6 +124,7 @@ def _calculate_descriptor(ctx, idx, layer, zstd, jq, coreutils, regctl):
+             ]),
+         },
+         tools = [
++            ctx.executable._descriptor_sh,
+             jq.jqinfo.bin,
+             zstd.zstdinfo.binary,
+             coreutils.coreutils_info.bin,
+@@ -248,12 +249,19 @@ def _oci_image_impl(ctx):
+         # This one is for Windows Git MSys
+         action_env["MSYS_NO_PATHCONV"] = "1"
+ 
++    executable = builder
++    arguments = [args]
++    if util.is_windows_exec(ctx):
++        # Not a .bat wrapper: cmd.exe and Bazel do not let the quotes in the JSON of --scratch through.
++        executable = ctx.toolchains["@bazel_tools//tools/sh:toolchain_type"].path
++        arguments = [builder.path, args]
++
+     ctx.actions.run(
+         inputs = depset(inputs, transitive = transitive_inputs),
+-        arguments = [args],
++        arguments = arguments,
+         outputs = [output],
+         env = action_env,
+-        executable = util.maybe_wrap_launcher_for_windows(ctx, builder),
++        executable = executable,
+         tools = [
+             regctl.regctl_info.binary,
+             jq.jqinfo.bin,
+diff --git a/oci/private/image.sh b/oci/private/image.sh
+index d1dd6100dffcb7ccd26477d324aa827f58f6d252..ad112ce4619783d33a4e48d7af67fc2b7b3e87a0 100644
+--- a/oci/private/image.sh
++++ b/oci/private/image.sh
+@@ -44,7 +44,7 @@ function base_from() {
+       coreutils cp --no-preserve=mode "$blob" "$OUTPUT/blobs/$relative_to_blobs"
+     fi
+   done
+-  coreutils cp --no-preserve=mode "$path/oci-layout" "$OUTPUT/oci-layout"
++  coreutils cat "$path/oci-layout" >"$OUTPUT/oci-layout"
+   jq '.manifests[0].annotations["org.opencontainers.image.ref.name"] = "intermediate"' "$path/index.json" >"$OUTPUT/index.json"
+ }
+ 
+diff --git a/oci/private/image_index.bzl b/oci/private/image_index.bzl
+index 3277cbbe0a1d25b1fa5f62429c76696ca270ecbe..0659fc03b093f657cacd51133d7f5e1d12b7c0e7 100644
+--- a/oci/private/image_index.bzl
++++ b/oci/private/image_index.bzl
+@@ -1,5 +1,7 @@
+ "Implementation details for oci_image_index rule"
+ 
++load(":util.bzl", "util")
++
+ _DOC = """Build a multi-architecture OCI compatible container image.
+ 
+ It takes number of `oci_image` targets to create a fat multi-architecture image conforming to [OCI Image Index Specification](https://github.com/opencontainers/image-spec/blob/main/image-index.md).
+@@ -90,7 +92,7 @@ A list of platform targets to build the image for. If specified, only one image
+     "_allowlist_function_transition": attr.label(
+         default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
+     ),
+-}
++} | util.IS_EXEC_PLATFORM_WINDOWS_ATTRS
+ 
+ def _expand_image_to_args(image, expander):
+     args = [
+@@ -134,8 +136,8 @@ def _oci_image_index_impl(ctx):
+         inputs = inputs,
+         arguments = [args],
+         outputs = [output],
+-        executable = launcher,
+-        tools = [jq.jqinfo.bin, coreutils.coreutils_info.bin],
++        executable = util.maybe_wrap_launcher_for_windows(ctx, launcher),
++        tools = [launcher, jq.jqinfo.bin, coreutils.coreutils_info.bin],
+         mnemonic = "OCIIndex",
+         progress_message = "OCI Index %{label}",
+         toolchain = None,
+@@ -150,5 +152,6 @@ oci_image_index = rule(
+     toolchains = [
+         "@jq.bzl//jq/toolchain:type",
+         "@aspect_bazel_lib//lib:coreutils_toolchain_type",
++        "@bazel_tools//tools/sh:toolchain_type",
+     ],
+ )
+diff --git a/oci/private/image_index.sh.tpl b/oci/private/image_index.sh.tpl
+index 080f6b198bcd50b3642cf5df75f97be659849fcb..2ea269c9b1a2617ebc145ddbc769d16e5709f901 100644
+--- a/oci/private/image_index.sh.tpl
++++ b/oci/private/image_index.sh.tpl
+@@ -35,6 +35,13 @@ function copy_blob() {
+     local output_path="$2"
+     local blob_image_relative_path="$3"
+     local dest_path="${output_path}/${blob_image_relative_path}"
++    # Blobs are content addressed, so a blob that is already present came from
++    # an earlier image and has the same content. Copying it again is wasted work
++    # and fails on Windows, where the first copy keeps the read-only attribute
++    # of its Bazel input and so cannot be overwritten.
++    if [[ -e "${dest_path}" ]]; then
++        return
++    fi
+     mkdirp "$("${COREUTILS}" dirname "${dest_path}")"
+     "${COREUTILS}" cp --no-preserve=mode "${image_path}/${blob_image_relative_path}" "${dest_path}"
+ }
+diff --git a/oci/private/util.bzl b/oci/private/util.bzl
+index 8df6e383d3660b003fc79c514a58ddfa2df5b61f..52edbd28d1d6c8ae6a784a566e018bfdc1ee9988 100644
+--- a/oci/private/util.bzl
++++ b/oci/private/util.bzl
+@@ -189,7 +189,7 @@ def _warning(rctx, message):
+         "\033[0;33mWARNING:\033[0m {}".format(message),
+     ], quiet = False)
+ 
+-def _maybe_wrap_launcher_for_windows(ctx, bash_launcher):
++def _maybe_wrap_launcher_for_windows(ctx, bash_launcher, name = None):
+     """Windows cannot directly execute a shell script.
+ 
+     Wrap with a .bat file that executes the shell script with a bash command.
+@@ -201,11 +201,24 @@ def _maybe_wrap_launcher_for_windows(ctx, bash_launcher):
+     - add IS_EXEC_PLATFORM_WINDOWS_ATTRS to the rule attrs
+     - make sure the bash_launcher is in the inputs to the action
+     - @bazel_tools//tools/sh:toolchain_type should appear in the rules toolchains
++
++    Args:
++        ctx: the rule context
++        bash_launcher: the shell script to wrap
++        name: package-relative path of the wrapper, without the .bat extension. Needed when
++            wrapping more than one launcher in a rule instance. Defaults to wrap_<target name>.
++
++    Returns:
++        The launcher to use as the action executable.
+     """
+     if not is_windows_exec(ctx):
+         return bash_launcher
+ 
+-    win_launcher = ctx.actions.declare_file("wrap_%s.bat" % ctx.label.name)
++    win_launcher = ctx.actions.declare_file("%s.bat" % (name or "wrap_" + ctx.label.name))
++    if bash_launcher.path.startswith(win_launcher.dirname + "/"):
++        launcher = "%parent_dir%" + paths.relativize(bash_launcher.path, win_launcher.dirname)
++    else:
++        launcher = bash_launcher.path
+     ctx.actions.write(
+         output = win_launcher,
+         content = r"""@echo off
+@@ -221,10 +234,10 @@ if defined args (
+   set args=!args:\=\\\\!
+   set args=!args:"=\"!
+ )
+-"{bash_bin}" -c "%parent_dir%{launcher} !args!"
++"{bash_bin}" -c "{launcher} !args!"
+ """.format(
+             bash_bin = ctx.toolchains["@bazel_tools//tools/sh:toolchain_type"].path,
+-            launcher = paths.relativize(bash_launcher.path, win_launcher.dirname),
++            launcher = launcher,
+         ),
+         is_executable = True,
+     )
