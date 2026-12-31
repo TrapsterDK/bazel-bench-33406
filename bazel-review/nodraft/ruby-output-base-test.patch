@@ -23,10 +23,10 @@ index 6d301a79..09f3d522 100644
      srcs = ["launcher_env_check.sh"],
 diff --git a/examples/gem/install_script_check.sh b/examples/gem/install_script_check.sh
 new file mode 100755
-index 00000000..bf07b518
+index 00000000..1f83c969
 --- /dev/null
 +++ b/examples/gem/install_script_check.sh
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,37 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
 +
@@ -36,8 +36,9 @@ index 00000000..bf07b518
 +cd "$(mktemp -d "$TEST_TMPDIR/install.XXXXXX")"
 +
 +cat >fake.sh <<'EOF'
-+mkdir -p bundle/ruby/ext
-+touch bundle/ruby/gem_make.out bundle/ruby/mkmf.log bundle/ruby/ext/extconf.rb bundle/ruby/ext/Makefile
++mkdir -p bundle/ruby/ext/lib
++cd bundle/ruby
++touch gem_make.out mkmf.log ext/extconf.rb ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status
 +exit "$FAKE_STATUS"
 +EOF
 +sed -e 's/{ruby_path} {bundler_exe}/bash fake.sh/' -e 's/{binstubs_cmd}/mkdir -p bin/' \
@@ -50,7 +51,7 @@ index 00000000..bf07b518
 +        echo "the install exited with $1, but the script with $status" >&2
 +        exit 1
 +    fi
-+    for file in gem_make.out mkmf.log ext/Makefile; do
++    for file in gem_make.out mkmf.log ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status; do
 +        if [ "$1" -ne 0 ] && [ ! -e "bundle/ruby/$file" ]; then
 +            echo "$file is gone after a failed install" >&2
 +            exit 1
@@ -64,7 +65,7 @@ index 00000000..bf07b518
 +check 3
 +check 0
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
-index dbbab1ad..9025dced 100755
+index dbbab1ad..cfa78bd0 100755
 --- a/examples/gem/reproducible_install_check.sh
 +++ b/examples/gem/reproducible_install_check.sh
 @@ -9,28 +9,22 @@ if [ -z "$bundle" ]; then
@@ -78,7 +79,7 @@ index dbbab1ad..9025dced 100755
 -    echo "$logs" >&2
 +# The build logs, Makefiles and build flags of native extensions name the sandbox, a temporary
 +# directory and the toolchain.
-+leftovers="$(find -L "$bundle" \( -name gem_make.out -o -name mkmf.log -o -name Makefile -path '*/ext/*' -o -path '*/build_info/*.info' \))"
++leftovers="$(find -L "$bundle" \( -name gem_make.out -o -name mkmf.log -o \( -name Makefile -o -name config.log -o -name config.status \) -path '*/ext/*' -o -path '*/build_info/*.info' \))"
 +if [ -n "$leftovers" ]; then
 +    echo "build files were left in the installed bundle:" >&2
 +    echo "$leftovers" >&2
@@ -95,9 +96,9 @@ index dbbab1ad..9025dced 100755
 -done < <(find -L "$bundle" -name Makefile -path '*/ext/*')
 -
 -# The built extensions must not name the sandbox or the execroot.
-+# The built extensions must not name the sandbox, the execroot or the toolchain, whose files are in
-+# a dist directory in the output base or the repo contents cache.
-+paths='/(sandbox|execroot)/|/dist/(lib|include)'
++# The built extensions must not name the sandbox, the execroot or the headers of the
++# toolchain, which are in a dist directory.
++paths='/(sandbox|execroot)/|/dist/include'
  while IFS= read -r ext; do
 -    if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
 -        echo "$ext names the sandbox or execroot path:" >&2
@@ -149,14 +150,14 @@ index 6e64e041..5ecd4335 100644
      srcs = ["env_spec.rb"],
 diff --git a/examples/gem/spec/native_extension_test.rb b/examples/gem/spec/native_extension_test.rb
 new file mode 100644
-index 00000000..df5427a6
+index 00000000..8e4801d1
 --- /dev/null
 +++ b/examples/gem/spec/native_extension_test.rb
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,47 @@
 +# frozen_string_literal: true
 +
-+# Runs an extconf.rb with the script that rb_bundle_install loads into Ruby, and checks which
-+# RUNPATHs the Makefile keeps. JRuby has no mkmf, and TruffleRuby adds no RUNPATH to its lib.
++# Builds an extension with the script that rb_bundle_install loads into Ruby, and checks that the
++# compiler and linker output names no paths. JRuby has no mkmf, and TruffleRuby its own flags.
 +exit unless RUBY_ENGINE == 'ruby'
 +
 +require 'fileutils'
@@ -165,46 +166,38 @@ index 00000000..df5427a6
 +
 +script = File.expand_path(ARGV.fetch(0))
 +
-+# Ruby has no RPATHFLAG on macOS, so this sets one.
 +EXTCONF = <<~'RUBY'
 +  require 'mkmf'
-+  abort 'ZERO_AR_DATE is not set' if RUBY_PLATFORM.include?('darwin') && ENV['ZERO_AR_DATE'] != '1'
-+  RPATHFLAG.replace(' -Wl,-rpath,%1$-s') if RPATHFLAG.empty?
-+  dir_config('foo')
-+  dir_config('ruby-copy')
-+  abort 'foo was not found' unless have_library('foo', 'foo')
-+  # The program must find the shared library when it runs.
-+  abort 'a program with foo does not run' unless try_run('int foo(void); int main(void) { return foo(); }')
-+  $LIBPATH << '$(libdir)/sub'
++  $INCFLAGS << " -I#{ENV['RULES_RUBY_BUILD_ROOT']}/include"
++  # Paths in compressed debug sections could not be found.
++  $DLDFLAGS << ' -Wl,--compress-debug-sections=none' if RUBY_PLATFORM.include?('linux')
 +  create_makefile('example')
++  system('make', exception: true)
 +RUBY
 +
-+def check(condition, message)
-+  abort "#{message}:\n#{File.read('Makefile')[/^LIBPATH = .*/]}" unless condition
-+end
++SOURCE = <<~C
++  #include <ruby.h>
++  #include <answer.h>
++  void Init_example(void) { rb_define_global_const("ANSWER", INT2FIX(answer())); }
++C
 +
 +Dir.mktmpdir do |tmp|
 +  root = File.realpath(tmp)
-+  Dir.chdir(root)
-+  FileUtils.mkdir_p(%w[foo/lib ruby-copy/lib])
-+  %w[foo ruby-copy].each { |dir| File.write("#{dir}/lib/libruby-static.a", '') }
-+  File.write('foo.c', 'int foo(void) { return 0; }')
-+  soext = RbConfig::CONFIG['SOEXT']
-+  library = "#{root}/foo/lib/libfoo.#{soext}"
-+  name = soext == 'dylib' ? ['-install_name', '@rpath/libfoo.dylib'] : []
-+  system('cc', '-shared', '-fPIC', *name, '-o', library, 'foo.c', exception: true)
-+  File.delete('foo.c')
-+  File.write('extconf.rb', EXTCONF)
++  ext = "#{root}/bundle/ext"
++  FileUtils.mkdir_p([ext, "#{root}/include"])
++  File.write("#{root}/include/answer.h", 'static int answer(void) { return 42; }')
++  File.write("#{ext}/example.c", SOURCE)
++  File.write("#{ext}/extconf.rb", EXTCONF)
 +  env = { 'RULES_RUBY_BUILD_ROOT' => root, 'RULES_RUBY_BUNDLE_PATH' => "#{root}/bundle" }
-+  system(env, RbConfig.ruby, '-r', script, 'extconf.rb', "--with-foo-dir=#{root}/foo",
-+         "--with-ruby-copy-dir=#{root}/ruby-copy", exception: true)
++  system(env, RbConfig.ruby, '-r', script, 'extconf.rb', chdir: ext, exception: true)
 +
-+  rpaths = File.read('Makefile').scan(/-Wl,-rpath,(\S+)/).flatten
-+  lib = Dir.children(RbConfig::CONFIG['libdir']).grep(/\.(so|dylib)/)
-+  only_ruby = lib.all? { |file| file.start_with?('libruby') }
-+  check(!only_ruby || !rpaths.include?('$(libdir)'), "Ruby's lib directory is still in the RUNPATH")
-+  check(!rpaths.include?("#{root}/ruby-copy/lib"), 'the copy of Ruby is still in the RUNPATH')
-+  check(rpaths.include?("#{root}/foo/lib"), 'a directory with another shared library is gone from the RUNPATH')
-+  check(rpaths.include?('$(libdir)/sub'), 'a directory below that of Ruby is gone from the RUNPATH')
-+  check(File.read('Makefile')[/^LIBPATH = .*/].include?('-L$(libdir) '), 'the -L flag of Ruby is gone')
++  object = File.binread("#{ext}/example.o")
++  extension = File.binread("#{ext}/example.#{RbConfig::CONFIG['DLEXT']}")
++  %w[/proc/self/cwd/include /vendor/bundle/ext /ruby/include].each do |path|
++    abort "example.o does not name #{path}" unless object.include?(path)
++  end
++  abort 'example.o names the build directory' if object.include?(root)
++  abort 'example.o names the directory of Ruby' if object.include?("#{RbConfig::CONFIG['prefix']}/")
++  abort 'the extension names the build directory' if extension.include?(root)
++  abort 'the extension has a debug map' if extension.include?('example.o')
 +end

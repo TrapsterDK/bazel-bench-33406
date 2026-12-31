@@ -36,10 +36,10 @@ index 09f3d522..8b42ad72 100644
  
  sh_test(
 diff --git a/examples/gem/install_script_check.sh b/examples/gem/install_script_check.sh
-index bf07b518..c24ca539 100755
+index 1f83c969..88e4cccf 100755
 --- a/examples/gem/install_script_check.sh
 +++ b/examples/gem/install_script_check.sh
-@@ -6,17 +6,38 @@ set -euo pipefail
+@@ -6,18 +6,39 @@ set -euo pipefail
  template="$PWD/$1"
  cd "$(mktemp -d "$TEST_TMPDIR/install.XXXXXX")"
  
@@ -53,8 +53,8 @@ index bf07b518..c24ca539 100755
 +        # Bazel makes the output directories before the action.
 +        mkdir bin
 +        cat >fake.cmd <<'EOF'
-+@if not exist bundle\ruby\ext mkdir bundle\ruby\ext
-+@for %%F in (gem_make.out mkmf.log ext\extconf.rb ext\Makefile) do @echo x>bundle\ruby\%%F
++@if not exist bundle\ruby\ext\lib mkdir bundle\ruby\ext\lib
++@for %%F in (gem_make.out mkmf.log ext\extconf.rb ext\Makefile ext\lib\Makefile ext\lib\config.log ext\lib\config.status) do @echo x>bundle\ruby\%%F
 +@exit /b %FAKE_STATUS%
 +EOF
 +        ;;
@@ -64,8 +64,9 @@ index bf07b518..c24ca539 100755
 +        script=install.sh
 +        run=(bash "$script")
 +        cat >fake.sh <<'EOF'
- mkdir -p bundle/ruby/ext
- touch bundle/ruby/gem_make.out bundle/ruby/mkmf.log bundle/ruby/ext/extconf.rb bundle/ruby/ext/Makefile
+ mkdir -p bundle/ruby/ext/lib
+ cd bundle/ruby
+ touch gem_make.out mkmf.log ext/extconf.rb ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status
  exit "$FAKE_STATUS"
  EOF
 -sed -e 's/{ruby_path} {bundler_exe}/bash fake.sh/' -e 's/{binstubs_cmd}/mkdir -p bin/' \
@@ -83,7 +84,7 @@ index bf07b518..c24ca539 100755
          echo "the install exited with $1, but the script with $status" >&2
          exit 1
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
-index 9025dced..589c73d0 100755
+index cfa78bd0..5d279a84 100755
 --- a/examples/gem/reproducible_install_check.sh
 +++ b/examples/gem/reproducible_install_check.sh
 @@ -18,6 +18,11 @@ if [ -n "$leftovers" ]; then
@@ -95,6 +96,6 @@ index 9025dced..589c73d0 100755
 +    MINGW* | MSYS*) exit 0 ;;
 +esac
 +
- # The built extensions must not name the sandbox, the execroot or the toolchain, whose files are in
- # a dist directory in the output base or the repo contents cache.
- paths='/(sandbox|execroot)/|/dist/(lib|include)'
+ # The built extensions must not name the sandbox, the execroot or the headers of the
+ # toolchain, which are in a dist directory.
+ paths='/(sandbox|execroot)/|/dist/include'

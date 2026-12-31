@@ -1,19 +1,18 @@
 diff --git a/ruby/private/bundle_install/bundle_install.cmd.tpl b/ruby/private/bundle_install/bundle_install.cmd.tpl
-index 789a0531..ea0ed497 100644
+index 789a0531..dbc787ce 100644
 --- a/ruby/private/bundle_install/bundle_install.cmd.tpl
 +++ b/ruby/private/bundle_install/bundle_install.cmd.tpl
-@@ -3,6 +3,16 @@
+@@ -3,6 +3,15 @@
  {env}
  
  {ruby_path} {bundler_exe} install --standalone --local {extra_args}
 +if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
 +
-+rem The build logs and the extension Makefiles name the output base and a random temporary directory.
-+rem mkmf writes each Makefile next to its extconf.rb; nothing reads it after the build.
++rem These name the output base and a random temporary directory. Only a build reads them.
 +set "bundle_dir=%CD%\{bundle_path}"
 +set "bundle_dir=%bundle_dir:/=\%"
 +for /r "%bundle_dir%" %%G in (gem_make.out mkmf.log) do if exist "%%G" del "%%G"
-+for /r "%bundle_dir%" %%G in (extconf.rb) do if exist "%%G" if exist "%%~dpGMakefile" del "%%~dpGMakefile"
++for /r "%bundle_dir%" %%G in (extconf.rb) do if exist "%%G" del /s /q "%%~dpGMakefile" "%%~dpGconfig.log" "%%~dpGconfig.status" >nul 2>&1
 +
 +rem Last, as the exit code of this command is the exit code of the script.
  {binstubs_cmd}

@@ -1,8 +1,8 @@
 diff --git a/ruby/private/bundle_install.bzl b/ruby/private/bundle_install.bzl
-index bd7c69aa..2650c2c0 100644
+index bd7c69aa..fd43ea3d 100644
 --- a/ruby/private/bundle_install.bzl
 +++ b/ruby/private/bundle_install.bzl
-@@ -11,7 +11,8 @@ load(
+@@ -11,16 +11,20 @@ load(
      _to_rlocation_path = "to_rlocation_path",
  )
  
@@ -10,9 +10,11 @@ index bd7c69aa..2650c2c0 100644
 +# Loaded into every Ruby the install starts: maps the sandbox, output and
 +# toolchain paths out of compiler output.
  REPRODUCIBLE_PATHS_RB = """require "rbconfig"
- require "shellwords"
- require "tmpdir"
-@@ -21,6 +22,11 @@ unless root.empty?
+-require "shellwords"
+-require "tmpdir"
+ root = ENV["RULES_RUBY_BUILD_ROOT"].to_s
+ unless root.empty?
+   config = RbConfig::MAKEFILE_CONFIG
    config["RULES_RUBY_BUILD_ROOT"] = root
    config["RULES_RUBY_BUNDLE_PATH"] = ENV["RULES_RUBY_BUNDLE_PATH"]
    maps = ["$(RULES_RUBY_BUILD_ROOT)=/proc/self/cwd", "$(RULES_RUBY_BUNDLE_PATH)=/vendor/bundle"]
@@ -24,43 +26,27 @@ index bd7c69aa..2650c2c0 100644
    %w[CC CXX].each do |name|
      key = "RULES_RUBY_#{name}_FLAGS"
      unless ENV.key?(key)
-@@ -42,7 +48,9 @@ unless root.empty?
- 
-   # Mach-O linkers record the absolute path of every object file (the debug map)
-   # in the extension. -ffile-prefix-map does not reach it; -oso_prefix does.
-+  # They also record its modification time, unless ZERO_AR_DATE is set.
-   if RbConfig::CONFIG["host_os"].to_s.include?("darwin")
-+    ENV["ZERO_AR_DATE"] = "1"
-     cc = RbConfig::CONFIG["CC"].to_s
-     flag = "-Wl,-oso_prefix,#{root}/"
-     ok = Dir.mktmpdir do |dir|
-@@ -50,6 +58,24 @@ unless root.empty?
-     end
-     config["DLDFLAGS"] = "#{config["DLDFLAGS"]} #{flag}" if ok
+@@ -40,16 +44,8 @@ unless root.empty?
+     config[name] = "#{config[name]} #{ENV[key]}" unless ENV[key].empty?
    end
-+
-+  # A RUNPATH to Ruby's own lib directory names the output base or the sandbox. The Ruby that
-+  # loads an extension has libruby already, so this drops the entry, unless the directory has other
-+  # shared libraries. Only from the Makefile: programs that extconf.rb runs can need it.
-+  module MakeMakefile; end
-+  MakeMakefile.prepend(Module.new do
-+    def create_makefile(*)
-+      created = super
-+      makefile = File.binread("Makefile").gsub(/ ?-Wl,-rpath,(\\S+)/) do |entry|
-+        dir = RbConfig.expand($1.dup)
-+        files = Dir.exist?(dir) ? Dir.children(dir) : []
-+        libruby, others = files.partition { |file| file.start_with?("libruby") }
-+        libruby.any? && others.grep(/\\.(so|dylib)(\\.|\\z)/).empty? ? "" : entry
-+      end
-+      File.binwrite("Makefile", makefile)
-+      created
-+    end
-+  end)
+ 
+-  # Mach-O linkers record the absolute path of every object file (the debug map)
+-  # in the extension. -ffile-prefix-map does not reach it; -oso_prefix does.
+-  if RbConfig::CONFIG["host_os"].to_s.include?("darwin")
+-    cc = RbConfig::CONFIG["CC"].to_s
+-    flag = "-Wl,-oso_prefix,#{root}/"
+-    ok = Dir.mktmpdir do |dir|
+-      !cc.empty? && system("echo 'int main(void){return 0;}' | #{cc} #{flag} -x c -o #{Shellwords.escape("#{dir}/probe")} -", out: File::NULL, err: File::NULL)
+-    end
+-    config["DLDFLAGS"] = "#{config["DLDFLAGS"]} #{flag}" if ok
+-  end
++  # The debug map of a Mach-O extension names each object file and when it was written.
++  config["DLDFLAGS"] = "#{config["DLDFLAGS"]} -Wl,-S" if RbConfig::CONFIG["host_os"].to_s.include?("darwin")
  end
  """
  
 diff --git a/ruby/private/bundle_install/bundle_install.sh.tpl b/ruby/private/bundle_install/bundle_install.sh.tpl
-index 98b4a91c..a609fec4 100644
+index 98b4a91c..1d39be73 100644
 --- a/ruby/private/bundle_install/bundle_install.sh.tpl
 +++ b/ruby/private/bundle_install/bundle_install.sh.tpl
 @@ -14,11 +14,15 @@ install_status=$?
@@ -76,43 +62,55 @@ index 98b4a91c..a609fec4 100644
 -exit "$binstubs_status"
 +if [ "$binstubs_status" -ne 0 ]; then exit "$binstubs_status"; fi
 +
-+# The build logs and the extension Makefiles name the sandbox, a random temporary directory and
-+# the Ruby toolchain. mkmf writes each Makefile next to its extconf.rb; nothing reads it after the build.
++# These name the sandbox, a random temporary directory and the Ruby toolchain. Only a build reads them.
 +find "{bundle_path}" \( -name gem_make.out -o -name mkmf.log \) -delete
-+find "{bundle_path}" -name extconf.rb | while IFS= read -r extconf; do rm -f "${extconf%/*}/Makefile"; done
-+# The build flags of each gem, such as the --with-libyaml-dir of psych. Only a rebuild reads them.
++find "{bundle_path}" -name extconf.rb | while IFS= read -r extconf; do
++  find "${extconf%/*}" \( -name Makefile -o -name config.log -o -name config.status \) -delete
++done
 +rm -f "{bundle_path}"/*/*/build_info/*.info
  
  # vim: ft=bash
+diff --git a/ruby/tests/BUILD b/ruby/tests/BUILD
+index 514b36f4..cf11ee92 100644
+--- a/ruby/tests/BUILD
++++ b/ruby/tests/BUILD
+@@ -1,4 +1,3 @@
+-load(":bundle_install_tests.bzl", "bundle_install_test_suite")
+ load(":download_tests.bzl", "download_test_suite")
+ load(":jars_downloader_tests.bzl", "jars_downloader_test_suite")
+ load(":repository_proxy_tests.bzl", "repository_proxy_test_suite")
+@@ -14,5 +13,3 @@ utils_test_suite()
+ toolchain_selection_test_suite()
+ 
+ download_test_suite()
+-
+-bundle_install_test_suite()
 diff --git a/ruby/tests/bundle_install_tests.bzl b/ruby/tests/bundle_install_tests.bzl
-index f3a4eb09..b631f517 100644
+deleted file mode 100644
+index f3a4eb09..00000000
 --- a/ruby/tests/bundle_install_tests.bzl
-+++ b/ruby/tests/bundle_install_tests.bzl
-@@ -16,8 +16,27 @@ def _reproducible_paths_quotes_probe_path_test_impl(ctx):
- 
- reproducible_paths_quotes_probe_path_test = unittest.make(_reproducible_paths_quotes_probe_path_test_impl)
- 
-+def _reproducible_paths_maps_paths_test_impl(ctx):
-+    env = unittest.begin(ctx)
-+
-+    # The extensions of examples/gem name no paths even without these flags, so check the flags here.
-+    for text in [
-+        '"$(RULES_RUBY_BUILD_ROOT)=/proc/self/cwd"',
-+        '"$(RULES_RUBY_BUNDLE_PATH)=/vendor/bundle"',
-+        '"$(RULES_RUBY_PREFIX)=/ruby"',
-+        'maps.map { |m| "-ffile-prefix-map=#{m}" }',
-+        'maps.map { |m| "-fdebug-prefix-map=#{m}" }',
-+        'config[name] = "#{config[name]} #{ENV[key]}"',
-+    ]:
-+        asserts.true(env, text in REPRODUCIBLE_PATHS_RB, text + " is missing")
-+
-+    return unittest.end(env)
-+
-+reproducible_paths_maps_paths_test = unittest.make(_reproducible_paths_maps_paths_test_impl)
-+
- def bundle_install_test_suite():
-     unittest.suite(
-         "bundle_install_tests",
-+        reproducible_paths_maps_paths_test,
-         reproducible_paths_quotes_probe_path_test,
-     )
++++ /dev/null
+@@ -1,23 +0,0 @@
+-"""Unit tests for bundle_install."""
+-
+-load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+-load("//ruby/private:bundle_install.bzl", "REPRODUCIBLE_PATHS_RB")
+-
+-def _reproducible_paths_quotes_probe_path_test_impl(ctx):
+-    env = unittest.begin(ctx)
+-
+-    # The temporary directory may contain spaces, so the probe output path must
+-    # be shell-escaped before it is interpolated into the compiler command.
+-    asserts.true(env, 'require "shellwords"' in REPRODUCIBLE_PATHS_RB)
+-    asserts.true(env, '-o #{Shellwords.escape("#{dir}/probe")} -' in REPRODUCIBLE_PATHS_RB)
+-    asserts.false(env, "-o #{dir}/probe" in REPRODUCIBLE_PATHS_RB)
+-
+-    return unittest.end(env)
+-
+-reproducible_paths_quotes_probe_path_test = unittest.make(_reproducible_paths_quotes_probe_path_test_impl)
+-
+-def bundle_install_test_suite():
+-    unittest.suite(
+-        "bundle_install_tests",
+-        reproducible_paths_quotes_probe_path_test,
+-    )
