@@ -1,5 +1,5 @@
 [
- {"name": "contents cache free space, windows", "repo": "TrapsterDK/bazel", "base": "8157aa3d957ad7cb2ae65943b05b898f80b38e5e", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
- {"name": "contents cache free space, macos", "repo": "TrapsterDK/bazel", "base": "dcf47dbf17ed8c5e5309bbc1c8b8f3c315a76253", "script": "contents-cache-macos-vendor", "os": "macos-15"},
- {"name": "contents cache free space, linux", "repo": "TrapsterDK/bazel", "base": "dcf47dbf17ed8c5e5309bbc1c8b8f3c315a76253", "script": "contents-cache-linux", "os": "ubuntu-22.04"}
+ {"name": "contents cache free space, windows", "repo": "TrapsterDK/bazel", "base": "168c505366e41b5789392a248c3c19aa9293fcd0", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
+ {"name": "contents cache free space, macos", "repo": "TrapsterDK/bazel", "base": "747930b39940275a5323a6d291056d76393d3f64", "script": "contents-cache-macos-vendor", "os": "macos-15"},
+ {"name": "contents cache free space, linux", "repo": "TrapsterDK/bazel", "base": "747930b39940275a5323a6d291056d76393d3f64", "script": "contents-cache-linux", "os": "ubuntu-22.04"}
 ]
