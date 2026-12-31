@@ -1,0 +1,280 @@
+diff --git a/haskell/cabal.bzl b/haskell/cabal.bzl
+index bf406114..331e79eb 100644
+--- a/haskell/cabal.bzl
++++ b/haskell/cabal.bzl
+@@ -155,6 +155,8 @@ def _cabal_toolchain_info(hs, cc, workspace_name, runghc):
+         cc = cc.tools.cc.executable.path,
+         ld = cc.tools.ld,
+         strip = cc.tools.strip,
++        otool = cc.tools.otool if hs.toolchain.is_darwin else None,
++        install_name_tool = cc.tools.install_name_tool if hs.toolchain.is_darwin else None,
+         is_windows = hs.toolchain.is_windows,
+         workspace = workspace_name,
+         ghc_cc_args = ghc_cc_program_args(hs, "$CC", "$LD"),
+@@ -268,15 +270,6 @@ def _prepare_cabal_inputs(
+     ]
+     extra_args = ["--flags=" + " ".join(flags)]
+ 
+-    if hs.toolchain.is_darwin:
+-        # assume `otool` and `install_name_tool` are available at the same location as `ar`
+-        ar_bindir = paths.dirname(cc.tools.ar)
+-
+-        extra_args.append("--ghc-option=-pgmotool=" + paths.join(ar_bindir, "otool"))
+-        extra_args.append("--ghc-option=-pgminstall_name_tool=" + paths.join(ar_bindir, "install_name_tool"))
+-        extra_args.append("--haddock-option=--optghc=-pgmotool=" + paths.join(ar_bindir, "otool"))
+-        extra_args.append("--haddock-option=--optghc=-pgminstall_name_tool=" + paths.join(ar_bindir, "install_name_tool"))
+-
+     ghc_version = [int(x) for x in hs.toolchain.version.split(".")]
+     if dynamic_file:
+         # See Note [No PIE when linking] in haskell/private/actions/link.bzl
+diff --git a/haskell/cc.bzl b/haskell/cc.bzl
+index 7e48beac..38bc95fc 100644
+--- a/haskell/cc.bzl
++++ b/haskell/cc.bzl
+@@ -17,6 +17,7 @@ load(
+     "HaskellInfo",
+ )
+ load(":private/cc_libraries.bzl", "deps_HaskellCcLibrariesInfo", "get_cc_libraries")
++load(":private/path_utils.bzl", "darwin_tool")
+ 
+ CcInteropInfo = provider(
+     doc = "Information needed for interop with cc rules.",
+@@ -138,9 +139,10 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+     # TODO: remove this if Bazel fixes its behavior.
+     # Upstream ticket: https://github.com/bazelbuild/bazel/issues/5127.
+     ar = tools["ar"]
+-    if paths.basename(ar) == "libtool":
+-        # assume `ar` is available at the same place
+-        tools["ar"] = paths.join(paths.dirname(ar), "ar")
++    if paths.basename(ar) in ["libtool", "llvm-libtool-darwin"]:
++        tools["ar"] = darwin_tool(ar, "ar")
++    tools["otool"] = darwin_tool(ar, "otool")
++    tools["install_name_tool"] = darwin_tool(ar, "install_name_tool")
+ 
+     env = {}
+     if hs_toolchain.is_darwin:
+diff --git a/haskell/experimental/private/module.bzl b/haskell/experimental/private/module.bzl
+index e94f2bd2..89f33382 100644
+--- a/haskell/experimental/private/module.bzl
++++ b/haskell/experimental/private/module.bzl
+@@ -295,11 +295,8 @@ def _build_haskell_module(
+     args.add_all(user_ghcopts)
+ 
+     if hs.toolchain.is_darwin:
+-        # assume `otool` and `install_name_tool` are available at the same location as `ar`
+-        ar_bindir = paths.dirname(cc.tools.ar)
+-
+-        args.add(paths.join(ar_bindir, "otool"), format = "-pgmotool=%s")
+-        args.add(paths.join(ar_bindir, "install_name_tool"), format = "-pgminstall_name_tool=%s")
++        args.add(cc.tools.otool, format = "-pgmotool=%s")
++        args.add(cc.tools.install_name_tool, format = "-pgminstall_name_tool=%s")
+ 
+     if plugin_infos and not enable_th:
+         # For #1681. These suppresses bogus warnings about missing libraries which
+diff --git a/haskell/private/actions/compile.bzl b/haskell/private/actions/compile.bzl
+index 778e2179..04996510 100644
+--- a/haskell/private/actions/compile.bzl
++++ b/haskell/private/actions/compile.bzl
+@@ -128,12 +128,9 @@ def _compilation_defaults(
+     compile_flags += user_compile_flags
+ 
+     if hs.toolchain.is_darwin:
+-        # assume `otool` and `install_name_tool` are available at the same location as `ar`
+-        ar_bindir = paths.dirname(cc.tools.ar)
+-
+         compile_flags += [
+-            "-pgmotool=" + paths.join(ar_bindir, "otool"),
+-            "-pgminstall_name_tool=" + paths.join(ar_bindir, "install_name_tool"),
++            "-pgmotool=" + cc.tools.otool,
++            "-pgminstall_name_tool=" + cc.tools.install_name_tool,
+         ]
+ 
+     package_ids = []
+diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
+index 7443028b..b7dc74ce 100644
+--- a/haskell/private/actions/link.bzl
++++ b/haskell/private/actions/link.bzl
+@@ -135,11 +135,8 @@ def link_binary(
+         args.add("-prof")
+ 
+     if hs.toolchain.is_darwin:
+-        # assume `otool` and `install_name_tool` are available at the same location as `ar`
+-        ar_bindir = paths.dirname(cc.tools.ar)
+-
+-        args.add(paths.join(ar_bindir, "otool"), format = "-pgmotool=%s")
+-        args.add(paths.join(ar_bindir, "install_name_tool"), format = "-pgminstall_name_tool=%s")
++        args.add(cc.tools.otool, format = "-pgmotool=%s")
++        args.add(cc.tools.install_name_tool, format = "-pgminstall_name_tool=%s")
+ 
+     args.add_all(hs.toolchain.ghcopts)
+     args.add_all(compiler_flags)
+@@ -398,11 +395,8 @@ def link_library_dynamic(hs, cc, posix, dep_info, extra_srcs, object_files, my_p
+     args.add_all(["-shared", "-dynamic"])
+ 
+     if hs.toolchain.is_darwin:
+-        # assume `otool` and `install_name_tool` are available at the same location as `ar`
+-        ar_bindir = paths.dirname(cc.tools.ar)
+-
+-        args.add(paths.join(ar_bindir, "otool"), format = "-pgmotool=%s")
+-        args.add(paths.join(ar_bindir, "install_name_tool"), format = "-pgminstall_name_tool=%s")
++        args.add(cc.tools.otool, format = "-pgmotool=%s")
++        args.add(cc.tools.install_name_tool, format = "-pgminstall_name_tool=%s")
+ 
+     args.add_all(hs.toolchain.ghcopts)
+     args.add_all(compiler_flags)
+diff --git a/haskell/private/cabal_wrapper.py b/haskell/private/cabal_wrapper.py
+index 61a3d630..33ae45ee 100755
+--- a/haskell/private/cabal_wrapper.py
++++ b/haskell/private/cabal_wrapper.py
+@@ -23,6 +23,8 @@
+ #     , "ar": string                   # path to ar
+ #     , "cc": string                   # path to cc
+ #     , "strip": string                # path to strip
++#     , "otool": string                # path to otool, only on macOS
++#     , "install_name_tool": string    # path to install_name_tool, only on macOS
+ #     , "is_windows": boolean          # this is a windows build
+ #     , "workspace": string            # workspace name
+ #     , "ghc_cc_args":  list of string # cc flags for ghc
+@@ -319,6 +321,12 @@ with mkdtemp(distdir_prefix()) as distdir, init_deps_db() as deps_package_db:
+     if not deps_package_db:
+         path_args.extend(["--package-db=" + os.path.dirname(db) for db in deps_package_databases])
+     path_args = [ arg.replace("=", "=" + cfg_execroot + "/") for arg in path_args ]
++    darwin_args = [
++        option + "-pgm" + tool + "=" + os.path.join(cfg_execroot, toolchain_info[tool])
++        for option in ["--ghc-option=", "--haddock-option=--optghc="]
++        for tool in ["otool", "install_name_tool"]
++        if toolchain_info[tool]
++    ]
+     if deps_package_db:
+         path_args.append("--package-db={}".format(deps_package_db))
+ 
+@@ -363,6 +371,7 @@ with mkdtemp(distdir_prefix()) as distdir, init_deps_db() as deps_package_db:
+         "--package-db=clear", \
+         "--package-db=global", \
+         ] + \
++        darwin_args + \
+         extra_args + \
+         path_args +\
+         [ "--package-db=" + package_database ], # This arg must come last.
+diff --git a/haskell/private/cc_wrapper.bzl b/haskell/private/cc_wrapper.bzl
+index 7cb8bffa..271b069d 100644
+--- a/haskell/private/cc_wrapper.bzl
++++ b/haskell/private/cc_wrapper.bzl
+@@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_common")
+ load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
+ load("@rules_python//python:defs.bzl", "py_binary")
+ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
++load(":private/path_utils.bzl", "darwin_tool")
+ 
+ # Note [On configuring the cc_wrapper]
+ # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+@@ -64,6 +65,8 @@ def _cc_wrapper_impl(ctx):
+             "{:workspace:}": ctx.workspace_name,
+             "{:platform:}": ctx.attr.platform,
+             "{:bindir:}": paths.dirname(ar),
++            "{:otool:}": darwin_tool(ar, "otool"),
++            "{:install_name_tool:}": darwin_tool(ar, "install_name_tool"),
+         },
+     )
+     return [DefaultInfo(
+diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
+index 9379a215..0d45af7b 100644
+--- a/haskell/private/cc_wrapper.py.tpl
++++ b/haskell/private/cc_wrapper.py.tpl
+@@ -89,10 +89,12 @@ WORKSPACE = "{:workspace:}"
+ CC = os.environ.get("CC_WRAPPER_CC_PATH", "{:cc:}")
+ PLATFORM = os.environ.get("CC_WRAPPER_PLATFORM", "{:platform:}")
+ CPU = os.environ.get("CC_WRAPPER_CPU", "{:cpu:}")
+-INSTALL_NAME_TOOL = "{:bindir:}/install_name_tool"
++# Relative paths are below the execroot, which Cabal builds leave.
++EXEC_ROOT = os.environ.get("RULES_HASKELL_EXEC_ROOT", "")
++INSTALL_NAME_TOOL = os.path.join(EXEC_ROOT, "{:install_name_tool:}")
+ CODESIGN = "{:bindir:}/codesign"
+ CODESIGN_ALLOCATE = "{:bindir:}/codesign_allocate"
+-OTOOL = "{:bindir:}/otool"
++OTOOL = os.path.join(EXEC_ROOT, "{:otool:}")
+ 
+ 
+ def main():
+diff --git a/haskell/private/path_utils.bzl b/haskell/private/path_utils.bzl
+index 99828f81..988ddf98 100644
+--- a/haskell/private/path_utils.bzl
++++ b/haskell/private/path_utils.bzl
+@@ -673,3 +673,22 @@ def match_label(patterns, label):
+         return True
+     else:
+         return patterns.target == target
++
++def darwin_tool(archiver, name):
++    """Get the path to a tool of the cc toolchain on Darwin.
++
++    Args:
++      archiver: string, path to the archiver of the cc toolchain.
++      name: string, name of the tool in Apple's toolchain.
++
++    Returns:
++      string, path to the tool.
++    """
++    directory = paths.dirname(archiver)
++    basename = paths.basename(archiver)
++    if basename.startswith("llvm-"):
++        return paths.join(directory, "llvm-" + name.replace("_", "-"))
++    if basename == "libtool" and not paths.is_absolute(archiver):
++        # apple_support wraps libtool and takes the other tools from Xcode.
++        return paths.join("/usr/bin", name)
++    return paths.join(directory, name)
+diff --git a/rules_haskell_tests/tests/unit-tests/BUILD.bazel b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
+index 124ee380..ba91b9b8 100644
+--- a/rules_haskell_tests/tests/unit-tests/BUILD.bazel
++++ b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
+@@ -2,6 +2,7 @@ load(
+     ":tests.bzl",
+     "cabal_resource_set_test",
+     "create_rpath_entry_test",
++    "darwin_tool_test",
+     "dedup_on_test",
+     "parent_dir_path_test",
+ )
+@@ -129,6 +130,10 @@ cabal_resource_set_test(
+     name = "cabal_resource_set_test",
+ )
+ 
++darwin_tool_test(
++    name = "darwin_tool_test",
++)
++
+ filegroup(
+     name = "all_files",
+     testonly = True,
+diff --git a/rules_haskell_tests/tests/unit-tests/tests.bzl b/rules_haskell_tests/tests/unit-tests/tests.bzl
+index 852dff38..dd8d7848 100644
+--- a/rules_haskell_tests/tests/unit-tests/tests.bzl
++++ b/rules_haskell_tests/tests/unit-tests/tests.bzl
+@@ -5,7 +5,7 @@ load(
+ )
+ load("@rules_haskell//haskell:private/cabal_resource_set.bzl", "cabal_resource_set")
+ load("@rules_haskell//haskell:private/list.bzl", "list")
+-load("@rules_haskell//haskell:private/path_utils.bzl", "create_rpath_entry", "parent_dir_path")
++load("@rules_haskell//haskell:private/path_utils.bzl", "create_rpath_entry", "darwin_tool", "parent_dir_path")
+ 
+ def parent_dir_path_test_impl(ctx):
+     env = unit.begin(ctx)
+@@ -97,3 +97,18 @@ def cabal_resource_set_test_impl(ctx):
+     return unit.end(env)
+ 
+ cabal_resource_set_test = unit.make(cabal_resource_set_test_impl)
++
++def darwin_tool_test_impl(ctx):
++    env = unit.begin(ctx)
++    for archiver, name, expected in [
++        ("/usr/bin/libtool", "otool", "/usr/bin/otool"),
++        ("/nix/store/cctools/bin/ar", "otool", "/nix/store/cctools/bin/otool"),
++        ("external/cc_config/libtool", "ar", "/usr/bin/ar"),
++        ("external/cc_config/libtool", "install_name_tool", "/usr/bin/install_name_tool"),
++        ("external/llvm/bin/llvm-libtool-darwin", "ar", "external/llvm/bin/llvm-ar"),
++        ("external/llvm/bin/llvm-ar", "install_name_tool", "external/llvm/bin/llvm-install-name-tool"),
++    ]:
++        asserts.equals(env, expected = expected, actual = darwin_tool(archiver, name))
++    return unit.end(env)
++
++darwin_tool_test = unit.make(darwin_tool_test_impl)

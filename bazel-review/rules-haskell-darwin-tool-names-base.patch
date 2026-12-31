@@ -1,0 +1,368 @@
+diff --git a/haskell/cc.bzl b/haskell/cc.bzl
+index 9469d115..30f5be19 100644
+--- a/haskell/cc.bzl
++++ b/haskell/cc.bzl
+@@ -157,6 +157,30 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+     if cc_wrapper.as_tool.runfiles_manifest:
+         env["CC_WRAPPER_MANIFEST"] = cc_wrapper.as_tool.runfiles_manifest.path
+ 
++    # An Xcode cc toolchain (apple_support's wrapped_clang) reads DEVELOPER_DIR
++    # and SDKROOT. Bazel fills both in for local darwin spawns only when the
++    # action env names the Xcode and SDK versions, as native cc actions do.
++    # Only toolchains that name the Xcode version in their own action
++    # environment need this. Others, e.g. a nixpkgs toolchain, do not use
++    # Xcode, and with them Bazel would resolve a default SDK version that does
++    # not exist on the machine and fail the action.
++    toolchain_env = cc_common.get_environment_variables(
++        feature_configuration = feature_configuration,
++        action_name = C_COMPILE_ACTION_NAME,
++        variables = compile_variables,
++    )
++    xcode_config = getattr(real_ctx.attr, "_xcode_config", None)
++    if hs_toolchain.is_darwin and xcode_config and "XCODE_VERSION_OVERRIDE" in toolchain_env:
++        xcode_config = xcode_config[apple_common.XcodeVersionConfig]
++        if xcode_config.xcode_version() != None:
++            env.update(apple_common.apple_host_system_env(xcode_config))
++            env.update(apple_common.target_apple_env(xcode_config, apple_common.platform.macos))
++
++            # GHC's rts/ghc_ffi.h includes "ffi.h", which the macOS SDK keeps
++            # under usr/include/ffi. -iwithsysroot resolves it against the SDK
++            # the Xcode toolchain passes as its sysroot.
++            compiler_flags = compiler_flags + ["-iwithsysroot/usr/include/ffi"]
++
+     cc_libraries_info = deps_HaskellCcLibrariesInfo(
+         ctx.attr.deps + getattr(ctx.attr, "plugins", []) + getattr(ctx.attr, "setup_deps", []),
+     )
+@@ -175,6 +199,7 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+     return CcInteropInfo(
+         tools = struct(**tools),
+         env = env,
++        files = cc_toolchain.all_files,
+         hdrs = hdrs.to_list(),
+         cpp_flags = cpp_flags,
+         include_args = include_args,
+diff --git a/haskell/defs.bzl b/haskell/defs.bzl
+index 6487b365..e254436d 100644
+--- a/haskell/defs.bzl
++++ b/haskell/defs.bzl
+@@ -93,6 +93,12 @@ _haskell_common_attrs = {
+     "_cc_toolchain": attr.label(
+         default = Label("@rules_cc//cc:current_cc_toolchain"),
+     ),
++    "_xcode_config": attr.label(
++        default = configuration_field(
++            name = "xcode_config_label",
++            fragment = "apple",
++        ),
++    ),
+     "_ghc_wrapper": attr.label(
+         executable = True,
+         cfg = "exec",
+@@ -182,7 +188,7 @@ def _mk_binary_rule(**kwargs):
+             "@rules_haskell//haskell:toolchain",
+             "@rules_sh//sh/posix:toolchain_type",
+         ],
+-        fragments = ["cpp"],
++        fragments = ["apple", "cpp"],
+         **kwargs
+     )
+ 
+@@ -216,7 +222,7 @@ _haskell_library = rule(
+         "@rules_haskell//haskell:toolchain",
+         "@rules_sh//sh/posix:toolchain_type",
+     ],
+-    fragments = ["cpp"],
++    fragments = ["apple", "cpp"],
+ )
+ 
+ def _haskell_worker_wrapper(rule_type, **kwargs):
+diff --git a/haskell/private/actions/compile.bzl b/haskell/private/actions/compile.bzl
+index 385f1baa..778e2179 100644
+--- a/haskell/private/actions/compile.bzl
++++ b/haskell/private/actions/compile.bzl
+@@ -68,12 +68,16 @@ def _compilation_defaults(
+     # GHC expects the CC compiler as the assembler, but segregates the
+     # set of flags to pass to it when used as an assembler. So we have
+     # to set both -optc and -opta.
++    # The assembler leaves most C flags unused and clang warns about each of
++    # them, so a -Werror from the cc toolchain (e.g. the
++    # treat_warnings_as_errors feature) would fail every assembler step.
+     cc_args = [
+         "-optc" + f
+         for f in cc.compiler_flags
+     ] + [
+         "-opta" + f
+         for f in cc.compiler_flags
++        if f != "-Werror"
+     ]
+     compile_flags += cc_args
+ 
+diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
+index cbb4b5e5..f8ecb663 100644
+--- a/haskell/private/actions/link.bzl
++++ b/haskell/private/actions/link.bzl
+@@ -323,7 +323,7 @@ def link_library_static(hs, cc, _posix, _dep_info, object_files, my_pkg_id, with
+             "lib{0}.a".format(pkg_id.library_name(hs, my_pkg_id, prof_suffix = with_profiling)),
+         ),
+     )
+-    inputs = depset(transitive = [object_files])
++    inputs = depset(transitive = [object_files, cc.files])
+     args = hs.actions.args()
+ 
+     # On Windows, any of the object files might actually be static archives already
+@@ -351,11 +351,18 @@ def link_library_static(hs, cc, _posix, _dep_info, object_files, my_pkg_id, with
+             command = "{ar} $@".format(ar = cc.tools.ar),
+             arguments = [args],
+ 
+-            # Use the default macosx toolchain. Apple's ar writes the
+-            # modification time of each member and the current time into
+-            # the archive unless ZERO_AR_DATE is set, which makes the archive
+-            # differ between two runs of the same action.
+-            env = {"SDKROOT": "macosx", "ZERO_AR_DATE": "1"},
++            # With an Xcode cc toolchain, cc.env carries the Xcode version
++            # keys and Bazel sets DEVELOPER_DIR and SDKROOT from them, which
++            # Xcode's libtool needs. A preset SDKROOT would clash with that, so
++            # the default macosx SDK is only named for other toolchains.
++            #
++            # Apple's ar writes the modification time of each member and the
++            # current time into the archive unless ZERO_AR_DATE is set, which
++            # makes the archive differ between two runs of the same action.
++            env = dict(
++                cc.env if "XCODE_VERSION_OVERRIDE" in cc.env else {"SDKROOT": "macosx"},
++                ZERO_AR_DATE = "1",
++            ),
+         )
+     else:
+         hs.actions.run(
+diff --git a/haskell/toolchain.bzl b/haskell/toolchain.bzl
+index 2e10f828..73a0730c 100644
+--- a/haskell/toolchain.bzl
++++ b/haskell/toolchain.bzl
+@@ -141,7 +141,7 @@ def _run_ghc(
+         flagsfile = merge_parameter_files(hs, extra_args_file, params_file)
+         extra_inputs.append(flagsfile)
+ 
+-    inputs = depset(extra_inputs, transitive = [inputs])
++    inputs = depset(extra_inputs, transitive = [inputs, cc.files])
+ 
+     tools.extend(hs.tools_config.tools_for_ghc)
+     append_to_path(env, hs.toolchain.is_windows, hs.tools_config.path_for_run_ghc)
+diff --git a/rules_haskell_tests/MODULE.bazel b/rules_haskell_tests/MODULE.bazel
+index 7366d455..960e3d62 100644
+--- a/rules_haskell_tests/MODULE.bazel
++++ b/rules_haskell_tests/MODULE.bazel
+@@ -103,6 +103,23 @@ bazel_dep(
+     dev_dependency = True,
+ )
+ 
++# For //tests/ghc_cc_env, whose Xcode tests CI runs with
++# --extra_toolchains=@local_config_apple_cc_toolchains//:all. The macOS
++# configs set BAZEL_USE_CPP_ONLY_TOOLCHAIN, which keeps these toolchains empty
++# otherwise.
++bazel_dep(
++    name = "apple_support",
++    version = "1.18.0",
++    dev_dependency = True,
++)
++
++apple_cc_configure = use_extension(
++    "@apple_support//crosstool:setup.bzl",
++    "apple_cc_configure_extension",
++    dev_dependency = True,
++)
++use_repo(apple_cc_configure, "local_config_apple_cc_toolchains")
++
+ bazel_dep(name = "cgrindel_bazel_starlib", version = "0.21.0")
+ bazel_dep(name = "rules_shell", version = "0.10.0")
+ 
+diff --git a/rules_haskell_tests/tests/BUILD.bazel b/rules_haskell_tests/tests/BUILD.bazel
+index 85151b35..0ac55adb 100644
+--- a/rules_haskell_tests/tests/BUILD.bazel
++++ b/rules_haskell_tests/tests/BUILD.bazel
+@@ -474,6 +474,7 @@ filegroup(
+         "//tests/generated-modules:all_files",
+         "//tests/ghc:all_files",
+         "//tests/ghc-check:all_files",
++        "//tests/ghc_cc_env:all_files",
+         "//tests/ghcide:all_files",
+         "//tests/hackage:all_files",
+         "//tests/haddock:all_files",
+diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
+index 22ad87f1..d393ae08 100644
+--- a/rules_haskell_tests/tests/analysis_tests.bzl
++++ b/rules_haskell_tests/tests/analysis_tests.bzl
+@@ -33,3 +33,79 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+         ),
+     },
+ )
++
++def _action_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    target_under_test = analysistest.target_under_test(env)
++    all_actions = analysistest.target_actions(env)
++
++    # The ghc actions take their flags from params files written during
++    # analysis, so look into those as well when checking the arguments.
++    written = {
++        action.outputs.to_list()[0].path: action.content
++        for action in all_actions
++        if action.mnemonic == "FileWrite" and action.content != None
++    }
++
++    # dbg builds compile with profiling, which suffixes the mnemonic.
++    mnemonics = [ctx.attr.mnemonic, ctx.attr.mnemonic + "Prof"]
++    actions = [
++        action
++        for action in all_actions
++        if action.mnemonic in mnemonics
++    ]
++    asserts.true(env, len(actions) > 0, "Expected a {} action for {}.".format(ctx.attr.mnemonic, target_under_test.label))
++    for action in actions:
++        argv = []
++        for arg in action.argv:
++            argv.append(arg)
++            argv.extend(written.get(arg.removeprefix("@"), "").splitlines())
++        for key in ctx.attr.env_contains:
++            asserts.true(
++                env,
++                key in action.env,
++                "Expected {} in the environment of the {} action, got {}.".format(key, ctx.attr.mnemonic, action.env),
++            )
++        for key in ctx.attr.env_not_contains:
++            asserts.false(
++                env,
++                key in action.env,
++                "Expected no {} in the environment of the {} action, got {}.".format(key, ctx.attr.mnemonic, action.env),
++            )
++        for arg in ctx.attr.argv_contains:
++            asserts.true(
++                env,
++                arg in argv,
++                "Expected {} in the arguments of the {} action, got {}.".format(arg, ctx.attr.mnemonic, argv),
++            )
++        for arg in ctx.attr.argv_not_contains:
++            asserts.false(
++                env,
++                arg in argv,
++                "Expected no {} in the arguments of the {} action, got {}.".format(arg, ctx.attr.mnemonic, argv),
++            )
++
++    return analysistest.end(env)
++
++action_test = analysistest.make(
++    _action_test_impl,
++    attrs = {
++        "argv_contains": attr.string_list(
++            doc = "Arguments that the action must have.",
++        ),
++        "argv_not_contains": attr.string_list(
++            doc = "Arguments that the action must not have.",
++        ),
++        "env_contains": attr.string_list(
++            doc = "Environment variables that the action must set.",
++        ),
++        "env_not_contains": attr.string_list(
++            doc = "Environment variables that the action must not set.",
++        ),
++        "mnemonic": attr.string(
++            doc = "Mnemonic of the actions to check.",
++            mandatory = True,
++        ),
++    },
++)
+diff --git a/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel b/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel
+new file mode 100644
+index 00000000..280c3a58
+--- /dev/null
++++ b/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel
+@@ -0,0 +1,79 @@
++load("@rules_haskell//haskell:defs.bzl", "haskell_library")
++load(
++    "//tests:analysis_tests.bzl",
++    "action_test",
++)
++
++package(default_testonly = 1)
++
++haskell_library(
++    name = "lib",
++    srcs = ["Lib.hs"],
++    features = ["treat_warnings_as_errors"],
++    tags = ["manual"],
++    deps = ["//tests/hackage:base"],
++)
++
++# GHC passes the C compiler flags to the assembler phase too, where clang
++# reports the flags it does not use, so -Werror is kept for the C compiler
++# only. Bazel's unix cc toolchains add -Werror for treat_warnings_as_errors.
++action_test(
++    name = "compile_werror_is_not_passed_to_assembler",
++    argv_contains = ["-optc-Werror"],
++    argv_not_contains = ["-opta-Werror"],
++    mnemonic = "HaskellBuildLibrary",
++    tags = ["dont_test_on_windows"],
++    target_under_test = ":lib",
++)
++
++# rules_haskell's .bazelrc sets BAZEL_USE_CPP_ONLY_TOOLCHAIN on macOS, so the
++# macOS CI jobs use a cc toolchain without Xcode by default. Its C compile
++# environment does not name the Xcode version. Bazel would then try to resolve
++# a default SDK with xcrun, which fails with such toolchains, so no Xcode
++# environment is added for them.
++action_test(
++    name = "compile_has_no_xcode_env",
++    argv_not_contains = ["-optc-iwithsysroot/usr/include/ffi"],
++    env_not_contains = ["XCODE_VERSION_OVERRIDE"],
++    mnemonic = "HaskellBuildLibrary",
++    target_compatible_with = ["@platforms//os:macos"],
++    target_under_test = ":lib",
++)
++
++action_test(
++    name = "static_library_has_default_sdk",
++    env_contains = ["SDKROOT"],
++    env_not_contains = ["XCODE_VERSION_OVERRIDE"],
++    mnemonic = "HaskellLinkStaticLibrary",
++    target_compatible_with = ["@platforms//os:macos"],
++    target_under_test = ":lib",
++)
++
++# These need apple_support's Xcode cc toolchain. The macOS bindist bzlmod CI
++# job runs them with that toolchain, see .github/workflows/build-and-test.yaml.
++action_test(
++    name = "compile_has_xcode_env",
++    argv_contains = ["-optc-iwithsysroot/usr/include/ffi"],
++    env_contains = ["XCODE_VERSION_OVERRIDE"],
++    mnemonic = "HaskellBuildLibrary",
++    tags = ["manual"],
++    target_compatible_with = ["@platforms//os:macos"],
++    target_under_test = ":lib",
++)
++
++action_test(
++    name = "static_library_has_xcode_env",
++    env_contains = ["XCODE_VERSION_OVERRIDE"],
++    env_not_contains = ["SDKROOT"],
++    mnemonic = "HaskellLinkStaticLibrary",
++    tags = ["manual"],
++    target_compatible_with = ["@platforms//os:macos"],
++    target_under_test = ":lib",
++)
++
++filegroup(
++    name = "all_files",
++    testonly = True,
++    srcs = glob(["**"]),
++    visibility = ["//visibility:public"],
++)
+diff --git a/rules_haskell_tests/tests/ghc_cc_env/Lib.hs b/rules_haskell_tests/tests/ghc_cc_env/Lib.hs
+new file mode 100644
+index 00000000..f1bf0e3e
+--- /dev/null
++++ b/rules_haskell_tests/tests/ghc_cc_env/Lib.hs
+@@ -0,0 +1,4 @@
++module Lib (answer) where
++
++answer :: Int
++answer = 42

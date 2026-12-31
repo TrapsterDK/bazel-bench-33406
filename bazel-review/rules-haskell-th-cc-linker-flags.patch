@@ -1,0 +1,80 @@
+diff --git a/haskell/private/actions/compile.bzl b/haskell/private/actions/compile.bzl
+index 385f1baa..f54e3c72 100644
+--- a/haskell/private/actions/compile.bzl
++++ b/haskell/private/actions/compile.bzl
+@@ -254,6 +254,9 @@ def _compilation_defaults(
+             "p_o",
+         ])
+ 
++    # Template Haskell and plugins link the modules that they load.
++    args.add_all(cc.linker_flags, format_each = "-optl%s")
++
+     args.add_all(compile_flags)
+ 
+     # Plugins
+diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
+index 22ad87f1..2dddad96 100644
+--- a/rules_haskell_tests/tests/analysis_tests.bzl
++++ b/rules_haskell_tests/tests/analysis_tests.bzl
+@@ -33,3 +33,34 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+         ),
+     },
+ )
++
++def _compile_has_cc_linker_flags_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    args = {}
++    for action in analysistest.target_actions(env):
++        output = action.outputs.to_list()[0].basename
++        if output.startswith("extra_args_"):
++            mnemonic = output.rpartition("_")[2].removesuffix("Prof")
++            args[mnemonic] = action.content.split("\n")
++
++    # The arguments of the link action start with the cc toolchain's linker flags.
++    linker_flags = []
++    for arg in args["HaskellLinkBinary"]:
++        if not arg.startswith("-optl"):
++            break
++        linker_flags.append(arg)
++
++    asserts.true(env, len(linker_flags) > 0, "The cc toolchain has no linker flags.")
++    for flag in linker_flags:
++        asserts.true(
++            env,
++            flag in args["HaskellBuildBinary"],
++            "The compile action lacks {}.".format(flag),
++        )
++
++    return analysistest.end(env)
++
++compile_has_cc_linker_flags_test = analysistest.make(
++    _compile_has_cc_linker_flags_test_impl,
++)
+diff --git a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
+index 2c2727f9..bf7d9c2c 100644
+--- a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
++++ b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
+@@ -2,6 +2,10 @@ load(
+     "@rules_haskell//haskell:defs.bzl",
+     "haskell_test",
+ )
++load(
++    "//tests:analysis_tests.bzl",
++    "compile_has_cc_linker_flags_test",
++)
+ 
+ package(default_testonly = 1)
+ 
+@@ -20,6 +24,11 @@ haskell_test(
+     ],
+ )
+ 
++compile_has_cc_linker_flags_test(
++    name = "compile-has-cc-linker-flags",
++    target_under_test = ":template-haskell-with-cbits",
++)
++
+ filegroup(
+     name = "all_files",
+     testonly = True,

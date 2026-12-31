@@ -1,0 +1,82 @@
+diff --git a/docs/haskell-use-cases.rst b/docs/haskell-use-cases.rst
+index 17d3c516..07c9999c 100644
+--- a/docs/haskell-use-cases.rst
++++ b/docs/haskell-use-cases.rst
+@@ -860,6 +860,13 @@ Where ``Spec.hs`` reads:
+   {-# LANGUAGE CPP #-}
+   {-# OPTIONS_GHC -F -pgmF HSPEC_DISCOVER #-}
+ 
++The directories of the `tools` are also on the ``PATH`` of GHC, so sources that
++name the executable work unchanged:
++
++.. code-block:: haskell
++
++  {-# OPTIONS_GHC -F -pgmF hspec-discover #-}
++
+ .. _hspec-discover: https://hackage.haskell.org/package/hspec-discover
+ 
+ Checking code coverage
+diff --git a/haskell/private/ghc_wrapper.sh b/haskell/private/ghc_wrapper.sh
+index 4db7038d..7048a5f6 100755
+--- a/haskell/private/ghc_wrapper.sh
++++ b/haskell/private/ghc_wrapper.sh
+@@ -1,6 +1,7 @@
+ #!/usr/bin/env bash
+ set -ueo pipefail
+ export PATH=${PATH:-} # otherwise GCC fails on Windows
++[ -z "${RULES_HASKELL_TOOL_PATH:-}" ] || PATH=${PATH:+$PATH:}$RULES_HASKELL_TOOL_PATH
+ 
+ # GHC runs the cc wrapper and other tools that look up their own runfiles.
+ # If this wrapper's runfiles variables leak into them (on Windows the launcher
+diff --git a/haskell/toolchain.bzl b/haskell/toolchain.bzl
+index 2e10f828..d8fef76c 100644
+--- a/haskell/toolchain.bzl
++++ b/haskell/toolchain.bzl
+@@ -146,6 +146,11 @@ def _run_ghc(
+     tools.extend(hs.tools_config.tools_for_ghc)
+     append_to_path(env, hs.toolchain.is_windows, hs.tools_config.path_for_run_ghc)
+ 
++    # Setting PATH here would replace the default PATH of the action.
++    tool_dirs = [tool.executable.dirname for tool in extra_tools if tool.executable]
++    if tool_dirs:
++        env["RULES_HASKELL_TOOL_PATH"] = ":".join(depset(tool_dirs).to_list())
++
+     hs.actions.run(
+         inputs = inputs,
+         tools = tools,
+diff --git a/rules_haskell_tests/tests/binary-with-tool/BUILD.bazel b/rules_haskell_tests/tests/binary-with-tool/BUILD.bazel
+index d7c189d2..f7a25a23 100644
+--- a/rules_haskell_tests/tests/binary-with-tool/BUILD.bazel
++++ b/rules_haskell_tests/tests/binary-with-tool/BUILD.bazel
+@@ -21,6 +21,19 @@ haskell_test(
+     deps = ["//tests/hackage:base"],
+ )
+ 
++haskell_binary(
++    name = "copy-source",
++    srcs = ["Cat.hs"],
++    deps = ["//tests/hackage:base"],
++)
++
++haskell_test(
++    name = "binary-with-tool-on-path",
++    srcs = ["ToolOnPath.hs"],
++    tools = [":copy-source"],
++    deps = ["//tests/hackage:base"],
++)
++
+ filegroup(
+     name = "all_files",
+     testonly = True,
+diff --git a/rules_haskell_tests/tests/binary-with-tool/ToolOnPath.hs b/rules_haskell_tests/tests/binary-with-tool/ToolOnPath.hs
+new file mode 100644
+index 00000000..26cc898d
+--- /dev/null
++++ b/rules_haskell_tests/tests/binary-with-tool/ToolOnPath.hs
+@@ -0,0 +1,6 @@
++{-# OPTIONS_GHC -F -pgmF copy-source #-}
++
++module Main where
++
++main :: IO ()
++main = return ()

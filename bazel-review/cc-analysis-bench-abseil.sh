@@ -8,7 +8,6 @@ register_toolchains("@llvm//toolchain:all")
 M
 git -c user.name=bench -c user.email=bench@localhost commit -qam toolchain
 . "$(dirname "$0")/cc-analysis-bench-common.sh"
-count_toolchains || true
 
 # The patches must not change a command line.
 for variant in base args plain; do

@@ -1,0 +1,112 @@
+diff --git a/haskell/cc_toolchain_config.bzl b/haskell/cc_toolchain_config.bzl
+index 0047738a..28fac281 100644
+--- a/haskell/cc_toolchain_config.bzl
++++ b/haskell/cc_toolchain_config.bzl
+@@ -105,6 +105,28 @@ def _impl(ctx):
+             ),
+         ],
+     )
++    external_include_paths_feature = feature(
++        name = "external_include_paths",
++        flag_sets = [
++            flag_set(
++                actions = [
++                    ACTION_NAMES.preprocess_assemble,
++                    ACTION_NAMES.linkstamp_compile,
++                    ACTION_NAMES.c_compile,
++                    ACTION_NAMES.cpp_compile,
++                    ACTION_NAMES.cpp_header_parsing,
++                    ACTION_NAMES.cpp_module_compile,
++                ],
++                flag_groups = [
++                    flag_group(
++                        flags = ["-isystem", "%{external_include_paths}"],
++                        iterate_over = "external_include_paths",
++                        expand_if_available = "external_include_paths",
++                    ),
++                ],
++            ),
++        ],
++    )
+     return cc_common.create_cc_toolchain_config_info(
+         ctx = ctx,
+         toolchain_identifier = "ghc_windows_mingw64",
+@@ -117,7 +139,7 @@ def _impl(ctx):
+         abi_libc_version = "local",
+         tool_paths = tool_paths,
+         artifact_name_patterns = artifact_name_patterns,
+-        features = [default_link_flags_feature, no_canonical_paths_feature],
++        features = [default_link_flags_feature, no_canonical_paths_feature, external_include_paths_feature],
+     )
+ 
+ cc_toolchain_config = rule(
+diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
+index 22ad87f1..38c09ee0 100644
+--- a/rules_haskell_tests/tests/analysis_tests.bzl
++++ b/rules_haskell_tests/tests/analysis_tests.bzl
+@@ -1,6 +1,6 @@
+ load("@bazel_skylib//lib:sets.bzl", "sets")
+ load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
+-load("@rules_cc//cc:defs.bzl", "CcInfo")
++load("@rules_cc//cc:defs.bzl", "CcInfo", "cc_common")
+ 
+ def _dynamic_libraries_in_runfiles_test_impl(ctx):
+     env = analysistest.begin(ctx)
+@@ -33,3 +33,24 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+         ),
+     },
+ )
++
++def _external_include_paths_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    features = cc_common.configure_features(
++        ctx = ctx,
++        cc_toolchain = analysistest.target_under_test(env)[cc_common.CcToolchainInfo],
++        requested_features = ["external_include_paths"],
++    )
++    asserts.true(
++        env,
++        cc_common.is_enabled(feature_configuration = features, feature_name = "external_include_paths"),
++        "Expected the CC toolchain to define the feature external_include_paths.",
++    )
++
++    return analysistest.end(env)
++
++external_include_paths_test = analysistest.make(
++    _external_include_paths_test_impl,
++    fragments = ["cpp"],
++)
+diff --git a/rules_haskell_tests/tests/mingw-cc-toolchain/BUILD.bazel b/rules_haskell_tests/tests/mingw-cc-toolchain/BUILD.bazel
+new file mode 100644
+index 00000000..5acdedac
+--- /dev/null
++++ b/rules_haskell_tests/tests/mingw-cc-toolchain/BUILD.bazel
+@@ -0,0 +1,27 @@
++load("@rules_cc//cc:defs.bzl", "cc_toolchain")
++load("@rules_haskell//haskell:cc_toolchain_config.bzl", "cc_toolchain_config")
++load("//tests:analysis_tests.bzl", "external_include_paths_test")
++
++cc_toolchain_config(
++    name = "config",
++    is_clang = True,
++)
++
++filegroup(name = "empty")
++
++# Only analyzed, so it works without the MinGW compiler.
++cc_toolchain(
++    name = "toolchain",
++    all_files = ":empty",
++    compiler_files = ":empty",
++    dwp_files = ":empty",
++    linker_files = ":empty",
++    objcopy_files = ":empty",
++    strip_files = ":empty",
++    toolchain_config = ":config",
++)
++
++external_include_paths_test(
++    name = "external-include-paths-test",
++    target_under_test = ":toolchain",
++)

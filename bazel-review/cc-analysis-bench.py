@@ -7,11 +7,15 @@ and rules_cc-NAME. "base" and "same" are identical copies, so their difference i
 
 Per round and variant, on a new server: one `build --nobuild` (cold), then one with another
 --define, which throws the analysis away and repeats it on the warm server (warm).
+
+Targets that fail analysis on "base" are left out for every variant. A variant that fails on
+other targets, or with another message, ends the script with an error.
 """
 
 import json
 import os
 import random
+import re
 import statistics
 import subprocess
 import sys
@@ -25,12 +29,14 @@ METRICS = {
     "analysis": "analysisPhaseTimeInMs",
 }
 MIN_ROUNDS = 10
+# More failures on base than this mean that the project does not fit this rules_cc.
+MAX_EXCLUDED = 5
 
 work, rounds, max_seconds = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 targets = sys.argv[4:]
 
 
-def bazel(variant, command, *args):
+def bazel(variant, command, *args, may_fail=False):
     process = subprocess.run(
         [
             "bazel",
@@ -45,9 +51,50 @@ def bazel(variant, command, *args):
         stderr=subprocess.STDOUT,
         text=True,
     )
-    if process.returncode:
+    if process.returncode and not may_fail:
         sys.exit(f"ERROR: {command} on {variant}: exit {process.returncode}\n{process.stdout[-6000:]}")
     return process.stdout
+
+
+def common(variant):
+    return [
+        "--noannounce_rc",
+        "--color=no",
+        "--curses=no",
+        "--lockfile_mode=update",
+        f"--override_module=rules_cc={work}/rules_cc-{variant}",
+    ]
+
+
+def failures(variant):
+    """The targets that fail analysis, and the errors."""
+    output = bazel(
+        variant, "build", "--nobuild", "--keep_going", *common(variant), "--", *targets, may_fail=True
+    )
+    labels = set(re.findall(r"errors encountered while analyzing target '(?:@@)?(//[^']+)'", output))
+    if not labels and "Build did NOT complete successfully" in output:
+        sys.exit(f"ERROR: {variant} fails, but not in the analysis of a target\n{output[-6000:]}")
+    errors = {
+        line.replace(f"-{variant}/", "/")
+        for line in output.splitlines()
+        if line.startswith("Error")
+    }
+    return labels, errors
+
+
+def count_toolchains():
+    """How many toolchain configurations the measured targets need. Only for the record."""
+    found = bazel("base", "query", *common("base"), '//... except attr("tags", "[\\[ ]manual[,\\]]", //...)')
+    labels = [l for l in found.splitlines() if l.startswith("//") and f"-{l}" not in targets]
+    query = f"{work}/toolchains.query"
+    with open(query, "w") as out:
+        quoted = " ".join(f'"{label}"' for label in labels)
+        out.write(f'kind("cc_toolchain_config rule", deps(set({quoted})))')
+    output = bazel("base", "cquery", *common("base"), f"--query_file={query}", may_fail=True)
+    configured = {l for l in output.splitlines() if re.search(r" \([0-9a-f]+\)$", l)}
+    print(f"configured cc_toolchain_config targets: {len(configured)}", flush=True)
+    if not configured:
+        print(output[-3000:])
 
 
 def analyse(variant, define, *extra):
@@ -56,11 +103,7 @@ def analyse(variant, define, *extra):
         variant,
         "build",
         "--nobuild",
-        "--noannounce_rc",
-        "--color=no",
-        "--curses=no",
-        "--lockfile_mode=update",
-        f"--override_module=rules_cc={work}/rules_cc-{variant}",
+        *common(variant),
         f"--define=round={define}",
         f"--build_event_json_file={events}",
         *extra,
@@ -86,10 +129,33 @@ def interval(differences):
 
 
 start = time.monotonic()
+failed = {}
 for variant in VARIANTS:
-    # Not measured: fetches everything and writes the lock file.
-    analyse(variant, "fetch")
-    analyse(variant, "fetch2")
+    # Not measured: also fetches everything and writes the lock file.
+    failed[variant] = failures(variant)
+    bazel(variant, "shutdown")
+base_labels, base_errors = failed["base"]
+for label in sorted(base_labels):
+    print(f"left out, fails analysis on base: {label}")
+for error in sorted(base_errors):
+    print(f"  {error[:300]}")
+for variant in VARIANTS:
+    if failed[variant] != failed["base"]:
+        labels, errors = failed[variant]
+        print(f"targets: {sorted(labels ^ base_labels)}")
+        for error in sorted(errors ^ base_errors):
+            print(f"  {error[:2000]}")
+        sys.exit(f"RESULT {variant}: fails analysis differently from base")
+if len(base_labels) > MAX_EXCLUDED:
+    sys.exit(f"ERROR: {len(base_labels)} targets fail on base, more than {MAX_EXCLUDED}")
+print("every variant fails on the same targets with the same messages", flush=True)
+targets += [f"-{label}" for label in sorted(base_labels)]
+
+count_toolchains()
+bazel("base", "shutdown")
+for variant in VARIANTS:
+    # From here on any failure is an error.
+    analyse(variant, "warmup")
     bazel(variant, "shutdown")
 print(f"fetched after {time.monotonic() - start:.0f} s", flush=True)
 

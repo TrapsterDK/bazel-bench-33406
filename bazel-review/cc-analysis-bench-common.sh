@@ -22,9 +22,7 @@ query() {
     --host_jvm_args=-Xmx8g "$command" --noannounce_rc --color=no --curses=no --lockfile_mode=update \
     --override_module=rules_cc="$work/rules_cc-$variant" "$@")
 }
-count_toolchains() {
-  query base cquery 'kind("cc_toolchain_config rule", deps(//...))' > "$work/toolchains"
-  echo "configured cc_toolchain_config targets: $(sort -u "$work/toolchains" | wc -l)"
-  stop base
+stop() {
+  (cd "$work/ws-$1/${BENCH_SUBDIR:-}" && bazel --nohome_rc --output_base="$work/ob-$1" \
+    --host_jvm_args=-Xmx8g shutdown)
 }
-stop() { bazel --nohome_rc --output_base="$work/ob-$1" --host_jvm_args=-Xmx8g shutdown; }
