@@ -1,5 +1,5 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java b/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java
-index b6b08a79ea9..0df28d2d872 100644
+index b6b08a79ea99b1da3aa3b379482077f7ee783635..0df28d2d872a3949800c8dc0cc7a214a10c5b041 100644
 --- a/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java
 +++ b/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java
 @@ -18,6 +18,7 @@ import com.google.common.base.Preconditions;
@@ -95,7 +95,7 @@ index b6b08a79ea9..0df28d2d872 100644
      // incomplete in the previous evaluation. The query may do later Skyframe evaluations (possibly
      // because this pre-evaluation failed!), so we prevent the first such evaluation from doing
 diff --git a/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java b/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java
-index 2ccc7f03a20..d4696401f3a 100644
+index 2ccc7f03a207126dfb28508ea4dd3d8ba8642240..d4696401f3a6fa01d89516ae40d0815d8dedc3bf 100644
 --- a/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java
 +++ b/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java
 @@ -126,7 +126,8 @@ public class BlazeQueryEnvironment extends AbstractBlazeQueryEnvironment<Target>
@@ -109,7 +109,7 @@ index 2ccc7f03a20..d4696401f3a 100644
  
    @Override
 diff --git a/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java b/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java
-index 5c4d13428e8..f73cc616f02 100644
+index 5c4d13428e857a7bf6a3299e7b9f32573bd893ad..f73cc616f02ac229a47253b7b17252b46758c5b3 100644
 --- a/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java
 +++ b/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java
 @@ -129,7 +129,8 @@ public class GraphlessBlazeQueryEnvironment extends AbstractBlazeQueryEnvironmen
@@ -132,7 +132,7 @@ index 5c4d13428e8..f73cc616f02 100644
                eventHandler,
                from,
 diff --git a/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java b/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java
-index 0f6ca1bcf4f..2104ef2eba1 100644
+index 0f6ca1bcf4f78c69adda20a33af921890005be93..088938c2fa38128812d4f983469d2b54a5d8ca16 100644
 --- a/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java
 +++ b/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java
 @@ -15,9 +15,11 @@
@@ -212,7 +212,7 @@ index 0f6ca1bcf4f..2104ef2eba1 100644
        this.maxDepth = maxDepth;
        this.observer = observer;
      }
-@@ -275,6 +293,28 @@ final class LabelVisitor {
+@@ -275,6 +293,31 @@ final class LabelVisitor {
        for (Target target : targets) {
          visit(null, null, target, 0, 0);
        }
@@ -230,8 +230,11 @@ index 0f6ca1bcf4f..2104ef2eba1 100644
 +        if (waitingVisits.isEmpty()) {
 +          return;
 +        }
-+        packagePreloader.loadPackages(
-+            eventHandler, ImmutableList.copyOf(missingPackages), parallelThreads);
++        // The visits themselves load a single package just as fast.
++        if (missingPackages.size() > 1) {
++          packagePreloader.loadPackages(
++              eventHandler, ImmutableList.copyOf(missingPackages), parallelThreads);
++        }
 +        ImmutableList<Runnable> visits = ImmutableList.copyOf(waitingVisits);
 +        // The visits can add new entries, so clear both before starting them.
 +        missingPackages.clear();
@@ -241,13 +244,15 @@ index 0f6ca1bcf4f..2104ef2eba1 100644
      }
  
      @ThreadSafe
-@@ -293,6 +333,21 @@ final class LabelVisitor {
+@@ -293,6 +336,23 @@ final class LabelVisitor {
          return;
        }
  
-+      // Unbounded visitations are preloaded as a whole.
-+      if (maxDepth.isPresent() && packagePreloader != null) {
-+        PackageIdentifier packageId = label.getPackageIdentifier();
++      // Unbounded visitations are preloaded as a whole. The package of "from" is always loaded.
++      PackageIdentifier packageId = label.getPackageIdentifier();
++      if (maxDepth.isPresent()
++          && packagePreloader != null
++          && !(from != null && from.getLabel().getPackageIdentifier().equals(packageId))) {
 +        try {
 +          if (!packagePreloader.isLoaded(packageId)) {
 +            missingPackages.add(packageId);
@@ -264,7 +269,7 @@ index 0f6ca1bcf4f..2104ef2eba1 100644
        // Can start a new thread when count reaches 100, to prevent infinite recursion.
        if (from != null
 diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
-index 57b01686807..ac5a65388a6 100644
+index 57b016868071849284b3810316daf54f9a50e6d0..ac5a65388a6642ea1412516d0acb807bb760493f 100644
 --- a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
 +++ b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
 @@ -765,7 +765,10 @@ public abstract class SkyframeExecutor implements WalkableGraphFactory {
@@ -280,10 +285,10 @@ index 57b01686807..ac5a65388a6 100644
          new SkyframePackageManager(
              new SkyframePackageLoader(),
 diff --git a/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java b/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java
-index dc0cfb2f369..1be08e05359 100644
+index dc0cfb2f369a2a0f1a7379df3bd2cf4e77ca52d5..16734468afbaf73a308282395095faa997747184 100644
 --- a/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java
-@@ -1214,6 +1214,145 @@ public class QueryIntegrationTest extends BuildIntegrationTestCase {
+@@ -1214,6 +1214,203 @@ public class QueryIntegrationTest extends BuildIntegrationTestCase {
      assertDoesNotContainEvent("deppackage");
    }
  
@@ -410,27 +415,85 @@ index dc0cfb2f369..1be08e05359 100644
 +  }
 +
 +  @Test
-+  public void samePkgDirectRdeps_doesNotLoadOtherPackages() throws Exception {
-+    write("foo/BUILD", "filegroup(name = 'foo', srcs = ['//a'])");
-+    Path a = write("a/BUILD", "filegroup(name = 'a')").getParentDirectory();
-+    AtomicInteger requests = new AtomicInteger();
-+    fs.watchedPaths.put(a.asFragment(), requests::incrementAndGet);
++  public void depthBoundedDeps_followsShorterPathThroughUnloadedPackage(
++      @TestParameter boolean orderResults) throws Exception {
++    // The visitor reaches shared through long1 and long2 first, where the bound cuts off leaf.
++    write(
++        "foo/BUILD",
++        """
++        filegroup(name = "foo", srcs = [":long1", "//short1", "//short2"])
++        filegroup(name = "long1", srcs = [":long2"])
++        filegroup(name = "long2", srcs = [":shared"])
++        filegroup(name = "shared", srcs = [":leaf"])
++        filegroup(name = "leaf", srcs = [":past_bound"])
++        filegroup(name = "past_bound")
++        """);
++    write("short1/BUILD", "filegroup(name = 'short1', srcs = ['//foo:shared'])");
++    write("short2/BUILD", "filegroup(name = 'short2')");
 +
-+    QueryOutput result = getQueryResult("same_pkg_direct_rdeps(//foo)", orderOutput(false));
++    QueryOutput result = getQueryResult("deps(//foo, 3)", orderOutput(orderResults));
 +
 +    assertSuccessfulExitCode(result);
-+    assertThat(requests.get()).isEqualTo(0);
++    assertQueryOutputContains(result, "//foo:shared", "//foo:leaf", "//short1:short1");
++    assertQueryOutputDoesNotContain(result, "//foo:past_bound");
 +  }
 +
++  @Test
++  public void depthBoundedDeps_seesPackageChangedBetweenQueries(
++      @TestParameter boolean orderResults) throws Exception {
++    write("foo/BUILD", "filegroup(name = 'foo', srcs = ['//a', '//b'])");
++    write("a/BUILD", "filegroup(name = 'a', srcs = ['//old'])");
++    write("b/BUILD", "filegroup(name = 'b')");
++    write("old/BUILD", "filegroup(name = 'old')");
++    write("new/BUILD", "filegroup(name = 'new')");
++    QueryOutput before = getQueryResult("deps(//foo, 2)", orderOutput(orderResults));
++    assertSuccessfulExitCode(before);
++    assertQueryOutputContains(before, "//a:a", "//b:b", "//old:old");
++
++    write("a/BUILD", "filegroup(name = 'a', srcs = ['//new'])");
++    // This test's cache is not cleared between commands.
++    syscallCache.clear();
++    QueryOutput after = getQueryResult("deps(//foo, 2)");
++
++    assertSuccessfulExitCode(after);
++    assertQueryOutputContains(after, "//a:a", "//b:b", "//new:new");
++    assertQueryOutputDoesNotContain(after, "//old:old");
++  }
++
++  @Test
++  public void depthBoundedDeps_interruptedWhileLoadingPackages(@TestParameter boolean orderResults)
++      throws Exception {
++    write("foo/BUILD", "filegroup(name = 'foo', srcs = ['//a', '//b'])");
++    Path a = write("a/BUILD", "filegroup(name = 'a')").getParentDirectory();
++    write("b/BUILD", "filegroup(name = 'b')");
++    Thread queryThread = Thread.currentThread();
++    fs.watchedPaths.put(
++        a.asFragment(),
++        () -> {
++          queryThread.interrupt();
++          try {
++            // The query interrupts its workers.
++            new CountDownLatch(1).await();
++          } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++          }
++        });
++
++    QueryOutput result = getQueryResult("deps(//foo, 1)", orderOutput(orderResults));
++
++    assertExitCode(result, ExitCode.INTERRUPTED);
++  }
++
++  // Ordered and unordered output come from different query environments.
 +  private static String orderOutput(boolean orderResults) {
-+    return orderResults ? "--order_output=auto" : "--order_output=no";
++    return orderResults ? "--order_output=full" : "--order_output=no";
 +  }
 +
    // Regression test for b/454393488.
    @Test
    public void crossPackageWithValidOutputFile() throws Exception {
 diff --git a/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java b/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java
-index 4de61df02c9..8d6e41232f7 100644
+index 4de61df02c97652b667e515f700448dd83589262..8d6e41232f78a623c2556d6cdf3a52eb20e2d883 100644
 --- a/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java
 @@ -34,6 +34,7 @@ import com.google.devtools.build.lib.skyframe.DetailedException;

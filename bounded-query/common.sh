@@ -5,5 +5,5 @@ apply_fix() {
   git checkout -q -- .
   git apply --index "$D/fix.patch"
   # The tree of the commit under test.
-  [ "$(git write-tree)" = 6e6ca20677896cd38c5e781ecee3c5ccda89b800 ] || { echo "the patched tree differs from the commit"; exit 1; }
+  [ "$(git write-tree)" = f024ea713d9856e40e9ed8b4a86471b42936c02f ] || { echo "the patched tree differs from the commit"; exit 1; }
 }

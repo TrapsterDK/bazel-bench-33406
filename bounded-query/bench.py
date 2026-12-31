@@ -14,15 +14,22 @@ SIDES = ("before", "after")
 METRICS = ("wall s", "server CPU s", "peak heap MB", "heap after GC MB")
 REAL_TARGET = "//src/main/java/com/google/devtools/build/lib/bazel:BazelServer"
 
-# workspace: "bazel" (the Bazel sources), "repos" or "errors" (both generated).
+# workspace: "bazel" (the Bazel sources), or the generated "repos", "errors" or "big".
+# Only --order_output=full builds a graph. The default "auto" and "no" stream their output from another query environment.
 # start: "restart" the server, "expunge" the output base too, or keep it "warm".
 Case = collections.namedtuple("Case", "name workspace query start exit_code min_lines repeat expected_errors", defaults=(1, ()))
 ERRORS = ("no such package 'missing'", "cycle detected", "no such target '//ok:none'", "boom", "syntax error")
 CASES = [
     Case("cold", "bazel", ["deps(%s, 10)" % REAL_TARGET], "restart", 0, 1000),
     Case("cold, unordered", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=no"], "restart", 0, 1000),
+    Case("cold, full order", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=full"], "restart", 0, 1000),
     Case("warm", "bazel", ["deps(%s, 10)" % REAL_TARGET], "warm", 0, 1000, 50),
     Case("warm, unordered", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=no"], "warm", 0, 1000, 50),
+    Case("warm, full order", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=full"], "warm", 0, 1000, 50),
+    Case("one big package", "big", ["deps(//:one, 1)"], "restart", 0, 2),
+    Case("one big package, 1 thread", "big", ["deps(//:one, 1)", "--loading_phase_threads=1"], "restart", 0, 2),
+    # These used to load one after the other but ignored the flag. Reported, but not part of the verdict.
+    Case("two big packages, 1 thread", "big", ["deps(//:two, 1)", "--loading_phase_threads=1"], "restart", 0, 3),
     Case("shallow", "bazel", ["deps(//src/main/java/com/google/devtools/build/lib/cmdline:cmdline, 1)"], "restart", 0, 10),
     Case("40 repos of 0.3 s", "repos", ["deps(//:wide, 1)"], "expunge", 0, 41),
     Case("fresh output base", "bazel", ["deps(%s, 10)" % REAL_TARGET], "expunge", 0, 1000),
@@ -32,6 +39,8 @@ CASES = [
 # Only the results are compared. Without --keep_going, which error comes first may vary.
 COMPARED = [
     Case("errors, keep going, unordered", "errors", ["deps(//:top, 2)", "--keep_going", "--order_output=no"], "restart", 3, 1, 1, ERRORS),
+    Case("errors, keep going, full order", "errors", ["deps(//:top, 2)", "--keep_going", "--order_output=full"], "restart", 3, 1, 1, ERRORS),
+    Case("errors, full order", "errors", ["deps(//:top, 2)", "--nokeep_going", "--order_output=full"], "restart", 7, 0),
     Case("errors", "errors", ["deps(//:top, 2)", "--nokeep_going"], "restart", 7, 0),
     Case("errors, unordered", "errors", ["deps(//:top, 2)", "--nokeep_going", "--order_output=no"], "restart", 7, 0),
 ]
@@ -39,7 +48,8 @@ COMPARED = [
 # Decided before the first run. A change needs the median and nine of ten pairs.
 GAIN_CASES = ("cold", "fresh output base")
 GAIN = {"wall s": -10, "server CPU s": -10, "peak heap MB": -10}
-LOSS_CASES = ("cold", "cold, unordered", "warm", "warm, unordered", "shallow", "errors, keep going", "fresh output base")
+LOSS_CASES = ("cold", "cold, unordered", "cold, full order", "warm", "warm, unordered", "warm, full order",
+              "one big package", "one big package, 1 thread", "shallow", "errors, keep going", "fresh output base")
 LOSS = {"wall s": 5, "server CPU s": 5, "peak heap MB": 10}
 
 
@@ -82,6 +92,22 @@ def make_errors(ws):
     write(ws + "/cycle/b.bzl", 'load("//cycle:a.bzl", "a")\nb = a\n')
 
 
+def make_big(ws, files=300, globs=200):
+    write(ws + "/MODULE.bazel", "")
+    write(ws + "/BUILD", 'filegroup(name = "one", srcs = ["//big1"])\nfilegroup(name = "two", srcs = ["//big1", "//big2"])\n')
+    body = "".join("def f%d(x):\n    return [x + i for i in range(10)]\n\n" % i for i in range(200))
+    for package in ("big1", "big2"):
+        d = "%s/%s" % (ws, package)
+        for i in range(files):
+            write("%s/l%d.bzl" % (d, i), body + "V = %d\n" % i)
+        for i in range(globs):
+            for j in range(20):
+                write("%s/d%d/s%d/f.txt" % (d, i, j), "")
+        loads = "".join('load(":l%d.bzl", v%d = "V")\n' % (i, i) for i in range(files))
+        rules = "".join('filegroup(name = "g%d", srcs = glob(["d%d/**/*.txt"]))\n' % (i, i) for i in range(globs))
+        write(d + "/BUILD", loads + 'filegroup(name = "%s")\n' % package + rules)
+
+
 UNITS = {"B": 1e-6, "K": 2**10 / 1e6, "M": 2**20 / 1e6, "G": 2**30 / 1e6, "KB": 1e-3, "MB": 1, "GB": 1e3}
 
 
@@ -112,9 +138,10 @@ def cpu_seconds(stat):
 class Bench:
     def __init__(self, binaries, sources, work, repository_cache):
         self.binaries, self.work = binaries, work
-        self.workspaces = {"bazel": sources, "repos": work + "/repos", "errors": work + "/errors"}
+        self.workspaces = {"bazel": sources, "repos": work + "/repos", "errors": work + "/errors", "big": work + "/big"}
         make_repos(self.workspaces["repos"])
         make_errors(self.workspaces["errors"])
+        make_big(self.workspaces["big"])
         write(work + "/bazelrc", "common --repository_cache=%s\ncommon --repo_contents_cache=\n"
               "common --noshow_progress --color=no --curses=no --noannounce_rc\n" % repository_cache)
 
