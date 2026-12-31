@@ -9,6 +9,7 @@ TESTS = bench.size(300, 6)
 MERGED = bench.size(40, 2)
 
 bench.write("MODULE.bazel", 'module(name = "small_tests")\n')
+bench.write("BUILD.bazel", "")
 bench.write("test.bzl", '''
 def _impl(ctx):
     test = ctx.actions.declare_file(ctx.label.name + ".sh")
@@ -53,7 +54,7 @@ def from_cache(bazel, *flags):
     if not cache.exists():
         bazel(*command)
     bazel("clean")
-    bazel(*command, "--nobuild")
+    bazel.analyze(*command)
     result, log = bazel.warm(*command, *flags)
     hits = re.search(r"([\d,]+) disk cache hit", log)
     if not hits or int(hits[1].replace(",", "")) < TESTS:
@@ -66,7 +67,7 @@ def spawns(run):
     def count(bazel):
         path = bench.out / "spawns.json"
         run(bazel, f"--execution_log_json_file={path}")
-        return {"spawns": len(re.findall(r'"mnemonic":\s*"TestCoveragePostProcessing"', path.read_text()))}
+        return {"spawns": len(re.findall(r'"name":\s*"IS_COVERAGE_SPAWN",\s*"value":\s*"1"', path.read_text()))}
     return count
 
 

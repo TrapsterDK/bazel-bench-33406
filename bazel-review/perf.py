@@ -2,9 +2,11 @@
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import statistics
+import subprocess
 import sys
 import time
 
@@ -16,6 +18,11 @@ LABELS = {
     "program_cpu_s": "CPU of the programs it ran, s",
     "peak_rss_mb": "peak memory of the server, MB",
 }
+
+
+def jdk_tool(name, *args):
+    tool = pathlib.Path(os.environ["JAVA_HOME_21_X64"], "bin", name)
+    return subprocess.run([tool, *map(str, args)], check=True, capture_output=True, text=True).stdout
 
 
 class Bazel(pairs.Bazel):
@@ -43,6 +50,14 @@ class Bazel(pairs.Bazel):
             "program_cpu_s": round(after["program_cpu_s"] - before["program_cpu_s"], 2),
         }, log
 
+    def analyze(self, *args):
+        """Runs only the analysis of a command, after which test commands fail."""
+        try:
+            self(*args, "--nobuild")
+        except SystemExit as error:
+            if "Unable to run tests" not in str(error):
+                raise
+
     def cold(self, *args):
         """Runs a command in a new server, whose start counts too."""
         self("shutdown")
@@ -51,9 +66,39 @@ class Bazel(pairs.Bazel):
         wall = time.monotonic() - start
         return {"wall_s": round(wall, 3), **self.usage()}, log
 
+    def collections(self):
+        """Forces a collection and returns the MB before and after all collections so far."""
+        self("info", "used-heap-size-after-gc")
+        pid = self("info", "server_pid").stdout.strip()
+        log = (self.output_base.parent / f"gc-{pid}.log").read_text()
+        return [(int(before), int(after)) for before, after in
+                re.findall(r"Pause .*?(\d+)M->(\d+)M\(", log)]
+
+    def allocated_mb(self, collections):
+        """Returns the memory allocated since collections() returned this."""
+        now = self.collections()
+        return sum(now[i][0] - now[i - 1][1] for i in range(len(collections), len(now)))
+
+    def instances(self, name):
+        """Counts the instances of a class in the heap, garbage included."""
+        pid = self("info", "server_pid").stdout.strip()
+        histogram = jdk_tool("jcmd", pid, "GC.class_histogram", "-all")
+        return sum(int(line.split()[1]) for line in histogram.splitlines()
+                   if len(line.split()) > 3 and line.split()[3].endswith(name))
+
+    def samples(self, frames, *args):
+        """Runs a command under the CPU profiler and counts the samples whose stack has all frames."""
+        self(*args, "--experimental_command_profile=cpu")
+        stacks = jdk_tool("jfr", "print", "--events", "jdk.ExecutionSample", "--stack-depth", 200,
+                          self.output_base / "cpu.jfr").split("jdk.ExecutionSample {")[1:]
+        if not stacks:
+            raise SystemExit("the CPU profile has no samples")
+        return {"samples": sum(all(frame in stack for frame in frames) for stack in stacks),
+                "all_samples": len(stacks)}
+
 
 class Benchmark:
-    def __init__(self, description, pairs_per_case=10):
+    def __init__(self, description, pairs_per_case=10, gc_log=False):
         parser = argparse.ArgumentParser(description=description)
         parser.add_argument("base")
         parser.add_argument("fix")
@@ -67,7 +112,8 @@ class Benchmark:
         self.out = args.out.resolve()
         self.workspace = self.out / "workspace"
         self.workspace.mkdir(parents=True)
-        self.sides = [Bazel(name, binary, self.workspace, self.out)
+        jvm_args = [f"-Xlog:gc:file={self.out}/gc-%p.log"] if gc_log else []
+        self.sides = [Bazel(name, binary, self.workspace, self.out, jvm_args)
                       for name, binary in (("base", args.base), ("fix", args.fix))]
         self.results = {}
         self.problems = []
