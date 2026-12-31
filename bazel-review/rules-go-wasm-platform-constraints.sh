@@ -67,7 +67,7 @@ restore
 revert go/private/context.bzl 's/ or toolchain\.default_goarch == "wasm",$/,/'
 must_fail "wasm_pure_test without the pure mode line" $cgo:wasm_pure_test "must not use cgo"
 restore
-revert go/private/context.bzl "/^ +if cgo_disabled:$/,/doesn't support cgo/d"
+revert go/private/context.bzl "/^ +if cgo_disabled:$/,/cgo is disabled for its platform/d"
 must_fail "wasm_explicit_pure_off_test without the message" $cgo:wasm_explicit_pure_off_test \
   "no C++ toolchain could be found"
 restore

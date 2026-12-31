@@ -70,3 +70,77 @@ index e67a603..b5670f3 100644
              // An ETag is content derived, so an unchanged asset is not resent.
              var conditional = await GetIfNoneMatch(client, "app.css", site.ETag is null ? "" : (await Get(client, "app.css")).ETag!);
              Expect(conditional == HttpStatusCode.NotModified, $"conditional request: {conditional}");
+diff --git a/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel b/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel
+new file mode 100644
+index 0000000..e54421a
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel
+@@ -0,0 +1,22 @@
++load("//dotnet:defs.bzl", "csharp_test", "import_library")
++
++# From .NET 11 `Microsoft.AspNetCore.App.Internal.Assets` serves its scripts from
++# the root like this. This one only has one of the two.
++import_library(
++    name = "package",
++    library_name = "package",
++    static_web_assets = ["staticwebassets/_framework/blazor.web.js"],
++    static_web_assets_base_path = "/",
++    version = "1.0.0",
++)
++
++csharp_test(
++    name = "scripts",
++    srcs = [
++        "Page.razor",
++        "Program.cs",
++    ],
++    project_sdk = "web",
++    target_frameworks = ["net10.0"],
++    deps = [":package"],
++)
+diff --git a/dotnet/private/tests/static_web_assets/scripts/Page.razor b/dotnet/private/tests/static_web_assets/scripts/Page.razor
+new file mode 100644
+index 0000000..738b08a
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/Page.razor
+@@ -0,0 +1 @@
++<h1>a page</h1>
+diff --git a/dotnet/private/tests/static_web_assets/scripts/Program.cs b/dotnet/private/tests/static_web_assets/scripts/Program.cs
+new file mode 100644
+index 0000000..6658915
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/Program.cs
+@@ -0,0 +1,26 @@
++using System;
++using System.IO;
++
++// The script of a package in `deps` wins over the one the rules add.
++public static class Program
++{
++    public static int Main()
++    {
++        var framework = Path.Combine(AppContext.BaseDirectory, "wwwroot", "_framework");
++
++        var script = File.ReadAllText(Path.Combine(framework, "blazor.web.js"));
++        if (script.Trim() != "// from the package")
++        {
++            Console.Error.WriteLine($"blazor.web.js is not the package's, but has {script.Length} characters");
++            return 1;
++        }
++
++        if (!File.Exists(Path.Combine(framework, "blazor.server.js")))
++        {
++            Console.Error.WriteLine("blazor.server.js does not exist");
++            return 1;
++        }
++
++        return 0;
++    }
++}
+diff --git a/dotnet/private/tests/static_web_assets/scripts/staticwebassets/_framework/blazor.web.js b/dotnet/private/tests/static_web_assets/scripts/staticwebassets/_framework/blazor.web.js
+new file mode 100644
+index 0000000..29eca13
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/staticwebassets/_framework/blazor.web.js
+@@ -0,0 +1 @@
++// from the package

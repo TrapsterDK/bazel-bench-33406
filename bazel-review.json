@@ -1,93 +1,16 @@
 [
   {
-    "name": "rules_py extras without dependency groups, ubuntu-24.04",
-    "repo": "aspect-build/rules_py",
-    "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-    "script": "rules-py-project-extras",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_py workspace members with dependency groups, ubuntu-24.04",
-    "repo": "aspect-build/rules_py",
-    "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-    "script": "rules-py-workspace-members",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_py pytest config above the runfiles, ubuntu-24.04",
-    "repo": "aspect-build/rules_py",
-    "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-    "script": "rules-py-pytest-config",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_py pytest config above the runfiles, windows-2022",
-    "repo": "aspect-build/rules_py",
-    "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-    "script": "rules-py-pytest-config",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_py machine paths in native sdists, ubuntu-24.04",
-    "repo": "aspect-build/rules_py",
-    "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-    "script": "rules-py-native-sdist-paths",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_py machine paths in native sdists, macos-15",
-    "repo": "aspect-build/rules_py",
-    "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-    "script": "rules-py-native-sdist-paths",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_go re-exported go_sdk, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_go",
-    "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-    "script": "rules-go-sdk-repos",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_go re-exported go_sdk, windows-2022",
-    "repo": "bazel-contrib/rules_go",
-    "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-    "script": "rules-go-sdk-repos",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_js npm links as data, ubuntu-24.04",
-    "repo": "aspect-build/rules_js",
-    "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
-    "script": "rules-js-hub-links",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_perl tests that run no tests, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_perl",
-    "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
-    "script": "perl-empty-test-fails",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_perl tests that run no tests, macos-15",
-    "repo": "bazel-contrib/rules_perl",
-    "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
-    "script": "perl-empty-test-fails",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_perl tests that run no tests, windows-2022",
-    "repo": "bazel-contrib/rules_perl",
-    "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
-    "script": "perl-empty-test-fails",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_go wasm constraints of platforms, base and patch, linux",
+    "name": "rules_go wasm constraints of platforms, base and patch, 263a5ada, linux",
     "repo": "bazel-contrib/rules_go",
     "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
     "script": "rules-go-wasm-platform-constraints",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "dotnet-web-framework-assets Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-web-framework-assets",
     "os": "ubuntu-24.04"
   }
 ]
