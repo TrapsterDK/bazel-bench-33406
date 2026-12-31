@@ -14,6 +14,10 @@ else
 fi
 flags=(--config=$os-bindist --enable_bzlmod --noannounce_rc --color=no --curses=no --show_progress_rate_limit=60)
 bin() { b info "${flags[@]}" "$@" bazel-bin 2>/dev/null | tr -d '\r'; }
+# Prints a path of the output directory that GHC wrote into the binary $1.
+named_by_ghc() {
+  if [[ $os == windows ]]; then grep -aoE 'name="[^"]*bazel-out[^"]*"' "$1.exe"; else readelf -p .debug-ghc-link-info "$1" 2>/dev/null | grep -oE 'bazel-out/[^ ",]*'; fi | sort -u | head -n 1
+}
 measure() {
   local one two package file total differ interfaces paths
   must_pass b build "${flags[@]}" "${targets[@]}"
@@ -37,6 +41,9 @@ measure() {
     (( total > 0 )) || { echo "WRONG: no files"; exit 1; }
     result "$1, $package" "$differ of $total files differ between two configurations, and $interfaces interface files"
   done
+  paths=$(named_by_ghc "$(bin)/tests/binary-with-lib/binary-with-lib" || true)
+  if [[ $os == windows ]]; then package=manifest; else package=.debug-ghc-link-info; fi
+  result "$1, $package of binary-with-lib" "${paths:-does not name the output directory}"
   if [[ $os == linux ]]; then
     paths=$( (grep -rlE --include='*.conf' -e '-L[^ ]*bazel-out/' "$(bin)/tests/indirect-link" || true) | wc -l | tr -d ' ')
     result "$1, package configurations with -L<output directory>" "$paths"
