@@ -175,17 +175,18 @@ index 00000000..80f1b428
 +    { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
 +]
 diff --git a/uv/private/extension/tests/projectfile_test.bzl b/uv/private/extension/tests/projectfile_test.bzl
-index 09989efe..e706c3e7 100644
+index 09989efe..1fd94937 100644
 --- a/uv/private/extension/tests/projectfile_test.bzl
 +++ b/uv/private/extension/tests/projectfile_test.bzl
-@@ -1,5 +1,5 @@
+@@ -1,5 +1,6 @@
  load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 -load("//uv/private/extension:projectfile.bzl", "collect_activated_extras", "extract_requirement_marker_pairs")
++load("//uv/private/extension:graph_utils.bzl", "activate_extras")
 +load("//uv/private/extension:projectfile.bzl", "collect_activated_extras", "extract_requirement_marker_pairs", "markers_without_extras")
  
  # Markers as `uv lock` writes them for a project `conflict-repro` whose groups
  # `cpu` and `cuda` conflict, each with its own torch index.
-@@ -1011,6 +1011,81 @@ collect_activated_extras_conflict_no_dep_groups_test = unittest.make(
+@@ -1011,6 +1012,91 @@ collect_activated_extras_conflict_no_dep_groups_test = unittest.make(
      _collect_activated_extras_conflict_no_dep_groups_test_impl,
  )
  
@@ -255,6 +256,16 @@ index 09989efe..e706c3e7 100644
 +        markers_without_extras(_activated({"project": project}), _activated({"project": project}, include_extras = False)),
 +    )
 +
++    # An extra that asks for requests[socks] adds socks to requests, which the
++    # project needs too. The lists keep requests and leave out only socks.
++    graph[dep("my_app")][dep("requests")] = {"": 1}
++    graph[dep("my_app", "proxy")] = {dep("requests"): {"": 1}, dep("requests", "socks"): {"": 1}}
++    activated_extras = _activated({"project": project})
++    synced = _activated({"project": project}, include_extras = False)
++    asserts.equals(env, {}, activate_extras(graph, synced, "my-app")[dep("requests")])
++    asserts.equals(env, {dep("socks"): {"": 1}}, activate_extras(graph, activated_extras, "my-app")[dep("requests")])
++    asserts.equals(env, only_extras | {"socks": {"my-app": []}}, markers_without_extras(activated_extras, synced))
++
 +    activated_extras = _activated({"project": project, "dependency-groups": {"dev": []}})
 +    asserts.false(env, dep("pytest") in activated_extras)
 +
@@ -267,7 +278,7 @@ index 09989efe..e706c3e7 100644
  def _collect_activated_extras_conflict_normalized_group_name_test_impl(ctx):
      env = unittest.begin(ctx)
  
-@@ -1103,5 +1178,6 @@ def projectfile_test_suite():
+@@ -1103,5 +1189,6 @@ def projectfile_test_suite():
          collect_activated_extras_normalized_group_name_test,
          collect_activated_extras_conflict_virtual_root_test,
          collect_activated_extras_conflict_no_dep_groups_test,
