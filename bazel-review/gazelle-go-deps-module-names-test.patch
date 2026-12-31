@@ -1,14 +1,13 @@
 diff --git a/cmd/gazelle/integration_test.go b/cmd/gazelle/integration_test.go
-index af30dc6..f510182 100644
+index af30dc6..0f7e579 100644
 --- a/cmd/gazelle/integration_test.go
 +++ b/cmd/gazelle/integration_test.go
-@@ -1880,6 +1880,190 @@ go_library(
+@@ -1880,6 +1880,189 @@ go_library(
  	})
  }
  
 +// TestGoRepositoryModeModuleFileNames checks that Gazelle does not write the
-+// repository names in the MODULE.bazel file of a fetched Go module. Bazel
-+// ignores that file, so they are not visible.
++// names in the MODULE.bazel file of a fetched Go module, which Bazel ignores.
 +func TestGoRepositoryModeModuleFileNames(t *testing.T) {
 +	// The user can make @my_rules_go visible with inject_repo, so rules that are
 +	// loaded from it must be kept.

@@ -24,7 +24,7 @@ index 54d0875..a2ef55a 100644
          "//v2/compat",
          "//v2/config",
 diff --git a/language/proto/config.go b/language/proto/config.go
-index fd3328d..8a2c3ca 100644
+index fd3328d..0c342db 100644
 --- a/language/proto/config.go
 +++ b/language/proto/config.go
 @@ -26,6 +26,7 @@ import (
@@ -35,19 +35,18 @@ index fd3328d..8a2c3ca 100644
  )
  
  // ProtoConfig contains configuration values related to protos.
-@@ -63,6 +64,11 @@ type ProtoConfig struct {
+@@ -63,6 +64,10 @@ type ProtoConfig struct {
  	// protoSearch is a list of rules for transforming import strings into
  	// repo-root-relative directory paths where the proto might be found.
  	protoSearch []protoSearch
 +
-+	// rulesGoRepoName is the name of rules_go in the MODULE.bazel file. In a
-+	// fetched Go module, config.Config.ModuleToApparentName leaves it out, but the
-+	// checked-in build files use it.
++	// rulesGoRepoName is the name of rules_go in MODULE.bazel, which checked-in
++	// build files use. ModuleToApparentName lacks it with -go_repository_mode.
 +	rulesGoRepoName string
  }
  
  // GetProtoConfig returns the proto language configuration. If the proto
-@@ -208,6 +214,11 @@ func (*protoLang) RegisterFlags(fs *flag.FlagSet, cmd string, c *config.Config)
+@@ -208,6 +213,11 @@ func (*protoLang) RegisterFlags(fs *flag.FlagSet, cmd string, c *config.Config)
  }
  
  func (*protoLang) CheckFlags(fs *flag.FlagSet, c *config.Config) error {
@@ -59,7 +58,7 @@ index fd3328d..8a2c3ca 100644
  	return nil
  }
  
-@@ -289,7 +300,10 @@ func inferProtoMode(c *config.Config, rel string, f *rule.File) {
+@@ -289,7 +299,10 @@ func inferProtoMode(c *config.Config, rel string, f *rule.File) {
  	}
  	mode := DefaultMode
  	// Resolve the rules_go module name to check if go_proto_library is loaded from foreign rules
@@ -72,10 +71,21 @@ index fd3328d..8a2c3ca 100644
  		rulesGo = "io_bazel_rules_go"
  	}
 diff --git a/v2/config/config.go b/v2/config/config.go
-index e4a844e..c82c589 100644
+index e4a844e..bf76916 100644
 --- a/v2/config/config.go
 +++ b/v2/config/config.go
-@@ -257,10 +257,25 @@ func (cc *CommonConfigurer) CheckFlags(fs *flag.FlagSet, c *Config) error {
+@@ -122,7 +122,9 @@ type Config struct {
+ 
+ 	// ModuleToApparentName is a function that maps the name of a Bazel module
+ 	// to the apparent name (repo_name) specified in the MODULE.bazel file. It
+-	// returns the empty string if the module is not found.
++	// returns the empty string if the module is not found. With
++	// -go_repository_mode, it returns "com_google_protobuf" for a declared
++	// protobuf, the apparent name for rules_proto, and otherwise "".
+ 	ModuleToApparentName func(string) string
+ }
+ 
+@@ -257,10 +259,25 @@ func (cc *CommonConfigurer) CheckFlags(fs *flag.FlagSet, c *Config) error {
  		c.Langs = strings.Split(cc.langCsv, ",")
  	}
  	c.Bzlmod = cc.bzlmod

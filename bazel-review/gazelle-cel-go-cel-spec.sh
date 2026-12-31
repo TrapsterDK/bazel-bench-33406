@@ -1,6 +1,6 @@
 # cel.dev/expr can come from the Bazel module cel-spec, which cel-go's BUILD files call @dev_cel_expr.
-# Up to v0.26.1, cel-go has no MODULE.bazel, so Gazelle writes the module's real repository name.
-# Later ones have a MODULE.bazel, whose name for cel-spec Gazelle takes over: that still fails.
+# Up to v0.26.1, the MODULE.bazel of cel-go does not name cel-spec, so Gazelle writes the module's real repository name.
+# Later ones do, and Gazelle takes over that name: that still fails.
 set -eu
 patches=$PWD/../bench/bazel-review
 gazelle=$PWD
