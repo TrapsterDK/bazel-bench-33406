@@ -1,44 +1,23 @@
 [
  {
-  "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-analyzer",
+  "name": "gazelle package info labels, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-package-info-labels",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_scala strict deps, tests, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-tests",
+  "name": "gazelle re-exported Go deps, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-reexported-go-deps",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_scala strict deps, minimal, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-minimal",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, reproducibility, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-reproducibility",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, sweep minimal, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-sweep-minimal",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, sweep plus-one and scaladoc, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-sweep-plus-one",
+  "name": "bazel_linux_packages source data, ubuntu-24.04",
+  "repo": "lukasoyen/bazel_linux_packages",
+  "base": "a92a43a6cad81689e8c1ad441530eac142a24915",
+  "script": "linux-packages-source-data",
   "os": "ubuntu-24.04"
  }
 ]

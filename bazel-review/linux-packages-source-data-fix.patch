@@ -1,0 +1,60 @@
+diff --git a/apt/extensions.bzl b/apt/extensions.bzl
+index bb2b7cf..4e87e1d 100644
+--- a/apt/extensions.bzl
++++ b/apt/extensions.bzl
+@@ -92,10 +92,12 @@ def _apt_extension(module_ctx):
+ 
+                 input_data = json.encode(_input_data(cfg))
+                 sources = getattr(cfg, "sources", [cfg.name + "_repository"])
++                source_data = {source: json.encode(sources_by_name[source].data) for source in sources if source in sources_by_name}
+                 deb_download.index(
+                     name = cfg.name + "_index",
+                     apparent_name = cfg.name + "_index",
+                     sources = sources,
++                    source_data = source_data,
+                     resolved_lock = _fact_lock(module_ctx, cfg, sources_by_name, sources, facts),
+                     lockfile = cfg.lockfile,
+                     resolve_transitive = cfg.resolve_transitive,
+@@ -116,6 +118,7 @@ def _apt_extension(module_ctx):
+                         lockfile = cfg.lockfile,
+                         input_data = input_data,
+                         sources = sources,
++                        source_data = source_data,
+                         install_name = name,
+                     )
+ 
+diff --git a/apt/private/deb_download.bzl b/apt/private/deb_download.bzl
+index b83e483..bafcd92 100644
+--- a/apt/private/deb_download.bzl
++++ b/apt/private/deb_download.bzl
+@@ -48,9 +48,11 @@ def _resolve(rctx, input_data, repositories, include_transitive):
+ def _get_source(rctx, sources):
+     source_objs = []
+     for name in sources:
+-        source = util.get_repo_path(rctx, name, "source.json")
+-        obj = json.decode(rctx.read(rctx.path(source)))
+-        source_objs.append(obj)
++        data = rctx.attr.source_data.get(name)
++        if not data:
++            # Reading this file fetches the package indices of the source.
++            data = rctx.read(rctx.path(util.get_repo_path(rctx, name, "source.json")))
++        source_objs.append(json.decode(data))
+     return source_objs
+ 
+ def _get_input_data_with_sources(rctx):
+@@ -247,6 +249,7 @@ _deb_index = repository_rule(
+     attrs = {
+         "apparent_name": attr.string(mandatory = True),
+         "sources": attr.string_list(mandatory = True),
++        "source_data": attr.string_dict(mandatory = True),
+         "lockfile": attr.label(),
+         "resolved_lock": attr.string(),
+         "resolve_transitive": attr.bool(default = True),
+@@ -266,6 +269,7 @@ _deb_download = repository_rule(
+         "architecture": attr.string(mandatory = True),
+         "input_data": attr.string(mandatory = True),
+         "sources": attr.string_list(mandatory = True),
++        "source_data": attr.string_dict(mandatory = True),
+         "install_name": attr.string(mandatory = True),
+     },
+ )

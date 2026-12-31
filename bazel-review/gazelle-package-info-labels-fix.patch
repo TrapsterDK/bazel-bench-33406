@@ -1,0 +1,25 @@
+diff --git a/internal/go_repository.bzl b/internal/go_repository.bzl
+index 70ee715..2c7a47a 100644
+--- a/internal/go_repository.bzl
++++ b/internal/go_repository.bzl
+@@ -459,8 +459,8 @@ def _generate_package_info(*, importpath, version, sum):
+         )
+ 
+     return """
+-load("@package_metadata//rules:package_metadata.bzl", "package_metadata")
+-load("@rules_license//rules:package_info.bzl", "package_info")
++load("{package_metadata_bzl}", "package_metadata")
++load("{package_info_bzl}", "package_info")
+ 
+ package_metadata(
+     name = "package_metadata",
+@@ -479,6 +479,9 @@ package_info(
+     visibility = ["//:__subpackages__"],
+ )
+ """.format(
++        # This repository only sees the names of the module that calls go_repository.
++        package_info_bzl = Label("@rules_license//rules:package_info.bzl"),
++        package_metadata_bzl = Label("@package_metadata//rules:package_metadata.bzl"),
+         package_name = repr(package_name),
+         package_url = repr(package_url),
+         package_version = repr(package_version),
