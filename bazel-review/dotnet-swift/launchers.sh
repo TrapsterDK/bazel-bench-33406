@@ -6,6 +6,10 @@ launcher_tests=($tests/{runfiles,dotnet_tool,nuget_pack,binary_args,binary_envs,
 # tests of the .NET Framework launcher are among them.
 [[ $RUNNER_OS != Windows ]] || startup=(--output_base=C:/b)
 
+# compiler_wrapper.bat is an input of the C# compiler worker, so the patch for
+# the line endings rebuilds it, and Windows can't delete files of a running one.
+stop_workers() { b shutdown; }
+
 # A patch to .gitattributes only counts for files that Git writes again.
 eval "patched_$(declare -f use)"
 use() {

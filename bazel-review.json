@@ -1,72 +1,9 @@
 [
   {
-    "name": "rules_ruby gem install shebang, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-shebang",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_ruby gem install shebang, macos-15",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-shebang",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_ruby gem install shebang, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-shebang",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_ruby bundle output base, Ruby 4.0.7, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-output-base",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_ruby bundle output base, Ruby 4.0.7, macos-15",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-output-base",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_ruby bundle output base, JRuby, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-output-base-jruby",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_ruby bundle output base, TruffleRuby, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-output-base-truffleruby",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_ruby failed install on Windows, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-windows-failed-install",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_ruby ri docs, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-ri-docs",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_js launchers on Windows, windows-2022",
-    "repo": "aspect-build/rules_js",
-    "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-    "script": "nodraft-js-windows-launcher",
+    "name": "dotnet-launcher-line-endings Windows",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-line-endings",
     "os": "windows-2022"
   }
 ]
