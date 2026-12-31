@@ -1,37 +1,9 @@
 [
  {
-  "name": "rules_rs Clippy toolchain, ubuntu-24.04",
-  "repo": "hermeticbuild/rules_rs",
-  "base": "833d0a1398d3457a2903b0a5c0174c284aae00fa",
-  "script": "rs-clippy-own-toolchain",
+  "name": "rules_scala strict deps by name, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-strict-deps",
   "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_rs Clippy toolchain, ubuntu-24.04-arm",
-  "repo": "hermeticbuild/rules_rs",
-  "base": "833d0a1398d3457a2903b0a5c0174c284aae00fa",
-  "script": "rs-clippy-own-toolchain",
-  "os": "ubuntu-24.04-arm"
- },
- {
-  "name": "rules_rs Clippy toolchain with rules_lint, ubuntu-24.04",
-  "repo": "hermeticbuild/rules_rs",
-  "base": "833d0a1398d3457a2903b0a5c0174c284aae00fa",
-  "script": "rs-clippy-rules-lint",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_jest coverage dir, ubuntu-24.04",
-  "repo": "aspect-build/rules_jest",
-  "base": "2cc7843ed2de946acdce01a08261dfc3992c7dc3",
-  "script": "jest-coverage-dir",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_jest coverage dir, macos-15",
-  "repo": "aspect-build/rules_jest",
-  "base": "2cc7843ed2de946acdce01a08261dfc3992c7dc3",
-  "script": "jest-coverage-dir",
-  "os": "macos-15"
  }
 ]
