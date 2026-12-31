@@ -1,0 +1,31 @@
+diff --git a/julia/private/standalone.bzl b/julia/private/standalone.bzl
+index ffeab6f..bfb7a0c 100644
+--- a/julia/private/standalone.bzl
++++ b/julia/private/standalone.bzl
+@@ -64,6 +64,13 @@ def _emit_sysimage_object(ctx, *, contents, toolchain_info):
+     Returns:
+         File: The object archive.
+     """
++    exec_julia = ctx.attr._julia_toolchain_exec[platform_common.ToolchainInfo].julia
++    if exec_julia.short_path != toolchain_info.julia.short_path:
++        fail((
++            "{}: a system image is built by the target platform's Julia, which must also run on " +
++            "the execution platform. The target uses `{}`, the execution platform `{}`."
++        ).format(ctx.label, toolchain_info.julia.short_path, exec_julia.short_path))
++
+     name = ctx.label.name
+     archive = ctx.actions.declare_file("{}.sysimage.a".format(name))
+     config = julia_common.create_config_file(
+@@ -257,6 +264,12 @@ _SYSIMAGE_ATTRS = {
+         ),
+         allow_files = True,
+     ),
++    "_julia_toolchain_exec": attr.label(
++        doc = "The Julia toolchain of the execution platform, which must match the target's.",
++        cfg = "exec",
++        default = Label("//julia:current_julia_toolchain"),
++        providers = [platform_common.ToolchainInfo],
++    ),
+     "_link_driver": attr.label(
+         default = Label("//julia/private:link.jl"),
+         allow_single_file = True,

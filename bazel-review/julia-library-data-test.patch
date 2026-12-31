@@ -1,0 +1,73 @@
+diff --git a/julia/runfiles/tests/BUILD.bazel b/julia/runfiles/tests/BUILD.bazel
+index 3c3f3e2..16d6220 100644
+--- a/julia/runfiles/tests/BUILD.bazel
++++ b/julia/runfiles/tests/BUILD.bazel
+@@ -1,4 +1,5 @@
+ load("@bazel_skylib//rules:write_file.bzl", "write_file")
++load("//julia:julia_library.bzl", "julia_library")
+ load("//julia:julia_test.bzl", "julia_test")
+ 
+ write_file(
+@@ -8,6 +9,17 @@ write_file(
+     newline = "unix",
+ )
+ 
++filegroup(
++    name = "library_data",
++    data = ["library_data.txt"],
++)
++
++julia_library(
++    name = "library_with_data",
++    srcs = ["library_with_data.jl"],
++    data = [":library_data"],
++)
++
+ julia_test(
+     name = "runfiles_test",
+     srcs = ["runfiles_test.jl"],
+@@ -19,5 +31,8 @@ julia_test(
+         "DATA_RLOCATIONPATH": "$(rlocationpath data.txt)",
+         "GENERATED_DATA_RLOCATIONPATH": "$(rlocationpath :generated_data.txt)",
+     },
+-    deps = ["//julia/runfiles"],
++    deps = [
++        ":library_with_data",
++        "//julia/runfiles",
++    ],
+ )
+diff --git a/julia/runfiles/tests/library_data.txt b/julia/runfiles/tests/library_data.txt
+new file mode 100644
+index 0000000..b86a34e
+--- /dev/null
++++ b/julia/runfiles/tests/library_data.txt
+@@ -0,0 +1 @@
++La-Li-Lu-Le-Lo.
+diff --git a/julia/runfiles/tests/library_with_data.jl b/julia/runfiles/tests/library_with_data.jl
+new file mode 100644
+index 0000000..e1ab526
+--- /dev/null
++++ b/julia/runfiles/tests/library_with_data.jl
+@@ -0,0 +1,6 @@
++"""
++library_with_data - A module whose library has a data target with runfiles
++"""
++module library_with_data
++
++end # module
+diff --git a/julia/runfiles/tests/runfiles_test.jl b/julia/runfiles/tests/runfiles_test.jl
+index 33820bb..f71d48d 100644
+--- a/julia/runfiles/tests/runfiles_test.jl
++++ b/julia/runfiles/tests/runfiles_test.jl
+@@ -26,6 +26,11 @@ generated_data_rlocationpath = ENV["GENERATED_DATA_RLOCATIONPATH"]
+     generated_content = read(generated_data_path, String)
+     @test occursin("La-Li-Lu-Le-Lo", generated_content)
+ 
++    # Test rlocation for the runfiles of a library's data target
++    library_data_path = Runfiles.rlocation(dirname(data_rlocationpath) * "/library_data.txt")
++    @test library_data_path !== nothing
++    @test isfile(library_data_path)
++
+     # Test that create() returns a valid runfiles instance
+     rf = Runfiles.create()
+     @test rf !== nothing

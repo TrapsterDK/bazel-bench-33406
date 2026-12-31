@@ -1,0 +1,38 @@
+diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
+index cbbaecea8..822085311 100644
+--- a/cargo/private/cargo_build_script.bzl
++++ b/cargo/private/cargo_build_script.bzl
+@@ -705,6 +705,11 @@ def _cargo_build_script_impl(ctx):
+         if str(t.label) in data_labels:
+             fail("Tool {} also appears in data. tools and data must not overlap.".format(t.label))
+ 
++    if not ctx.attr.allow_build_script_to_detect_nonhermetic_paths:
++        # Empty rather than unset: this replaces the default search path of
++        # pkg-config, so only `PKG_CONFIG_PATH` can make a library visible.
++        env.setdefault("PKG_CONFIG_LIBDIR", "")
++
+     if ctx.attr.build_script_env:
+         _fail_on_rlocationpath_env(ctx.attr.build_script_env)
+         _merge_env_dict(env, expand_dict_value_locations(
+@@ -881,7 +886,7 @@ cargo_build_script = rule(
+     attrs = {
+         "allow_build_script_to_detect_nonhermetic_paths": attr.bool(
+             default = False,
+-            doc = "Allow build scripts to emit absolute host-system paths in rustc-link-search, rustc-env, or metadata directives.",
++            doc = "Allow build scripts to emit absolute host-system paths in rustc-link-search, rustc-env, or metadata directives, and let pkg-config find host libraries.",
+         ),
+         "build_script_env": attr.string_dict(
+             doc = "Environment variables for build scripts.",
+diff --git a/cargo/private/cargo_build_script_wrapper.bzl b/cargo/private/cargo_build_script_wrapper.bzl
+index 02a0a548d..b797532e9 100644
+--- a/cargo/private/cargo_build_script_wrapper.bzl
++++ b/cargo/private/cargo_build_script_wrapper.bzl
+@@ -137,7 +137,7 @@ def cargo_build_script(
+         link_deps (list, optional): The subset of the (normal) dependencies of the crate that have the
+             links attribute and therefore provide environment variables to this build script.
+         proc_macro_deps (list of label, optional): List of rust_proc_macro targets used to build the script.
+-        allow_build_script_to_detect_nonhermetic_paths (bool, optional): Allow the build script to emit absolute host-system paths in rustc-link-search, rustc-env, or metadata directives.
++        allow_build_script_to_detect_nonhermetic_paths (bool, optional): Allow the build script to emit absolute host-system paths in rustc-link-search, rustc-env, or metadata directives, and let pkg-config find host libraries.
+         build_script_env (dict, optional): Environment variables for build scripts.
+         build_script_env_files (list of label, optional): Files containing additional environment variables to set
+             when running the build script.

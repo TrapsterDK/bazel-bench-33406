@@ -1,0 +1,69 @@
+diff --git a/test/cargo_build_script/nonhermetic_system_paths/BUILD.bazel b/test/cargo_build_script/nonhermetic_system_paths/BUILD.bazel
+index 91e602e7d..1c169bfc5 100644
+--- a/test/cargo_build_script/nonhermetic_system_paths/BUILD.bazel
++++ b/test/cargo_build_script/nonhermetic_system_paths/BUILD.bazel
+@@ -1,4 +1,5 @@
+ load("//cargo:defs.bzl", "cargo_build_script")
++load(":nonhermetic_system_paths_test.bzl", "nonhermetic_system_paths_test_suite")
+ 
+ package(default_visibility = ["//visibility:public"])
+ 
+@@ -18,3 +19,5 @@ cargo_build_script(
+     links = "z",
+     tags = ["manual"],
+ )
++
++nonhermetic_system_paths_test_suite(name = "nonhermetic_system_paths_test_suite")
+diff --git a/test/cargo_build_script/nonhermetic_system_paths/nonhermetic_system_paths_test.bzl b/test/cargo_build_script/nonhermetic_system_paths/nonhermetic_system_paths_test.bzl
+new file mode 100644
+index 000000000..ab820af7b
+--- /dev/null
++++ b/test/cargo_build_script/nonhermetic_system_paths/nonhermetic_system_paths_test.bzl
+@@ -0,0 +1,47 @@
++"""Tests for which host libraries pkg-config can find in a build script."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++load("//cargo:defs.bzl", "cargo_build_script")
++
++def _pkg_config_libdir_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    action = [action for action in analysistest.target_actions(env) if action.mnemonic == "CargoBuildScriptRun"][0]
++    asserts.equals(env, ctx.attr.expected, action.env.get("PKG_CONFIG_LIBDIR", "<unset>"))
++    return analysistest.end(env)
++
++_pkg_config_libdir_test = analysistest.make(
++    _pkg_config_libdir_test_impl,
++    attrs = {"expected": attr.string()},
++)
++
++def nonhermetic_system_paths_test_suite(name):
++    """Checks the pkg-config search path of build scripts.
++
++    Args:
++        name: The name of the test suite.
++    """
++    cargo_build_script(
++        name = "override",
++        srcs = ["build.rs"],
++        build_script_env = {"PKG_CONFIG_LIBDIR": "custom"},
++        crate_root = "build.rs",
++        tags = ["manual"],
++    )
++
++    tests = []
++    for target, expected in {
++        "allowed": "<unset>",
++        "denied": "",
++        "override": "custom",
++    }.items():
++        _pkg_config_libdir_test(
++            name = target + "_pkg_config_libdir_test",
++            expected = expected,
++            target_under_test = ":" + target,
++        )
++        tests.append(":" + target + "_pkg_config_libdir_test")
++
++    native.test_suite(
++        name = name,
++        tests = tests,
++    )

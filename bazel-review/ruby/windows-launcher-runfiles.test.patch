@@ -1,0 +1,37 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 07cb481c..173efffb 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -99,11 +99,11 @@ jobs:
+           path: examples/gem/bazel-testlogs/spec/add/coverage.dat
+       # rb_binary launchers must resolve the main script from any working
+       # directory, not only under `bazel run` defaults.
+-      - run: |
++      - shell: bash
++        run: |
+           launcher="$PWD/$(bazel cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' lib/gem:add-numbers)"
+           cd /
+           "$launcher" 1 2
+-        if: matrix.os != 'windows-latest'
+       # Binaries from other repositories, such as Bundler binstubs inside the
+       # generated bin/private directory, are always located through runfiles.
+       - name: Run binstub launcher from another directory
+diff --git a/examples/gem/launcher_env_check.sh b/examples/gem/launcher_env_check.sh
+index 28ea81ee..821c5038 100755
+--- a/examples/gem/launcher_env_check.sh
++++ b/examples/gem/launcher_env_check.sh
+@@ -8,3 +8,14 @@ if grep -q -E -e '--with-(libyaml|openssl)-dir=[^ ]*/dist' "$1"; then
+     grep -E -e '--with-(libyaml|openssl)-dir=[^ ]*/dist' "$1" >&2
+     exit 1
+ fi
++
++# The launcher must work from any directory, also without a runfiles manifest.
++# The trailing `/.` hides the manifest that Bazel writes next to the directory.
++cp "$1" "$TEST_TMPDIR"
++cd "$TEST_TMPDIR"
++unset RUNFILES_MANIFEST_FILE RUNFILES_MANIFEST_ONLY
++sum="$(RUNFILES_DIR="$RUNFILES_DIR/." "./${1##*/}" 1 2 | tr -d '\r')"
++if [ "$sum" != 3 ]; then
++    echo "launcher printed '$sum' instead of 3" >&2
++    exit 1
++fi

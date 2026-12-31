@@ -1,0 +1,32 @@
+source "$(dirname "$0")/ruby/common.sh"
+
+minimums() {
+  b build --macos_minimum_os=12.0 @bundle//:bundle || return
+  find -L "$(b info output_path 2>/dev/null)" -path '*vendor/bundle*' -name '*.bundle' -exec otool -l {} + |
+    awk '$1 == "minos" { print $2 }' | sort | uniq -c
+}
+only_12() {
+  minimums >"$log.minimums" || return
+  cat "$log.minimums"
+  [[ "$(awk '{ print $2 }' "$log.minimums")" == 12.0 ]] || { echo "not only 12.0"; return 1; }
+}
+
+use macos-minimum-os.test
+must_fail '_install_test .*FAILED' b test //ruby/tests/macos_minimum_os:all
+if [[ $RUNNER_OS == macOS ]]; then
+  cd examples/gem
+  echo 4.0.7 >.ruby-version
+  must_fail 'not only 12.0' only_12
+  grep -E '^ *[0-9]+ [0-9.]+$' "$log"
+  b clean
+fi
+
+use macos-minimum-os
+must_pass b test --test_output=errors //ruby/tests/...
+cd examples/gem
+echo 4.0.7 >.ruby-version
+if [[ $RUNNER_OS == macOS ]]; then must_pass only_12; fi
+for ruby in 4.0.7 jruby-10.1.2.0; do
+  echo "$ruby" >.ruby-version
+  must_pass b test --macos_minimum_os=12.0 --test_output=errors ...
+done

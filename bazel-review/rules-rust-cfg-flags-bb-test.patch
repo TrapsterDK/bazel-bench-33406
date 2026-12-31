@@ -1,0 +1,36 @@
+diff --git a/test/cargo_build_script/target_cfg/build.rs b/test/cargo_build_script/target_cfg/build.rs
+index 8627241ef..2855e52e1 100644
+--- a/test/cargo_build_script/target_cfg/build.rs
++++ b/test/cargo_build_script/target_cfg/build.rs
+@@ -7,6 +7,9 @@ fn main() {
+     assert!(features.contains(&"crt-static"), "{features:?}");
+     // The last target-cpu flag wins; arguments must retain their order.
+     assert!(features.contains(&"avx2"), "{features:?}");
++    // Set through the `extra_rustc_flags` and `extra_rustc_flag` settings.
++    assert!(features.contains(&"aes"), "{features:?}");
++    assert!(features.contains(&"sha"), "{features:?}");
+     // Exec and crate-type flags must not enter this configuration-wide query.
+     assert!(!features.contains(&"avx512f"), "{features:?}");
+     assert!(!features.contains(&"build_script_only"), "{features:?}");
+diff --git a/test/cargo_build_script/target_cfg/target_cfg_test.bzl b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
+index 48c33cd50..7479ea133 100644
+--- a/test/cargo_build_script/target_cfg/target_cfg_test.bzl
++++ b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
+@@ -52,6 +52,8 @@ def _query_configuration_impl(settings, attr):
+         "//command_line_option:extra_toolchains": [str(attr.toolchain)] + settings["//command_line_option:extra_toolchains"],
+         "//rust/settings:toolchain_generated_sysroot": attr.generated_sysroot,
+         "//rust/settings:error_format": attr.error_format,
++        "//rust/settings:extra_rustc_flag": ["-Ctarget-feature=+sha"] if attr.windows else [],
++        "//rust/settings:extra_rustc_flags": ["-Ctarget-feature=+aes"] if attr.windows else [],
+         "//rust/settings:rustc_output_diagnostics": attr.capture_diagnostics,
+     }
+ 
+@@ -63,6 +65,8 @@ _query_configuration = transition(
+         "//command_line_option:extra_toolchains",
+         "//rust/settings:toolchain_generated_sysroot",
+         "//rust/settings:error_format",
++        "//rust/settings:extra_rustc_flag",
++        "//rust/settings:extra_rustc_flags",
+         "//rust/settings:rustc_output_diagnostics",
+     ],
+ )

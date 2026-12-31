@@ -1,0 +1,26 @@
+source "$(dirname "$0")/ruby/common.sh"
+
+report() { grep 'SF:.*lib/gem/add.rb' bazel-testlogs/spec/add/coverage.dat || { echo "no report"; return 1; }; }
+
+for ruby in 4.0.7 jruby-10.1.2.0; do
+  use split-coverage-postprocessing.test
+  cd examples/gem
+  echo "$ruby" >.ruby-version
+  must_pass b coverage //spec:add //spec:plain
+  must_fail 'no report' report
+
+  use split-coverage-postprocessing
+  cd examples/gem
+  echo "$ruby" >.ruby-version
+  must_pass b coverage //spec:add //spec:plain
+  must_pass report
+  must_pass b coverage --noexperimental_split_coverage_postprocessing --noexperimental_fetch_all_coverage_outputs //spec:add //spec:plain
+  must_pass report
+  must_pass b test --test_output=errors ...
+done
+
+echo "=== for information: Bazel 10 with its own defaults"
+sed -i.bak '/^coverage --experimental/d' .bazelrc
+echo 4.0.7 >.ruby-version
+export USE_BAZEL_VERSION=10.0.0rc5
+if b coverage //spec:add >"$log" 2>&1; then report || true; else tail -n 40 "$log"; fi

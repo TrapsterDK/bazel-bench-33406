@@ -1,0 +1,43 @@
+diff --git a/julia/private/tests/sysimage/BUILD.bazel b/julia/private/tests/sysimage/BUILD.bazel
+index bea434c..dc1898f 100644
+--- a/julia/private/tests/sysimage/BUILD.bazel
++++ b/julia/private/tests/sysimage/BUILD.bazel
+@@ -1,6 +1,7 @@
+ load("//julia:julia_library.bzl", "julia_library")
+ load("//julia:julia_sysimage.bzl", "julia_sysimage")
+ load("//julia:julia_test.bzl", "julia_test")
++load(":cross_platform_test.bzl", "sysimage_cross_platform_test")
+ 
+ julia_library(
+     name = "greeter",
+@@ -45,3 +46,8 @@ julia_test(
+     env = {"RULES_JULIA_SYSIMAGE_DRIVER": "$(rlocationpath //julia/private:sysimage.jl)"},
+     deps = ["//julia/runfiles"],
+ )
++
++sysimage_cross_platform_test(
++    name = "sysimage_cross_platform_test",
++    target_under_test = ":image",
++)
+diff --git a/julia/private/tests/sysimage/cross_platform_test.bzl b/julia/private/tests/sysimage/cross_platform_test.bzl
+new file mode 100644
+index 0000000..0c63672
+--- /dev/null
++++ b/julia/private/tests/sysimage/cross_platform_test.bzl
+@@ -0,0 +1,16 @@
++"""Analysis test for a system image of another platform."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _sysimage_cross_platform_impl(ctx):
++    env = analysistest.begin(ctx)
++    asserts.expect_failure(env, "a system image is built by the target platform's Julia")
++    return analysistest.end(env)
++
++sysimage_cross_platform_test = analysistest.make(
++    _sysimage_cross_platform_impl,
++    config_settings = {
++        "//command_line_option:platforms": [str(Label("//julia/private/tests:freebsd_x86_64"))],
++    },
++    expect_failure = True,
++)

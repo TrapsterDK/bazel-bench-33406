@@ -1,0 +1,486 @@
+diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
+index 27abdf379..72d019691 100644
+--- a/cargo/private/cargo_build_script.bzl
++++ b/cargo/private/cargo_build_script.bzl
+@@ -13,6 +13,7 @@ load("//rust:rust_common.bzl", "BuildInfo", "DepInfo")
+ # buildifier: disable=bzl-visibility
+ load(
+     "//rust/private:rustc.bzl",
++    "collect_cfg_query_rustc_flags",
+     "get_compilation_mode_opts",
+     "get_linker_and_args",
+ )
+@@ -422,6 +423,9 @@ def _create_runfiles_dir(ctx, script, data_runfiles, retain_list):
+ 
+     return runfiles_dir, all_runfiles_files, args
+ 
++def _get_dirname(file):
++    return file.dirname
++
+ def _cargo_build_script_impl(ctx):
+     """The implementation for the `cargo_build_script` rule.
+ 
+@@ -665,6 +669,16 @@ def _cargo_build_script_impl(ctx):
+     # See https://doc.rust-lang.org/cargo/reference/build-scripts.html#-sys-packages
+     # for details.
+     args = ctx.actions.args()
++
++    # Query this configuration, not the build-script executable or an assumed
++    # consumer crate type. Executable rustc_flags may reference compile-only data.
++    if toolchain._toolchain_generated_sysroot:
++        args.add_all(
++            [toolchain.sysroot_anchor],
++            map_each = _get_dirname,
++            format_each = "--target_rustc_flag=--sysroot=%s",
++        )
++    args.add_all(collect_cfg_query_rustc_flags(ctx, toolchain), format_each = "--target_rustc_flag=%s")
+     args.add(script, format = "--script=%s")
+     args.add(links, format = "--links=%s")
+     args.add_all([out_dir], format_each = "--out_dir=%s", expand_directories = False)
+diff --git a/cargo/private/cargo_build_script_runner/bin.rs b/cargo/private/cargo_build_script_runner/bin.rs
+index 403ddbc0c..8edf5586d 100644
+--- a/cargo/private/cargo_build_script_runner/bin.rs
++++ b/cargo/private/cargo_build_script_runner/bin.rs
+@@ -89,6 +89,7 @@ fn run_buildrs() -> Result<(), String> {
+         rundir,
+         input_dep_env_paths,
+         dep_out_dirs,
++        target_rustc_flags,
+         cargo_manifest_maker,
+     } = Args::parse();
+ 
+@@ -125,8 +126,13 @@ fn run_buildrs() -> Result<(), String> {
+         }
+     }
+ 
+-    let target_env_vars =
+-        get_target_env_vars(&rustc_env).expect("Error getting target env vars from rustc");
++    // Query before changing cwd so toolchain paths resolve from the execroot.
++    let target_rustc_flags: Vec<_> = target_rustc_flags
++        .iter()
++        .map(|flag| flag.replace("${pwd}", &exec_root.to_string_lossy()))
++        .collect();
++    let target_env_vars = get_target_env_vars(&rustc_env, &target_rustc_flags)
++        .expect("Error getting target env vars from rustc");
+ 
+     let working_directory = resolve_rundir(&rundir, &exec_root, &manifest_dir)?;
+ 
+@@ -456,6 +462,7 @@ struct Args {
+     /// `BuildScriptOutput::redact_paths`.
+     /// `(token key, path)` for each dependency build script `OUT_DIR`.
+     dep_out_dirs: Vec<(String, String)>,
++    target_rustc_flags: Vec<String>,
+     cargo_manifest_maker: RunfilesMaker,
+ }
+ 
+@@ -485,6 +492,7 @@ impl Args {
+         let mut rundir: Result<String, String> = Err("Argument `rundir` not provided".to_owned());
+         let mut input_dep_env_paths = Vec::new();
+         let mut dep_out_dirs = Vec::new();
++        let mut target_rustc_flags = Vec::new();
+         let mut cargo_manifest_maker: Result<RunfilesMaker, String> =
+             Err("Argument `cargo_manifest_args` not provided".to_owned());
+ 
+@@ -522,6 +530,8 @@ impl Args {
+                     .split_once('=')
+                     .expect("`--dep_out_dir` requires KEY=PATH");
+                 dep_out_dirs.push((key.to_owned(), path.to_owned()));
++            } else if arg.starts_with("--target_rustc_flag=") {
++                target_rustc_flags.push(arg.split_off("--target_rustc_flag=".len()));
+             } else if arg.starts_with("--cargo_manifest_args=") {
+                 cargo_manifest_maker = Ok(RunfilesMaker::from_param_file(
+                     &arg.split_off("--cargo_manifest_args=".len()),
+@@ -545,12 +555,16 @@ impl Args {
+             rundir: rundir.unwrap(),
+             input_dep_env_paths,
+             dep_out_dirs,
++            target_rustc_flags,
+             cargo_manifest_maker: cargo_manifest_maker.unwrap(),
+         }
+     }
+ }
+ 
+-fn get_target_env_vars<P: AsRef<Path>>(rustc: &P) -> Result<BTreeMap<String, String>, String> {
++fn get_target_env_vars<P: AsRef<Path>>(
++    rustc: &P,
++    target_rustc_flags: &[String],
++) -> Result<BTreeMap<String, String>, String> {
+     // As done by Cargo when constructing a cargo::core::compiler::build_context::target_info::TargetInfo.
+     let output = Command::new(rustc.as_ref())
+         .arg("--print=cfg")
+@@ -558,6 +572,7 @@ fn get_target_env_vars<P: AsRef<Path>>(rustc: &P) -> Result<BTreeMap<String, Str
+             "--target={}",
+             env::var("TARGET").expect("missing TARGET")
+         ))
++        .args(target_rustc_flags)
+         .output()
+         .map_err(|err| format!("Error running rustc to get target information: {err}"))?;
+     if !output.status.success() {
+diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
+index 771320174..b802c25d9 100644
+--- a/rust/private/rustc.bzl
++++ b/rust/private/rustc.bzl
+@@ -2083,6 +2083,25 @@ def collect_extra_rustc_flags(ctx, toolchain, crate_root, crate_type):
+     if crate_type in toolchain.extra_rustc_flags_for_crate_types.keys():
+         flags.extend(toolchain.extra_rustc_flags_for_crate_types[crate_type])
+ 
++    flags.extend(collect_configuration_rustc_flags(ctx, toolchain))
++
++    if hasattr(ctx.attr, "_per_crate_rustc_flag") and not is_exec_configuration(ctx):
++        per_crate_rustc_flags = ctx.attr._per_crate_rustc_flag[PerCrateRustcFlagsInfo].per_crate_rustc_flags
++        flags.extend(_collect_per_crate_rustc_flags(ctx, crate_root, per_crate_rustc_flags))
++
++    return flags
++
++def collect_configuration_rustc_flags(ctx, toolchain):
++    """Gather configuration-wide flags without assuming a consumer crate.
++
++    Args:
++        ctx (ctx): The current rule's context object.
++        toolchain (rust_toolchain): The current Rust toolchain.
++
++    Returns:
++        List[str]: Toolchain and available build-setting flags, in compiler order.
++    """
++    flags = []
+     is_exec = is_exec_configuration(ctx)
+ 
+     flags.extend(toolchain.extra_exec_rustc_flags if is_exec else toolchain.extra_rustc_flags)
+@@ -2093,10 +2112,6 @@ def collect_extra_rustc_flags(ctx, toolchain, crate_root, crate_type):
+     if hasattr(ctx.attr, "_extra_rustc_flag") and not is_exec:
+         flags.extend(ctx.attr._extra_rustc_flag[ExtraRustcFlagsInfo].extra_rustc_flags)
+ 
+-    if hasattr(ctx.attr, "_per_crate_rustc_flag") and not is_exec:
+-        per_crate_rustc_flags = ctx.attr._per_crate_rustc_flag[PerCrateRustcFlagsInfo].per_crate_rustc_flags
+-        flags.extend(_collect_per_crate_rustc_flags(ctx, crate_root, per_crate_rustc_flags))
+-
+     if hasattr(ctx.attr, "_extra_exec_rustc_flags") and is_exec:
+         flags.extend(ctx.attr._extra_exec_rustc_flags[ExtraExecRustcFlagsInfo].extra_exec_rustc_flags)
+ 
+@@ -2105,6 +2120,37 @@ def collect_extra_rustc_flags(ctx, toolchain, crate_root, crate_type):
+ 
+     return flags
+ 
++def collect_cfg_query_rustc_flags(ctx, toolchain):
++    """Prepare configuration-wide flags for rustc's source-free cfg query.
++
++    Args:
++        ctx (ctx): The current rule's context object.
++        toolchain (rust_toolchain): The current Rust toolchain.
++
++    Returns:
++        List[str]: Query flags, retaining the configuration's compiler order.
++    """
++
++    # No crate features are used by this query. Reuse compilation's extraction
++    # without re-emitting a feature allowlist for a nonexistent crate.
++    flags = _extract_allowed_unstable_features_from_flags(
++        collect_configuration_rustc_flags(ctx, toolchain),
++        [],
++    )
++
++    # Diagnostic presentation does not affect cfg stdout. Compilation may force
++    # JSON independently of the display setting; this query has no such context.
++    query_flags = []
++    skip_value = False
++    for flag in flags:
++        if skip_value:
++            skip_value = False
++        elif flag in ["--json", "--error-format"]:
++            skip_value = True
++        elif not flag.startswith(("--json=", "--error-format=")):
++            query_flags.append(flag)
++    return query_flags
++
+ def setup_zself_profile(ctx, crate_info):
+     """Sets up rustc self-profiling if enabled by zself_profile_events.
+ 
+diff --git a/test/cargo_build_script/target_cfg/BUILD.bazel b/test/cargo_build_script/target_cfg/BUILD.bazel
+new file mode 100644
+index 000000000..747a03dbf
+--- /dev/null
++++ b/test/cargo_build_script/target_cfg/BUILD.bazel
+@@ -0,0 +1,163 @@
++load("@bazel_skylib//rules:build_test.bzl", "build_test")
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
++load("//cargo:defs.bzl", "cargo_build_script")
++load("//rust:defs.bzl", "rust_library")
++load(":target_cfg_test.bzl", "configured_build_script", "query_toolchain")
++
++constraint_setting(name = "cfg_query")
++
++constraint_value(
++    name = "cfg_query_enabled",
++    constraint_setting = "cfg_query",
++)
++
++platform(
++    name = "windows_query",
++    constraint_values = [
++        "@platforms//cpu:x86_64",
++        "@platforms//os:windows",
++        "cfg_query_enabled",
++    ],
++)
++
++platform(
++    name = "native_query",
++    constraint_values = ["cfg_query_enabled"],
++    parents = ["@platforms//host"],
++)
++
++query_toolchain(name = "query_toolchain_impl")
++
++toolchain(
++    name = "query_toolchain",
++    target_compatible_with = ["cfg_query_enabled"],
++    toolchain = "query_toolchain_impl",
++    toolchain_type = "//rust:toolchain_type",
++)
++
++write_file(
++    name = "script_flags",
++    out = "script_flags.rsp",
++    content = [
++        "--cfg=build_script_only",
++        "--cfg=target_feature=\"build_script_only\"",
++        "-Aexplicit_builtin_cfgs_in_flags",
++        "",
++    ],
++)
++
++cargo_build_script(
++    name = "build_script",
++    srcs = ["build.rs"],
++    compile_data = ["script_flags"],
++    rustc_flags = ["@$(location script_flags)"],
++    tags = ["manual"],
++    use_cc_toolchain = 0,
++)
++
++configured_build_script(
++    name = "configured_build_script",
++    script = "build_script",
++)
++
++build_test(
++    name = "target_cfg_test",
++    targets = ["configured_build_script"],
++)
++
++cargo_build_script(
++    name = "options_build_script",
++    srcs = ["options.rs"],
++    tags = ["manual"],
++    use_cc_toolchain = 0,
++)
++
++rust_library(
++    name = "options_library",
++    srcs = ["options.rs"],
++    tags = ["manual"],
++)
++
++[
++    query_toolchain(
++        name = name + "_toolchain_impl",
++        explicit_sysroot = explicit_sysroot,
++        extra_rustc_flags = flags,
++        windows = False,
++    )
++    for name, explicit_sysroot, flags in [
++        ("explicit_sysroot", True, []),
++        (
++            "allow_features",
++            False,
++            ["-Zallow-features=let_chains"],
++        ),
++        (
++            "json_diagnostics",
++            False,
++            ["--json=diagnostic-short"],
++        ),
++        # Captured diagnostics force JSON even with human display.
++        (
++            "split_json_diagnostics",
++            False,
++            [
++                "--json",
++                "diagnostic-short",
++            ],
++        ),
++    ]
++]
++
++[
++    toolchain(
++        name = name + "_toolchain",
++        target_compatible_with = ["cfg_query_enabled"],
++        toolchain = name + "_toolchain_impl",
++        toolchain_type = "//rust:toolchain_type",
++    )
++    for name in [
++        "explicit_sysroot",
++        "allow_features",
++        "json_diagnostics",
++        "split_json_diagnostics",
++    ]
++]
++
++[
++    configured_build_script(
++        name = name + "_" + kind,
++        capture_diagnostics = name == "split_json_diagnostics",
++        error_format = "json" if name == "json_diagnostics" else "human",
++        generated_sysroot = name != "explicit_sysroot",
++        script = "options_" + kind,
++        toolchain = name + "_toolchain",
++        windows = False,
++    )
++    for name in [
++        "explicit_sysroot",
++        "allow_features",
++        "json_diagnostics",
++        "split_json_diagnostics",
++    ]
++    for kind in [
++        "build_script",
++        "library",
++    ]
++]
++
++[
++    build_test(
++        name = name + "_test",
++        targets = [
++            name + "_build_script",
++            name + "_library",
++        ],
++    )
++    for name in [
++        "explicit_sysroot",
++        "allow_features",
++        "json_diagnostics",
++        "split_json_diagnostics",
++    ]
++]
+diff --git a/test/cargo_build_script/target_cfg/build.rs b/test/cargo_build_script/target_cfg/build.rs
+new file mode 100644
+index 000000000..8627241ef
+--- /dev/null
++++ b/test/cargo_build_script/target_cfg/build.rs
+@@ -0,0 +1,13 @@
++fn main() {
++    assert!(cfg!(build_script_only));
++    assert!(cfg!(target_feature = "build_script_only"));
++    assert_eq!(std::env::var("TARGET").unwrap(), "x86_64-pc-windows-msvc");
++    let features = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap();
++    let features: Vec<_> = features.split(',').collect();
++    assert!(features.contains(&"crt-static"), "{features:?}");
++    // The last target-cpu flag wins; arguments must retain their order.
++    assert!(features.contains(&"avx2"), "{features:?}");
++    // Exec and crate-type flags must not enter this configuration-wide query.
++    assert!(!features.contains(&"avx512f"), "{features:?}");
++    assert!(!features.contains(&"build_script_only"), "{features:?}");
++}
+diff --git a/test/cargo_build_script/target_cfg/options.rs b/test/cargo_build_script/target_cfg/options.rs
+new file mode 100644
+index 000000000..3bf3527ea
+--- /dev/null
++++ b/test/cargo_build_script/target_cfg/options.rs
+@@ -0,0 +1,3 @@
++pub fn main() {
++    println!("cargo:rustc-cfg=cfg_query_succeeded");
++}
+diff --git a/test/cargo_build_script/target_cfg/target_cfg_test.bzl b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
+new file mode 100644
+index 000000000..48c33cd50
+--- /dev/null
++++ b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
+@@ -0,0 +1,86 @@
++"""Run a real cfg query using a selected target toolchain and native build.rs."""
++
++load("//rust/platform:triple.bzl", "triple")
++
++def _query_toolchain_impl(ctx):
++    # Reuse native compiler binaries and their declared input closure. Windows
++    # targets only query cfg; the other cases also compile a native library.
++    base = ctx.attr.base[platform_common.ToolchainInfo]
++    fields = {name: getattr(base, name) for name in dir(base)}
++    if not ctx.attr.windows:
++        flags = list(ctx.attr.extra_rustc_flags)
++        if ctx.attr.explicit_sysroot:
++            # The expanded value of --sysroot=$(RUST_SYSROOT).
++            flags.append("--sysroot=" + base.sysroot)
++        fields.update(extra_rustc_flags = flags)
++        return [platform_common.ToolchainInfo(**fields)]
++
++    fields.update(
++        target_triple = triple("x86_64-pc-windows-msvc"),
++        target_flag_value = "x86_64-pc-windows-msvc",
++        target_json = None,
++        target_arch = "x86_64",
++        target_os = "windows",
++        target_abi = "msvc",
++        extra_rustc_flags = [
++            "-C",
++            "target-cpu=x86-64",
++            "-Ctarget-cpu=x86-64-v3",
++            "-Ctarget-feature=+crt-static",
++        ],
++        extra_exec_rustc_flags = ["-Ctarget-cpu=x86-64-v4"],
++        extra_rustc_flags_for_crate_types = {"rlib": ["-Ctarget-feature=+avx512f"]},
++    )
++    return [platform_common.ToolchainInfo(**fields)]
++
++query_toolchain = rule(
++    implementation = _query_toolchain_impl,
++    attrs = {
++        "windows": attr.bool(default = True),
++        "extra_rustc_flags": attr.string_list(),
++        "explicit_sysroot": attr.bool(),
++        "base": attr.label(
++            default = "//rust/toolchain:current_rust_toolchain",
++            cfg = "exec",
++        ),
++    },
++)
++
++def _query_configuration_impl(settings, attr):
++    return {
++        "//command_line_option:platforms": str(Label(":windows_query" if attr.windows else ":native_query")),
++        "//command_line_option:extra_toolchains": [str(attr.toolchain)] + settings["//command_line_option:extra_toolchains"],
++        "//rust/settings:toolchain_generated_sysroot": attr.generated_sysroot,
++        "//rust/settings:error_format": attr.error_format,
++        "//rust/settings:rustc_output_diagnostics": attr.capture_diagnostics,
++    }
++
++_query_configuration = transition(
++    implementation = _query_configuration_impl,
++    inputs = ["//command_line_option:extra_toolchains"],
++    outputs = [
++        "//command_line_option:platforms",
++        "//command_line_option:extra_toolchains",
++        "//rust/settings:toolchain_generated_sysroot",
++        "//rust/settings:error_format",
++        "//rust/settings:rustc_output_diagnostics",
++    ],
++)
++
++def _configured_build_script_impl(ctx):
++    return [DefaultInfo(files = ctx.attr.script[0][DefaultInfo].files)]
++
++configured_build_script = rule(
++    implementation = _configured_build_script_impl,
++    attrs = {
++        "script": attr.label(cfg = _query_configuration),
++        "windows": attr.bool(default = True),
++        "toolchain": attr.label(default = ":query_toolchain"),
++        "generated_sysroot": attr.bool(default = True),
++        "error_format": attr.string(default = "human"),
++        "capture_diagnostics": attr.bool(),
++        "_allowlist_function_transition": attr.label(
++            default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
++        ),
++    },
++)

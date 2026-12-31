@@ -1,0 +1,23 @@
+diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
+index cbbaecea8..43495a138 100644
+--- a/cargo/private/cargo_build_script.bzl
++++ b/cargo/private/cargo_build_script.bzl
+@@ -1029,6 +1029,18 @@ cargo_build_script = rule(
+         "_experimental_symlink_execroot": attr.label(
+             default = Label("//cargo/settings:experimental_symlink_execroot"),
+         ),
++        "_extra_exec_rustc_flag": attr.label(
++            default = Label("//rust/settings:extra_exec_rustc_flag"),
++        ),
++        "_extra_exec_rustc_flags": attr.label(
++            default = Label("//rust/settings:extra_exec_rustc_flags"),
++        ),
++        "_extra_rustc_flag": attr.label(
++            default = Label("//rust/settings:extra_rustc_flag"),
++        ),
++        "_extra_rustc_flags": attr.label(
++            default = Label("//rust/settings:extra_rustc_flags"),
++        ),
+         "_llvm_ar": attr.label(
+             allow_single_file = True,
+             default = Label("@llvm//tools:llvm-ar"),

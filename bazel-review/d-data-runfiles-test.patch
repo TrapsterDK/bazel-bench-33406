@@ -1,0 +1,72 @@
+diff --git a/d/tests/data_runfiles/BUILD.bazel b/d/tests/data_runfiles/BUILD.bazel
+new file mode 100644
+index 0000000..52c3e67
+--- /dev/null
++++ b/d/tests/data_runfiles/BUILD.bazel
+@@ -0,0 +1,30 @@
++load("@rules_d//d:defs.bzl", "d_binary", "d_test")
++load(":data_runfiles_test.bzl", "data_runfiles_test")
++
++filegroup(
++    name = "tool",
++    srcs = ["main.d"],
++    data = ["tool_data.txt"],
++)
++
++d_binary(
++    name = "binary",
++    srcs = ["main.d"],
++    data = [":tool"],
++)
++
++d_test(
++    name = "test",
++    srcs = ["main.d"],
++    data = [":tool"],
++)
++
++data_runfiles_test(
++    name = "binary_data_runfiles_test",
++    target_under_test = ":binary",
++)
++
++data_runfiles_test(
++    name = "test_data_runfiles_test",
++    target_under_test = ":test",
++)
+diff --git a/d/tests/data_runfiles/data_runfiles_test.bzl b/d/tests/data_runfiles/data_runfiles_test.bzl
+new file mode 100644
+index 0000000..3728f59
+--- /dev/null
++++ b/d/tests/data_runfiles/data_runfiles_test.bzl
+@@ -0,0 +1,13 @@
++"""Analysis test for the runfiles of targets in `data`."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _data_runfiles_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    target = analysistest.target_under_test(env)
++    runfiles = [f.basename for f in target[DefaultInfo].default_runfiles.files.to_list()]
++    asserts.true(env, "main.d" in runfiles, "the files of the data target are missing")
++    asserts.true(env, "tool_data.txt" in runfiles, "the runfiles of the data target are missing")
++    return analysistest.end(env)
++
++data_runfiles_test = analysistest.make(_data_runfiles_test_impl)
+diff --git a/d/tests/data_runfiles/main.d b/d/tests/data_runfiles/main.d
+new file mode 100644
+index 0000000..905869d
+--- /dev/null
++++ b/d/tests/data_runfiles/main.d
+@@ -0,0 +1,4 @@
++int main()
++{
++    return 0;
++}
+diff --git a/d/tests/data_runfiles/tool_data.txt b/d/tests/data_runfiles/tool_data.txt
+new file mode 100644
+index 0000000..1269488
+--- /dev/null
++++ b/d/tests/data_runfiles/tool_data.txt
+@@ -0,0 +1 @@
++data

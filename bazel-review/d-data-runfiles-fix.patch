@@ -1,0 +1,30 @@
+diff --git a/d/private/rules/binary.bzl b/d/private/rules/binary.bzl
+index ed936b5..ff92661 100644
+--- a/d/private/rules/binary.bzl
++++ b/d/private/rules/binary.bzl
+@@ -35,7 +35,9 @@ def _d_binary_impl(ctx):
+     return [
+         DefaultInfo(
+             executable = output,
+-            runfiles = ctx.runfiles(files = ctx.files.data),
++            runfiles = ctx.runfiles(files = ctx.files.data).merge_all(
++                [d[DefaultInfo].default_runfiles for d in ctx.attr.data],
++            ),
+         ),
+         RunEnvironmentInfo(environment = env_with_expansions),
+     ]
+diff --git a/d/private/rules/test.bzl b/d/private/rules/test.bzl
+index 7fb4522..e248766 100644
+--- a/d/private/rules/test.bzl
++++ b/d/private/rules/test.bzl
+@@ -35,7 +35,9 @@ def _d_test_impl(ctx):
+     return [
+         DefaultInfo(
+             executable = output,
+-            runfiles = ctx.runfiles(files = ctx.files.data),
++            runfiles = ctx.runfiles(files = ctx.files.data).merge_all(
++                [d[DefaultInfo].default_runfiles for d in ctx.attr.data],
++            ),
+         ),
+         RunEnvironmentInfo(environment = env_with_expansions),
+     ]

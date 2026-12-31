@@ -1,0 +1,68 @@
+diff --git a/examples/gem/test/no_bundler/BUILD b/examples/gem/test/no_bundler/BUILD
+new file mode 100644
+index 00000000..a2155533
+--- /dev/null
++++ b/examples/gem/test/no_bundler/BUILD
+@@ -0,0 +1,9 @@
++load("@rules_ruby//ruby:defs.bzl", "rb_bundle_install")
++
++# Without Bundler in `gems`, the Bundler of the toolchain installs the bundle.
++rb_bundle_install(
++    name = "no_bundler",
++    gemfile = "Gemfile",
++    gemfile_lock = "Gemfile.lock",
++    gems = [],
++)
+diff --git a/examples/gem/test/no_bundler/Gemfile b/examples/gem/test/no_bundler/Gemfile
+new file mode 100644
+index 00000000..ebc45888
+--- /dev/null
++++ b/examples/gem/test/no_bundler/Gemfile
+@@ -0,0 +1,3 @@
++# frozen_string_literal: true
++
++source 'https://rubygems.org'
+diff --git a/examples/gem/test/no_bundler/Gemfile.lock b/examples/gem/test/no_bundler/Gemfile.lock
+new file mode 100644
+index 00000000..fe80d204
+--- /dev/null
++++ b/examples/gem/test/no_bundler/Gemfile.lock
+@@ -0,0 +1,8 @@
++GEM
++  remote: https://rubygems.org/
++  specs:
++
++PLATFORMS
++  ruby
++
++DEPENDENCIES
+diff --git a/ruby/private/download.bzl b/ruby/private/download.bzl
+index 416dd943..2a62949a 100644
+--- a/ruby/private/download.bzl
++++ b/ruby/private/download.bzl
+@@ -342,7 +342,7 @@ def _install_jruby(repository_ctx, version):
+         print(_JRUBY_INTEGRITY_MISSING.format(sha256 = download.sha256, version = version))  # buildifier: disable=print
+ 
+     # Always create the Windows `.cmd` wrappers — JRuby's archive is the same
+-    # across platforms, and the BUILD.tpl select picks `bundle.cmd` / `jgem.cmd`
++    # across platforms, and the BUILD.tpl select picks `jgem.cmd`
+     # when consumed at a Windows target config. They are copies rather than
+     # symlinks, which would point to an absolute path and keep the repository
+     # from being reproducible. They are harmless on Unix.
+diff --git a/ruby/private/download/BUILD.tpl b/ruby/private/download/BUILD.tpl
+index 145bc14d..94137e72 100644
+--- a/ruby/private/download/BUILD.tpl
++++ b/ruby/private/download/BUILD.tpl
+@@ -81,10 +81,8 @@ java_import(
+ 
+ rb_toolchain(
+     name = "toolchain",
+-    bundle = select({
+-        "@platforms//os:windows": "dist/bin/bundle.cmd",
+-        "//conditions:default": "dist/bin/bundle",
+-    }),
++    # `rb_bundle_install` runs it with `ruby`, so it is the Ruby script on Windows too.
++    bundle = "dist/bin/bundle",
+     bundle_build_env = {bundle_build_env},
+     env = {env},
+     files = [":files"],

@@ -1,0 +1,76 @@
+diff --git a/examples/gem/.bazelrc b/examples/gem/.bazelrc
+index 93b2e989..6067d834 100644
+--- a/examples/gem/.bazelrc
++++ b/examples/gem/.bazelrc
+@@ -37,6 +37,9 @@ test --test_verbose_timeout_warnings=false
+ build --action_env=HOME
+ test --test_env=HOME
+ 
++# Merge coverage reports in an action of their own, as Bazel 10 does by default.
++coverage --experimental_fetch_all_coverage_outputs --experimental_split_coverage_postprocessing
++
+ # Allows to run tests with rdbg bundled with Ruby 3.1:
+ # 1. Add breakpoint with `debugger`.
+ # 2. Run tests: `bazel test --config debug spec:add`.
+diff --git a/ruby/private/coverage/BUILD b/ruby/private/coverage/BUILD
+index 849b04ac..c2c82cd1 100644
+--- a/ruby/private/coverage/BUILD
++++ b/ruby/private/coverage/BUILD
+@@ -1 +1,4 @@
+-exports_files(["rules_ruby_coverage.rb"])
++exports_files([
++    "merge_reports.sh",
++    "rules_ruby_coverage.rb",
++])
+diff --git a/ruby/private/coverage/merge_reports.sh b/ruby/private/coverage/merge_reports.sh
+new file mode 100755
+index 00000000..5f89c0c8
+--- /dev/null
++++ b/ruby/private/coverage/merge_reports.sh
+@@ -0,0 +1,16 @@
++#!/usr/bin/env bash
++# Bazel's own merger would drop the libraries under test, as the default
++# --instrumentation_filter only covers the packages of the tests.
++set -euo pipefail
++
++for arg in "$@"; do
++  case "$arg" in
++    --coverage_dir=*) coverage_dir="${arg#*=}" ;;
++    --output_file=*) output_file="${arg#*=}" ;;
++  esac
++done
++
++shopt -s nullglob
++for report in "$coverage_dir"/ruby.*.dat; do
++  cat "$report"
++done >"$output_file"
+diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
+index c9cc8087..5edc3d31 100644
+--- a/ruby/private/coverage/rules_ruby_coverage.rb
++++ b/ruby/private/coverage/rules_ruby_coverage.rb
+@@ -18,7 +18,7 @@ if ENV['COVERAGE'] == '1'
+ 
+     SimpleCov::Formatter::LcovFormatter.config do |config|
+       config.report_with_single_file = true
+-      config.single_report_path = ENV['COVERAGE_OUTPUT_FILE']
++      config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), "ruby.#{Process.pid}.dat")
+     end
+ 
+     SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
+diff --git a/ruby/private/test.bzl b/ruby/private/test.bzl
+index efc590da..a716928f 100644
+--- a/ruby/private/test.bzl
++++ b/ruby/private/test.bzl
+@@ -13,6 +13,12 @@ rb_test = rule(
+         srcs = LIBRARY_ATTRS["srcs"],
+         data = LIBRARY_ATTRS["data"],
+         deps = LIBRARY_ATTRS["deps"],
++        _lcov_merger = attr.label(
++            allow_single_file = True,
++            cfg = "exec",
++            default = "@rules_ruby//ruby/private/coverage:merge_reports.sh",
++            executable = True,
++        ),
+     ),
+     toolchains = [
+         "@rules_ruby//ruby:toolchain_type",

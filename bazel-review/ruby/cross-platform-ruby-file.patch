@@ -1,0 +1,188 @@
+diff --git a/examples/gem/test/no_bundler/BUILD b/examples/gem/test/no_bundler/BUILD
+new file mode 100644
+index 00000000..a2155533
+--- /dev/null
++++ b/examples/gem/test/no_bundler/BUILD
+@@ -0,0 +1,9 @@
++load("@rules_ruby//ruby:defs.bzl", "rb_bundle_install")
++
++# Without Bundler in `gems`, the Bundler of the toolchain installs the bundle.
++rb_bundle_install(
++    name = "no_bundler",
++    gemfile = "Gemfile",
++    gemfile_lock = "Gemfile.lock",
++    gems = [],
++)
+diff --git a/examples/gem/test/no_bundler/Gemfile b/examples/gem/test/no_bundler/Gemfile
+new file mode 100644
+index 00000000..ebc45888
+--- /dev/null
++++ b/examples/gem/test/no_bundler/Gemfile
+@@ -0,0 +1,3 @@
++# frozen_string_literal: true
++
++source 'https://rubygems.org'
+diff --git a/examples/gem/test/no_bundler/Gemfile.lock b/examples/gem/test/no_bundler/Gemfile.lock
+new file mode 100644
+index 00000000..fe80d204
+--- /dev/null
++++ b/examples/gem/test/no_bundler/Gemfile.lock
+@@ -0,0 +1,8 @@
++GEM
++  remote: https://rubygems.org/
++  specs:
++
++PLATFORMS
++  ruby
++
++DEPENDENCIES
+diff --git a/ruby/private/download.bzl b/ruby/private/download.bzl
+index 416dd943..8a0fff01 100644
+--- a/ruby/private/download.bzl
++++ b/ruby/private/download.bzl
+@@ -221,14 +221,19 @@ def _rb_download_impl(repository_ctx):
+                     if archdir.is_dir and archdir.basename != "ruby":
+                         includes.append("dist/include/%s/%s" % (hdrdir.basename, archdir.basename))
+ 
++    ruby = archive_program_names(ruby_binary_name, ".exe", engine, is_windows_target)
++    gem = archive_program_names(gem_binary_name, ".cmd", engine, is_windows_target)
++
+     repository_ctx.template(
+         "BUILD",
+         repository_ctx.attr._build_tpl,
+         executable = False,
+         substitutions = {
+             "{version}": version,
+-            "{ruby_binary_name}": ruby_binary_name,
+-            "{gem_binary_name}": gem_binary_name,
++            "{ruby_unix}": ruby.unix,
++            "{ruby_windows}": ruby.windows,
++            "{gem_unix}": gem.unix,
++            "{gem_windows}": gem.windows,
+             "{env}": repr(env),
+             "{bundle_build_env}": repr(bundle_build_env),
+             "{includes}": repr(includes),
+@@ -256,6 +261,27 @@ def _rb_download_impl(repository_ctx):
+         return repository_ctx.repo_metadata(reproducible = True)
+     return None
+ 
++def archive_program_names(name, windows_extension, engine, is_windows_target):
++    """Returns the names of a program in `dist/bin` by the platform that selects it.
++
++    The toolchain selects for the execution platform, which can differ from the
++    platform of this Ruby. Only JRuby's archive has the programs of every platform.
++
++    Args:
++        name: name of the program without extension
++        windows_extension: extension of the program on Windows
++        engine: Ruby engine
++        is_windows_target: whether the repository targets Windows
++
++    Returns:
++        struct with the `unix` and `windows` names
++    """
++    windows = name + windows_extension
++    if engine == "jruby":
++        return struct(unix = name, windows = windows)
++    own = windows if is_windows_target else name
++    return struct(unix = own, windows = own)
++
+ def portable_ruby_bundle_build_env(has_libyaml, has_openssl):
+     """Returns Bundler build options for libraries shipped with portable Ruby.
+ 
+@@ -342,7 +368,7 @@ def _install_jruby(repository_ctx, version):
+         print(_JRUBY_INTEGRITY_MISSING.format(sha256 = download.sha256, version = version))  # buildifier: disable=print
+ 
+     # Always create the Windows `.cmd` wrappers — JRuby's archive is the same
+-    # across platforms, and the BUILD.tpl select picks `bundle.cmd` / `jgem.cmd`
++    # across platforms, and the BUILD.tpl select picks `jgem.cmd`
+     # when consumed at a Windows target config. They are copies rather than
+     # symlinks, which would point to an absolute path and keep the repository
+     # from being reproducible. They are harmless on Unix.
+diff --git a/ruby/private/download/BUILD.tpl b/ruby/private/download/BUILD.tpl
+index 145bc14d..7b543b8f 100644
+--- a/ruby/private/download/BUILD.tpl
++++ b/ruby/private/download/BUILD.tpl
+@@ -8,8 +8,8 @@ package(default_visibility = ["//visibility:public"])
+ filegroup(
+     name = "ruby_file",
+     srcs = select({
+-        "@platforms//os:windows": ["dist/bin/{ruby_binary_name}.exe"],
+-        "//conditions:default": ["dist/bin/{ruby_binary_name}"],
++        "@platforms//os:windows": ["dist/bin/{ruby_windows}"],
++        "//conditions:default": ["dist/bin/{ruby_unix}"],
+     }),
+ )
+ 
+@@ -81,16 +81,14 @@ java_import(
+ 
+ rb_toolchain(
+     name = "toolchain",
+-    bundle = select({
+-        "@platforms//os:windows": "dist/bin/bundle.cmd",
+-        "//conditions:default": "dist/bin/bundle",
+-    }),
++    # `rb_bundle_install` runs it with `ruby`, so it is the Ruby script on Windows too.
++    bundle = "dist/bin/bundle",
+     bundle_build_env = {bundle_build_env},
+     env = {env},
+     files = [":files"],
+     gem = select({
+-        "@platforms//os:windows": "dist/bin/{gem_binary_name}.cmd",
+-        "//conditions:default": "dist/bin/{gem_binary_name}",
++        "@platforms//os:windows": "dist/bin/{gem_windows}",
++        "//conditions:default": "dist/bin/{gem_unix}",
+     }),
+     ruby = ":ruby_file",
+     version = "{version}",
+diff --git a/ruby/tests/download_tests.bzl b/ruby/tests/download_tests.bzl
+index 648db35a..db60481c 100644
+--- a/ruby/tests/download_tests.bzl
++++ b/ruby/tests/download_tests.bzl
+@@ -3,10 +3,32 @@
+ load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+ load(
+     "//ruby/private:download.bzl",
++    _archive_program_names = "archive_program_names",
+     _is_reproducible = "is_reproducible",
+     _portable_ruby_bundle_build_env = "portable_ruby_bundle_build_env",
+ )
+ 
++def _archive_program_names_test_impl(ctx):
++    env = unittest.begin(ctx)
++
++    asserts.equals(
++        env,
++        struct(unix = "ruby", windows = "ruby"),
++        _archive_program_names("ruby", ".exe", "ruby", is_windows_target = False),
++    )
++    asserts.equals(
++        env,
++        struct(unix = "ruby.exe", windows = "ruby.exe"),
++        _archive_program_names("ruby", ".exe", "ruby", is_windows_target = True),
++    )
++    asserts.equals(
++        env,
++        struct(unix = "jgem", windows = "jgem.cmd"),
++        _archive_program_names("jgem", ".cmd", "jruby", is_windows_target = False),
++    )
++
++    return unittest.end(env)
++
+ def _portable_ruby_bundle_build_env_test_impl(ctx):
+     env = unittest.begin(ctx)
+ 
+@@ -63,11 +85,13 @@ def _is_reproducible_test_impl(ctx):
+     return unittest.end(env)
+ 
+ portable_ruby_bundle_build_env_test = unittest.make(_portable_ruby_bundle_build_env_test_impl)
++archive_program_names_test = unittest.make(_archive_program_names_test_impl)
+ is_reproducible_test = unittest.make(_is_reproducible_test_impl)
+ 
+ def download_test_suite():
+     unittest.suite(
+         "download_tests",
++        archive_program_names_test,
+         portable_ruby_bundle_build_env_test,
+         is_reproducible_test,
+     )
