@@ -1,9 +1,1 @@
-[
-  {
-    "name": "rules_scala test_rules_scala.sh, minimal, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
-    "script": "rules-scala-shell-rules-minimal",
-    "os": "ubuntu-24.04"
-  }
-]
+[{"name": "rules_scala scalac path mapping review round 2, linux", "repo": "bazel-contrib/rules_scala", "base": "4b574d5732b5ca55003534440967babdbf262b59", "script": "scalac-path-mapping-review2", "os": "ubuntu-24.04"}]
