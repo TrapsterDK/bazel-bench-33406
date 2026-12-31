@@ -1,23 +1,9 @@
 [
  {
-  "name": "rules_js minimum bazel_features, windows-2022",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-bazel-features-minimum",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_js minimum bazel_features, ubuntu-24.04",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-bazel-features-minimum",
+  "name": "rules_py extras without dependency groups, fourth round, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
   "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_jest coverage of aliases and package names, windows-2022",
-  "repo": "aspect-build/rules_jest",
-  "base": "0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d",
-  "script": "jest-coverage-alias-imports",
-  "os": "windows-2022"
  }
 ]
