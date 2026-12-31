@@ -239,7 +239,7 @@ index 82bb4a64..c8e4d952 100644
              self.linux.origin_rpath("$ORIGIN/../lib", "bazel-out/k8-fastbuild/bin/libfoo.so"),
              "$ORIGIN/../lib",
 diff --git a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
-index 5397459f..ac3171de 100644
+index 5397459f..7e3648dc 100644
 --- a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
 +++ b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
 @@ -1,21 +1,48 @@
@@ -292,7 +292,7 @@ index 5397459f..ac3171de 100644
  filegroup(
      name = "cpp-lib-deps",
      srcs = [":cpp-lib"],
-@@ -65,6 +92,132 @@ if bad:
+@@ -65,6 +92,134 @@ if bad:
      tags = ["dont_test_on_windows"],
  )
  
@@ -378,7 +378,8 @@ index 5397459f..ac3171de 100644
 +)
 +
 +# The libraries must find GHC's libraries in a runfiles tree, both from their
-+# own directory and from their symlinks in the solib directory.
++# own directory and from their symlinks in the solib directory. LD_LIBRARY_PATH
++# is for dependent, which finds cpp-lib only from its own directory.
 +py_inline_test(
 +    name = "find-ghc-libraries",
 +    args = [
@@ -389,6 +390,7 @@ index 5397459f..ac3171de 100644
 +        ":cpp-lib-dynamic",
 +        ":cpp-lib-solib-names",
 +    ],
++    env = {"LD_LIBRARY_PATH": package_name() + "/_install/lib"},
 +    script = """\
 +import ctypes
 +import os

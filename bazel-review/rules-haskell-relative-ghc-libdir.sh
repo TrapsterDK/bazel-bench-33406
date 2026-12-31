@@ -78,13 +78,30 @@ n :: Int
 n = Data.Map.size (Data.Map.empty :: Data.Map.Map Int Int)
 HS
 cat > rules_haskell_tests/tests/app/BUILD.bazel <<'BUILD'
-load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
+load("@rules_haskell//haskell:defs.bzl", "haskell_binary", "haskell_test")
 
 package(default_testonly = 1)
 
 [
     haskell_binary(
         name = name,
+        srcs = [name + "/Main.hs"],
+        linkstatic = False,
+        src_strip_prefix = name,
+        deps = [
+            "//tests/foo:" + name,
+            "//tests/hackage:base",
+        ],
+    )
+    for name in [
+        "declared",
+        "undeclared",
+    ]
+]
+
+[
+    haskell_test(
+        name = name + "-test",
         srcs = [name + "/Main.hs"],
         linkstatic = False,
         src_strip_prefix = name,
@@ -136,7 +153,18 @@ dynamic() {
   tail -8 "$RUNNER_TEMP/log" | cut -c1-600
   dynamic_rc=$rc
   find -L bazel-bin/tests/haskell_cabal_ghcversion_file bazel-bin/_solib_* \
-    \( -name 'libHScpp-lib*.so' -o -name 'libHScpp-lib*.dylib' \) | sort -u > "$RUNNER_TEMP/libs"
+    \( -name 'libHScpp-lib*.so' -o -name 'libHScpp-lib*.dylib' \) | sort -u > "$RUNNER_TEMP/all-libs"
+  : > "$RUNNER_TEMP/libs"
+  # Not every runfiles tree has containers, because cpp-lib doesn't declare it. There only an
+  # absolute path into the output base can find it, and the fix removes that path.
+  while read -r lib; do
+    tree=${lib%%.runfiles/*}.runfiles
+    if [ -d "$tree" ] && [ -z "$(find -L "$tree" -name 'libHScontainers*' | head -1)" ]; then
+      echo "skipped, no containers in the runfiles: $lib"
+    else
+      echo "$lib" >> "$RUNNER_TEMP/libs"
+    fi
+  done < "$RUNNER_TEMP/all-libs"
   while read -r lib; do
     if [ "$config" = macos-bindist ]; then
       otool -l "$lib" | grep -A2 LC_RPATH | grep path || echo "no rpath"
@@ -147,7 +175,7 @@ dynamic() {
   libs=$(xargs python3 "$RUNNER_TEMP/load.py" < "$RUNNER_TEMP/libs")
 }
 
-# Starts the two programs. Sets "programs" to their exit codes.
+# Starts the two programs, and runs them as tests. Sets "programs" to their exit codes.
 programs() {
   programs=
   for name in declared undeclared; do
@@ -158,7 +186,10 @@ programs() {
       rc="$rc, library not found"
     fi
     [ "$config" = macos-bindist ] || find -L bazel-bin/tests/foo -maxdepth 1 -name "*$name*.so" -exec readelf -d {} + | grep -E 'RUNPATH|containers' || true
-    programs="$programs[$name: exit $rc]"
+    test_rc=0
+    bazel test $flags --test_output=errors "//tests/app:$name-test" > "$RUNNER_TEMP/log" 2>&1 || test_rc=$?
+    [ "$test_rc" = 0 ] || tail -20 "$RUNNER_TEMP/log" | cut -c1-600
+    programs="$programs[$name: exit $rc, as a test: exit $test_rc]"
   done
   echo "RESULT programs $1: $programs"
 }
@@ -208,6 +239,7 @@ result "new tests with the fix" "exit $rc" "exit 0"
 dynamic
 result "dynamic binary with the fix" "exit $dynamic_rc" "exit $base_rc"
 result "Cabal library with the fix" "$libs" "$base_libs"
+[ "$config" = macos-bindist ] || [ "$libs" = "all libraries found" ] || status=1
 programs "with the fix"
 result "programs with the fix" "$programs" "$base_programs"
 rm -r tests/foo tests/app
