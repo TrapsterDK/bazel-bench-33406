@@ -1,0 +1,277 @@
+diff --git a/scala/private/rule_impls.bzl b/scala/private/rule_impls.bzl
+index f55f6dca..1efb7fe7 100644
+--- a/scala/private/rule_impls.bzl
++++ b/scala/private/rule_impls.bzl
+@@ -99,7 +99,15 @@ def compile_scala(
+     args.add_all("--ResourceTargets", [p[0] for p in resource_paths])
+     args.add_all("--ResourceSources", [p[1] for p in resource_paths])
+     args.add_all("--ResourceJars", resource_jars)
+-    args.add_all("--ScalacOpts", scalacopts_expanded)
++
++    output_root = output.root.path
++    if scalacopts_expanded:
++        args.add_all(
++            "--ScalacOpts",
++            [output],
++            map_each = lambda jar: [opt.replace(output_root, jar.root.path) for opt in scalacopts_expanded],
++            allow_closure = True,
++        )
+     args.add_all("--SourceJars", all_srcjars)
+ 
+     if dependency_info.need_direct_info:
+@@ -126,7 +134,14 @@ def compile_scala(
+     # TODO: scalac worker is run with @bazel_tools//tools/jdk:runtime_toolchain_type
+     # which is different from rules_java where compilation runtime is used from
+     # @bazel_tools//tools/jdk:toolchain_type
+-    final_scalac_jvm_flags = first_non_empty(scalac_jvm_flags, toolchain.scalac_jvm_flags)
++    final_scalac_jvm_flags = expand_location(ctx, first_non_empty(scalac_jvm_flags, toolchain.scalac_jvm_flags))
++
++    unmappable = [opt.replace(output_root, "") for opt in scalacopts_expanded] + final_scalac_jvm_flags
++    execution_requirements = {"supports-workers": "1"}
++
++    # Outputs such as SemanticDB files contain the paths of the sources.
++    if all([source.is_source for source in sources]) and not any(["bazel-out/" in value for value in unmappable]):
++        execution_requirements["supports-path-mapping"] = "1"
+ 
+     ctx.actions.run(
+         inputs = ins,
+@@ -135,7 +150,7 @@ def compile_scala(
+         exec_group = "scalac",
+         mnemonic = "Scalac",
+         progress_message = "scala %s" % target_label,
+-        execution_requirements = {"supports-workers": "1"},
++        execution_requirements = execution_requirements,
+         #  when we run with a worker, the `@argfile.path` is removed and passed
+         #  line by line as arguments in the protobuf. In that case,
+         #  the rest of the arguments are passed to the process that
+@@ -144,9 +159,11 @@ def compile_scala(
+         # In either case (worker or not), they will be jvm flags which will
+         # be correctly handled since the executable is a jvm app that will
+         # consume the flags on startup.
++
++        # Path mapping gives every Scala version the same scalac path; this keeps their workers apart.
+         arguments = [
+             "--jvm_flag=%s" % f
+-            for f in expand_location(ctx, final_scalac_jvm_flags)
++            for f in ["-Drules_scala.scala_version=" + toolchain.scala_version] + final_scalac_jvm_flags
+         ] + [args],
+     )
+ 
+diff --git a/test/path_mapping/BUILD b/test/path_mapping/BUILD
+index f8e9f8c7..a52a8941 100644
+--- a/test/path_mapping/BUILD
++++ b/test/path_mapping/BUILD
+@@ -1,5 +1,6 @@
+ load("@rules_shell//shell:sh_test.bzl", "sh_test")
+-load("//scala:scala.bzl", "scala_binary")
++load("//scala:scala.bzl", "scala_binary", "scala_library")
++load(":worker_key_test.bzl", "worker_key_test")
+ 
+ scala_binary(
+     name = "binary",
+@@ -7,21 +8,105 @@ scala_binary(
+     main_class = "scalarules.test.path_mapping.Main",
+ )
+ 
++scala_library(
++    name = "option_names_other_output_root",
++    srcs = ["Main.scala"],
++    scalacopts = ["-P:plugin:bazel-out/other/bin/file"],
++    tags = ["manual"],
++)
++
++scala_library(
++    name = "jvm_flag_names_output_root",
++    srcs = ["Main.scala"],
++    scalac_jvm_flags = ["-Dfile=bazel-out/other/bin/file"],
++    tags = ["manual"],
++)
++
++genrule(
++    name = "generated",
++    srcs = ["Main.scala"],
++    outs = ["Generated.scala"],
++    cmd = "cp $< $@",
++)
++
++scala_library(
++    name = "generated_source",
++    srcs = ["Generated.scala"],
++    tags = ["manual"],
++)
++
++_SCALA_VERSIONS = [
++    "2.13.18",
++    "3.3.9",
++]
++
++[
++    scala_library(
++        name = "library_" + version,
++        srcs = ["Main.scala"],
++        scala_version = version,
++        tags = ["manual"],
++    )
++    for version in _SCALA_VERSIONS
++]
++
++[
++    worker_key_test(
++        name = "worker_key_%s_test" % version,
++        scala_version = version,
++        target_under_test = ":library_" + version,
++    )
++    for version in _SCALA_VERSIONS
++]
++
+ # Needs a nested `bazel aquery`: a Starlark transition, and so an analysistest,
+ # cannot set an `--experimental_*` flag.
+-sh_test(
+-    name = "deploy_jar_test",
+-    size = "large",
+-    srcs = ["path_mapping_test.sh"],
+-    args = [
+-        "ScalaDeployJar",
+-        "//test/path_mapping:binary",
+-    ],
+-    data = ["//test/expect_build_failure:checkout"],
+-    tags = [
+-        "local",
+-        "no-release",
+-        "requires-network",
+-        "resources:nested_bazel:1",
+-    ],
+-)
++[
++    sh_test(
++        name = name,
++        size = "large",
++        srcs = ["path_mapping_test.sh"],
++        args = args,
++        data = ["//test/expect_build_failure:checkout"],
++        tags = [
++            "local",
++            "no-release",
++            "requires-network",
++            "resources:nested_base0_lock:1",
++            "resources:nested_bazel:1",
++        ],
++    )
++    for name, args in {
++        "deploy_jar_test": [
++            "mapped",
++            "ScalaDeployJar",
++            "//test/path_mapping:binary",
++        ],
++        "scalac_test": [
++            "mapped",
++            "Scalac",
++            "//test/path_mapping:binary",
++        ],
++        "scalac_semanticdb_test": [
++            "mapped",
++            "Scalac",
++            "//test/path_mapping:binary",
++            "--extra_toolchains=//test/semanticdb:semanticdb_nobundle_toolchain",
++        ],
++        "scalac_option_test": [
++            "unmapped",
++            "Scalac",
++            "//test/path_mapping:option_names_other_output_root",
++        ],
++        "scalac_jvm_flag_test": [
++            "unmapped",
++            "Scalac",
++            "//test/path_mapping:jvm_flag_names_output_root",
++        ],
++        "scalac_generated_source_test": [
++            "unmapped",
++            "Scalac",
++            "//test/path_mapping:generated_source",
++        ],
++    }.items()
++]
+diff --git a/test/path_mapping/path_mapping_test.sh b/test/path_mapping/path_mapping_test.sh
+index 1cb7c81c..dd639268 100755
+--- a/test/path_mapping/path_mapping_test.sh
++++ b/test/path_mapping/path_mapping_test.sh
+@@ -1,26 +1,28 @@
+ #!/usr/bin/env bash
+ #
+-# Asserts that an action supports path mapping: under
+-# `--experimental_output_paths=strip`, Bazel replaces the configuration in its
+-# output paths, so its command line shows `bazel-out/cfg/bin`.
++# Asserts whether an action supports path mapping: under
++# `--experimental_output_paths=strip`, Bazel then replaces the configuration in
++# its output paths, so its command line shows `bazel-out/cfg/bin`.
+ #
+ # The nested `bazel` runner (and the rationale for it) lives in the shared
+ # nested_bazel.sh helper this script sources.
+ #
+ # Usage:
+-#   path_mapping_test.sh <mnemonic> <target>
++#   path_mapping_test.sh <mapped|unmapped> <mnemonic> <target> [<build flag>...]
+ 
+ set -euo pipefail
+ 
+ # shellcheck source=test/expect_build_failure/nested_bazel.sh
+ source "${TEST_SRCDIR:-${RUNFILES_DIR:-$0.runfiles}}/${TEST_WORKSPACE:-_main}/test/expect_build_failure/nested_bazel.sh"
+ 
+-mnemonic="$1"
+-target="$2"
++expected="$1"
++mnemonic="$2"
++target="$3"
++shift 3
+ 
+-nested_bazel_setup "rules_scala_expect_build_failure_output_base"
++nested_bazel_setup "nested_base0"
+ 
+-if ! output="$(nested_bazel_run aquery --experimental_output_paths=strip \
++if ! output="$(nested_bazel_run aquery --experimental_output_paths=strip "$@" \
+   "mnemonic(\"${mnemonic}\", ${target})" 2>&1)"; then
+   echo "Nested \`bazel aquery\` failed:" >&2
+   echo "${output}" >&2
+@@ -29,9 +31,15 @@ fi
+ 
+ # The other lines, such as `Outputs:`, always show the real paths.
+ command_line="$(sed -n '/^  Command Line:/,$p' <<<"${output}")"
+-if ! grep --quiet --fixed-strings "bazel-out/cfg/bin/" <<<"${command_line}" ||
+-  grep "bazel-out/" <<<"${command_line}" | grep --quiet --invert-match "bazel-out/cfg/"; then
+-  echo "Expected only mapped output paths in the command line of ${mnemonic}:" >&2
++actual=mapped
++if ! grep --quiet --fixed-strings "bazel-out/cfg/bin/" <<<"${command_line}"; then
++  actual=unmapped
++elif grep "bazel-out/" <<<"${command_line}" | grep --quiet --invert-match "bazel-out/cfg/"; then
++  actual="partly mapped"
++fi
++
++if [[ -z "${command_line}" || "${actual}" != "${expected}" ]]; then
++  echo "Expected ${expected} output paths in the command line of ${mnemonic}, but they are ${actual}:" >&2
+   echo "${output}" >&2
+   exit 1
+ fi
+diff --git a/test/path_mapping/worker_key_test.bzl b/test/path_mapping/worker_key_test.bzl
+new file mode 100644
+index 00000000..c38a27f6
+--- /dev/null
++++ b/test/path_mapping/worker_key_test.bzl
+@@ -0,0 +1,18 @@
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _worker_key_test(ctx):
++    env = analysistest.begin(ctx)
++
++    startup_args = [
++        [arg for arg in action.argv if arg.startswith("--jvm_flag=-Drules_scala.scala_version=")]
++        for action in analysistest.target_actions(env)
++        if action.mnemonic == "Scalac"
++    ]
++    asserts.equals(env, [["--jvm_flag=-Drules_scala.scala_version=" + ctx.attr.scala_version]], startup_args)
++
++    return analysistest.end(env)
++
++worker_key_test = analysistest.make(
++    _worker_key_test,
++    attrs = {"scala_version": attr.string(mandatory = True)},
++)

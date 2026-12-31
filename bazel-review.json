@@ -1,9 +1,4 @@
 [
-  {
-    "name": "dotnet-web-framework-assets Linux",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-web-framework-assets",
-    "os": "ubuntu-24.04"
-  }
+ {"name": "rules_scala scalac path mapping rebased, linux", "repo": "bazel-contrib/rules_scala", "base": "4f1556adafc83dcab90fdbaeb5d7831f5292d13f", "script": "scalac-path-mapping-rebase", "os": "ubuntu-24.04"},
+ {"name": "rules_scala scalac path mapping rebased, macos", "repo": "bazel-contrib/rules_scala", "base": "4f1556adafc83dcab90fdbaeb5d7831f5292d13f", "script": "scalac-path-mapping-rebase", "os": "macos-15"}
 ]
