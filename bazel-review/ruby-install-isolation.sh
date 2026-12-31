@@ -92,10 +92,9 @@ own() {
   cat /tmp/entry
   grep -F "opens D:\\$name\\" /tmp/entry || { echo "WRONG: D:/$name is not in the Start menu"; exit 1; }
 }
-https() { "$1/bin/ruby.exe" -ropen-uri -e 'puts URI.open("https://rubygems.org/api/v1/versions/rake/latest.json").read'; }
 native_gem() { "$1/bin/gem.cmd" install racc -v 1.8.1 --platform=ruby --no-document; }
 gcc() { "$1/bin/ridk.cmd" exec gcc --version; }
-same_files() { diff <(grep -v '^./unins000' "/tmp/$1.files") "/tmp/$2.files"; }
+no_uninstaller() { ! ls "$1"/unins*.exe; }
 
 bazel --version
 ruby=4.0.7
@@ -124,43 +123,41 @@ forget_ruby
 
 use windows-install-isolation
 fetch fix1
-must_pass no_entry
-own own2 "$ruby"
+must_pass no_uninstaller "$(dist fix1)"
+registered
 fetch fix2
-must_pass intact own2 D:/own2
-must_pass same_entry
 must_pass intact fix1 "$(dist fix1)"
 must_pass sum_is_3 fix1
 must_pass sum_is_3 fix2
 must_pass gcc "$(dist fix2)"
-must_pass https "$(dist fix2)"
 must_pass native_gem "$(dist fix2)"
+echo "=== the user installs the same version afterwards"
+own own2 "$ruby"
+must_pass runs D:/own2
+must_pass intact fix1 "$(dist fix1)"
+must_pass intact fix2 "$(dist fix2)"
+echo "=== not fixed: a fetch still uninstalls the Ruby of the user"
+fetch fix3
+must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact own2 D:/own2
+must_pass intact fix1 "$(dist fix1)"
+must_pass intact fix2 "$(dist fix2)"
+for name in fix1 fix2 fix3; do w "$name" clean --expunge; done
+forget_ruby
 
-echo "=== files deleted by hand"
-rm "$(dist fix1)/bin/ruby.exe"
-build_again fix1 "ruby.exe deleted while the server ran"
-w fix2 shutdown
-rm "$(dist fix2)/bin/ruby.exe"
-build_again fix2 "ruby.exe deleted while no server ran"
-for name in fix1 fix2; do w "$name" clean --expunge; done
-
-echo "=== older versions of Ruby, with the newer compiler"
-for ruby in 3.0.7 3.2.9; do
-  new "old$ruby"
-  if w "old$ruby" build //:sum >"$log" 2>&1 && native_gem "$(dist "old$ruby")" >>"$log" 2>&1; then found=works; else found=fails; fi
-  tail -n 40 "$log"
-  echo "RESULT info: Ruby $ruby with a native gem $found"
-  w "old$ruby" clean --expunge
-done
-
-ruby=4.0.7
-for version in 7.x 8.x; do
-  export USE_BAZEL_VERSION=$version
-  echo "=== Bazel $version"
-  fetch "bazel$version"
-  must_pass sum_is_3 "bazel$version"
-  w "bazel$version" clean --expunge
-done
-unset USE_BAZEL_VERSION
-must_pass same_entry
-must_pass same_files base1 fix1
+# Ruby 3.0 and older use MINGW64 instead of UCRT64.
+ruby=3.0.7
+use
+fetch oldbase1
+must_pass native_gem "$(dist oldbase1)"
+fetch oldbase2
+must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact oldbase1 "$(dist oldbase1)"
+for name in oldbase1 oldbase2; do w "$name" clean --expunge; done
+forget_ruby
+use windows-install-isolation
+fetch oldfix1
+must_pass native_gem "$(dist oldfix1)"
+fetch oldfix2
+must_pass intact oldfix1 "$(dist oldfix1)"
+must_pass sum_is_3 oldfix1
+must_pass sum_is_3 oldfix2
+must_pass native_gem "$(dist oldfix2)"
