@@ -1,5 +1,6 @@
 [
- {"name": "contents cache free space, windows", "repo": "TrapsterDK/bazel", "base": "168c505366e41b5789392a248c3c19aa9293fcd0", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
- {"name": "contents cache free space, macos", "repo": "TrapsterDK/bazel", "base": "747930b39940275a5323a6d291056d76393d3f64", "script": "contents-cache-macos-vendor", "os": "macos-15"},
- {"name": "contents cache free space, linux", "repo": "TrapsterDK/bazel", "base": "747930b39940275a5323a6d291056d76393d3f64", "script": "contents-cache-linux", "os": "ubuntu-22.04"}
+ {"name": "fork, Java tests, linux", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-java-tests", "os": "ubuntu-22.04"},
+ {"name": "fork, repo contents cache tests, linux", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-python-tests", "os": "ubuntu-22.04"},
+ {"name": "fork, query and worker shell tests, linux", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-shell-tests", "os": "ubuntu-22.04"},
+ {"name": "fork, cache, worker and query tests, windows", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-windows-tests", "os": "windows-2022"}
 ]
