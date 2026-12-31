@@ -1,7 +1,9 @@
 [
- {"name": "bazel 34114, coverage without a merger, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "perf-34114", "os": "ubuntu-24.04"},
- {"name": "bazel 34076, tests while actions wait, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "perf-34076", "os": "ubuntu-24.04"},
- {"name": "bazel 34123, path mapped cache lookups, linux", "repo": "bazelbuild/bazel", "base": "309642f624219ef0f0d4a61397beba76e8f9bc91", "script": "perf-34123", "os": "ubuntu-24.04"},
- {"name": "bazel 34085, repo rules that list directories, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "perf-34085", "os": "ubuntu-24.04"},
- {"name": "bazel 34081, regex for remote outputs, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "perf-34081", "os": "ubuntu-24.04"}
+  {
+    "name": "aquery param files on the older base, windows",
+    "repo": "TrapsterDK/bazel",
+    "base": "be52ca3a540f4aeeb1c7d97eea88c995c7422c53",
+    "script": "aquery-param-files-windows",
+    "os": "windows-2022"
+  }
 ]
