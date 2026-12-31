@@ -1,30 +1,58 @@
 [
  {
-  "name": "rules_py extras without dependency groups, fifth round, Bazel 8, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
+  "name": "rules_go empty go_test, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_py extras without dependency groups, fifth round, Bazel 9, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras-bazel9",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py extras without dependency groups, fifth round, Bazel 8, macos-15",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
+  "name": "rules_go empty go_test, macos-15",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
   "os": "macos-15"
  },
  {
-  "name": "rules_py extras without dependency groups, fifth round, Bazel 8, windows-2022",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
+  "name": "rules_go empty go_test, windows-2022",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
   "os": "windows-2022"
+ },
+ {
+  "name": "rules_go empty go_test, edited tests",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test-edited",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go empty go_test, tests/bcr",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test-bcr",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go empty go_test, popular repositories",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test-popular",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go empty go_test, tests/core",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test-core",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go empty go_test, all other tests",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test-rest",
+  "os": "ubuntu-24.04"
  }
 ]

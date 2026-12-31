@@ -1,5 +1,5 @@
 diff --git a/go/tools/builders/generate_test_main.go b/go/tools/builders/generate_test_main.go
-index 4c652cd6..b9d39d9d 100644
+index 4c652cd6..86e20f26 100644
 --- a/go/tools/builders/generate_test_main.go
 +++ b/go/tools/builders/generate_test_main.go
 @@ -72,6 +72,10 @@ type Cases struct {
@@ -63,7 +63,7 @@ index 4c652cd6..b9d39d9d 100644
  				continue
  			}
  			cases.Examples = append(cases.Examples, Example{
-@@ -369,20 +393,30 @@ func genTestMain(args []string) error {
+@@ -369,20 +393,31 @@ func genTestMain(args []string) error {
  			}
  
  			// 3. The only parameter should have a type identified as
@@ -80,8 +80,9 @@ index 4c652cd6..b9d39d9d 100644
 +			case *ast.SelectorExpr:
 +				typeName = x.Sel.Name
 +			case *ast.Ident:
-+				// 'go test' ignores other files, so T can be any type there.
-+				if !isTestFile {
++				// T can be any type in other files, which 'go test' ignores,
++				// and in a helper such as Testequal(a, b *T).
++				if !isTestFile || len(fn.Type.Params.List[0].Names) > 1 {
 +					continue
 +				}
 +				typeName = x.Name
@@ -99,7 +100,7 @@ index 4c652cd6..b9d39d9d 100644
  
  			// `go test` decides whether a func named TestMain is the package
  			// entry point from its signature, not from its name: only
-@@ -391,7 +425,7 @@ func genTestMain(args []string) error {
+@@ -391,7 +426,7 @@ func genTestMain(args []string) error {
  			// happens to be named TestMain, so it falls through to the Test*
  			// case below. See $GOROOT/src/cmd/go/internal/load/test.go, the
  			// TestMain case of testFuncs.load.
@@ -108,7 +109,7 @@ index 4c652cd6..b9d39d9d 100644
  				// TestMain is not, itself, a test
  				pkgs[pkg] = true
  				cases.TestMain = fmt.Sprintf("%s.%s", pkg, fn.Name.Name)
-@@ -399,7 +433,7 @@ func genTestMain(args []string) error {
+@@ -399,7 +434,7 @@ func genTestMain(args []string) error {
  			}
  
  			if strings.HasPrefix(fn.Name.Name, "Test") {
@@ -117,7 +118,7 @@ index 4c652cd6..b9d39d9d 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -409,7 +443,7 @@ func genTestMain(args []string) error {
+@@ -409,7 +444,7 @@ func genTestMain(args []string) error {
  				})
  			}
  			if strings.HasPrefix(fn.Name.Name, "Benchmark") {
@@ -126,7 +127,7 @@ index 4c652cd6..b9d39d9d 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -419,7 +453,7 @@ func genTestMain(args []string) error {
+@@ -419,7 +454,7 @@ func genTestMain(args []string) error {
  				})
  			}
  			if strings.HasPrefix(fn.Name.Name, "Fuzz") {
@@ -135,7 +136,7 @@ index 4c652cd6..b9d39d9d 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -431,6 +465,11 @@ func genTestMain(args []string) error {
+@@ -431,6 +466,11 @@ func genTestMain(args []string) error {
  		}
  	}
  

@@ -58,24 +58,47 @@ check() {
   cd "$root"
 }
 
+# passed <name> <labels>: each label passed in the run of check <name>.
+passed() {
+  local name=$1 t
+  shift
+  for t in "$@"; do
+    grep -qE "^$t +(\(cached\) +)?PASSED" "$RUNNER_TEMP/$name.log" &&
+      echo "RESULT $t: passes with the change" ||
+      { echo "RESULT $t: ERROR, not passed with the change"; status=1; }
+  done
+}
+
 yanked=
-if [ "${RUNNER_OS:-}" = Linux ]; then
-  # The change affects every go_test, so run all of them.
-  check repository . -- //... -//docs:all
-else
-  go_test=//tests/core/go_test
-  check repository . //go/runfiles/... $new $go_test:only_testmain_test $go_test:same_package_test \
-    $go_test:external_importmap_test //tests/core/output_groups:lib_test
-fi
-# Only compile examples without output, so they must still pass.
-for t in //go/runfiles:runfiles_test //go/runfiles:example_test; do
-  grep -qE "^$t +(\(cached\) +)?PASSED" "$RUNNER_TEMP/repository.log" &&
-    echo "RESULT $t: passes with the change" ||
-    { echo "RESULT $t: ERROR, not passed with the change"; status=1; }
-done
-if [ "${RUNNER_OS:-}" = Linux ]; then
-  yanked=--allow_yanked_versions=all
-  check tests-bcr tests/bcr $yanked //...
-fi
+core=//tests/core
+popular=//tests/integration/popular_repos
+case ${group:-selected} in
+  selected)
+    check selected . //go/runfiles/... $new $core/go_test:only_testmain_test $core/go_test:same_package_test \
+      $core/go_test:external_importmap_test $core/output_groups:lib_test
+    # Only compile examples without output, so they must still pass.
+    passed selected //go/runfiles:runfiles_test //go/runfiles:example_test
+    ;;
+  edited)
+    # The tests that the change edits, except for tests/bcr.
+    tests="$core/coverage:issue3017_test $core/nogo/coverage:coverage_test $core/go_library:embedsrcs_simple_test
+      $core/go_path:go_path_test $core/go_path/pkg/lib:go_default_test $core/output_groups:lib_test
+      $core/go_test:external_importmap_test //tests/extras/gomock/reflective:client_test
+      //tests/extras/gomock/source:client_test //tests/extras/gomock/source_with_importpath:client_test
+      $(printf "$core/go_test:same_package_%s_test " $(seq 79))"
+    check edited . $tests
+    passed edited $tests
+    ;;
+  bcr)
+    yanked=--allow_yanked_versions=all
+    check bcr tests/bcr $yanked //...
+    passed bcr //:mockable_test
+    ;;
+  popular) check popular . $popular/... ;;
+  # The change affects every go_test: core and rest are all the others.
+  core) check core . $core/... ;;
+  rest) check rest . -- //... -//docs:all -$core/... -$popular/... ;;
+  *) echo "RESULT ERROR: unknown group $group"; status=1 ;;
+esac
 echo "RESULT exit $status"
 exit $status

@@ -16,10 +16,10 @@ index 64f9bd27..8df238da 100644
      srcs = ["testmain_without_exit_test.go"],
 diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
 new file mode 100644
-index 00000000..ea2c08e3
+index 00000000..740841a9
 --- /dev/null
 +++ b/tests/core/go_test/empty_test.go
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,227 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -207,6 +207,9 @@ index 00000000..ea2c08e3
 +import "testing"
 +
 +func Test(t *testing.T) {}
++
++// Not a test, since it has two parameters.
++func Testequal(a, b *T) {}
 +
 +-- example_test.go --
 +package example
