@@ -1,19 +1,21 @@
 diff --git a/docs/dependency-tracking.md b/docs/dependency-tracking.md
-index ca87f5d0..fd695d38 100644
+index ca87f5d0..e7510661 100644
 --- a/docs/dependency-tracking.md
 +++ b/docs/dependency-tracking.md
-@@ -111,6 +111,10 @@ buildozer 'add deps //some_package:transitive_dependency' //some_other_package:t
+@@ -111,6 +111,12 @@ buildozer 'add deps //some_package:transitive_dependency' //some_other_package:t
  Note that if you have `buildozer` installed you can just run the last line and have it automatically
  apply the fix for you.
  
 +With Scala 2, `dependency_mode = "transitive"` and the `ast` dependency tracking method, only what
-+the sources name counts. An inferred type, a method called on it, an implicit argument or the
-+expansion of a macro does not need a direct dependency.
++the sources name counts. An inferred type, a method called on it, an implicit argument or
++conversion, or the expansion of a macro does not need a direct dependency. For an applied type
++projection such as `Library#Constructor[A]`, scalac keeps only the result, so every type in that
++result counts.
 +
  Note that this option only applies to scala code. Any java code, even that within `scala_library`
  and other rules_scala rules, is still controlled by the `--strict_java_deps` command-line flag.
  
-@@ -151,7 +155,7 @@ It can be daunting to turn on strict deps checking or unused dependency mode che
+@@ -151,7 +157,7 @@ It can be daunting to turn on strict deps checking or unused dependency mode che
  2. Create a second scala toolchain `B` with the option of interest set to `warn` or `error`. Those who are working on enabling the flag can run with this toolchain as a command line argument to help identify issues and fix them.
  3. Once all issues are fixed, change `A` to have the option of interest set to `error` and delete `B`.
  
@@ -23,10 +25,10 @@ index ca87f5d0..fd695d38 100644
  ### Include/exclude filters
  
 diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-index 6de69068..86a4b0ae 100644
+index 6de69068..ff806f5c 100644
 --- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
 +++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-@@ -142,4 +142,116 @@ class AstUsedJarFinder(
+@@ -142,4 +142,133 @@ class AstUsedJarFinder(
      }
      jars.toMap
    }
@@ -55,7 +57,13 @@ index 6de69068..86a4b0ae 100644
 +    }
 +
 +    def recordType(tpe: Type, pos: Position): Unit =
-+      tpe.foreach(part => recordSymbol(part.typeSymbolDirect, pos))
++      tpe.foreach {
++        case TypeRef(_, symbol, _) => recordSymbol(symbol, pos)
++        case SingleType(_, symbol) => recordSymbol(symbol, pos)
++        case ThisType(symbol)      => recordSymbol(symbol, pos)
++        // The type symbol of the others is the class of a value or a result.
++        case _ =>
++      }
 +
 +    def recordAnnotationArg(arg: ClassfileAnnotArg, pos: Position): Unit =
 +      arg match {
@@ -71,6 +79,13 @@ index 6de69068..86a4b0ae 100644
 +      annotation.scalaArgs.foreach(named.traverse)
 +      annotation.javaArgs.values.foreach(recordAnnotationArg(_, annotation.pos))
 +    }
++
++    def isUnresolved(tree: Tree): Boolean =
++      tree match {
++        case ref: RefTree                    => ref.symbol == null || ref.symbol == NoSymbol
++        case _: TypeTreeWithDeferredRefCheck => true
++        case _                               => false
++      }
 +
 +    object named extends Traverser {
 +      override def traverse(tree: Tree): Unit =
@@ -92,6 +107,10 @@ index 6de69068..86a4b0ae 100644
 +          case node: TypeTree =>
 +            if (node.original != null) {
 +              traverse(node.original)
++              // Scalac keeps some written names only in the type.
++              if (node.original.exists(isUnresolved)) {
++                recordType(node.tpe, node.pos)
++              }
 +            }
 +          case literal: Literal =>
 +            // The compiler inlined a constant, but the source names its owner.

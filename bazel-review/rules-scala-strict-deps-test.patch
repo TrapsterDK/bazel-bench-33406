@@ -161,7 +161,7 @@ index 9523d3c3..2945c28a 100644
    unusedDepsMode: AnalyzerMode,
    strictDepsMode: AnalyzerMode,
 diff --git a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
-index 6404e552..fbb1443c 100644
+index 6404e552..ef496a88 100644
 --- a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
 +++ b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
 @@ -57,8 +57,11 @@ class AstUsedJarFinderTest extends AnyFunSuite {
@@ -192,7 +192,7 @@ index 6404e552..fbb1443c 100644
                )
              )
          )
-@@ -810,6 +814,134 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+@@ -810,6 +814,176 @@ class AstUsedJarFinderTest extends AnyFunSuite {
      }
    }
  
@@ -319,6 +319,48 @@ index 6404e552..fbb1443c 100644
 +            "AnonymousParent",
 +            "ParentBeforeTrait"
 +          )
++        )
++      }
++    }
++
++    test("strict deps include the names that scalac keeps only in the resolved type") {
++      withSandbox { sandbox =>
++        sandbox.compileWithoutAnalyzer(
++          """
++            |package library
++            |
++            |class Bound
++            |class MethodResult
++            |class LambdaResult[A, B]
++            |class LambdaArgument
++            |object Singleton
++            |class ValueType
++            |object Values { val value: ValueType = new ValueType }
++            |""".stripMargin
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code =
++            """
++              |import library._
++              |
++              |class User {
++              |  def bound(value: Class[_ <: Bound]): Int = 1
++              |  def refinement(value: { def method(i: Int): MethodResult }): Int = 1
++              |  def higherKinded[F[_]]: Int = 1
++              |  def lambda: Int = higherKinded[({ type L[X] = LambdaResult[Int, X] })#L]
++              |  def applied(value: ({ type L[X] = Either[Int, X] })#L[library.LambdaArgument]): Int = 1
++              |  def singleton(value: Singleton.type): Int = 1
++              |  def value(value: { def method: Values.value.type }): Int = 1
++              |}
++              |""".stripMargin,
++          expectedStrictDeps = List(
++            "library/Bound",
++            "library/MethodResult",
++            "library/LambdaResult",
++            "library/LambdaArgument",
++            "library/Singleton"
++          ),
++          unreportedDeps = List("library/ValueType")
 +        )
 +      }
 +    }
