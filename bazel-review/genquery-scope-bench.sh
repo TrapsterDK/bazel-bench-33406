@@ -28,6 +28,9 @@ fetch() {
 if [ "$1" = real ]; then
   fetch "$work/ws" https://github.com/JetBrains/intellij-community da26d9e5b2504dab1c2a71b6eae07bf95293b452
   fetch "$work/ws/android" https://github.com/JetBrains/android 71a6542ef25f327992febe8b4cfbb5c271d3275f
+  # The patch is for MSVC only and doesn't fit the newer rules_cc that Bazel master requires.
+  perl -0pi -e 's/single_version_override\(\n    module_name = "rules_cc",.*?\n\)\n//s' "$work/ws/MODULE.bazel"
+  if grep -q rules_cc-msvc-crt-transition "$work/ws/MODULE.bazel"; then echo "the rules_cc patch is still there"; exit 1; fi
   # The flag has this name in Bazel master.
   sed -i 's/--experimental_override_platform_cpu_name=/--override_platform_cpu_name=/' "$work/ws/common.bazelrc"
 fi
