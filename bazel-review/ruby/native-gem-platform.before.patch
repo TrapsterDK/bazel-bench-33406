@@ -1,0 +1,202 @@
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index a40c96f1..7f13a137 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -74,6 +74,7 @@ rb_test(
+     deps = [
+         "//lib:gem",
+         "//spec:add",
++        "//spec:check_platform",
+         "//spec:env",
+         "//spec:runfiles",
+         "//spec:subtract",
+diff --git a/examples/gem/spec/BUILD b/examples/gem/spec/BUILD
+index 6e64e041..9da283a1 100644
+--- a/examples/gem/spec/BUILD
++++ b/examples/gem/spec/BUILD
+@@ -21,6 +21,18 @@ rb_test(
+     deps = [":spec_helper"],
+ )
+ 
++rb_test(
++    name = "check_platform",
++    size = "small",
++    timeout = "moderate",  # JRuby startup can be slow
++    srcs = ["check_platform_spec.rb"],
++    args = ["spec/check_platform_spec.rb"],
++    data = ["@rules_ruby//ruby/private/bundle_install:check_platform.rb"],
++    env = {"CHECK_PLATFORM": "$(rlocationpath @rules_ruby//ruby/private/bundle_install:check_platform.rb)"},
++    main = "@bundle//bin:rspec",
++    deps = [":spec_helper"],
++)
++
+ rb_test(
+     name = "plain",
+     size = "small",
+diff --git a/examples/gem/spec/check_platform_spec.rb b/examples/gem/spec/check_platform_spec.rb
+new file mode 100644
+index 00000000..eece998d
+--- /dev/null
++++ b/examples/gem/spec/check_platform_spec.rb
+@@ -0,0 +1,57 @@
++# frozen_string_literal: true
++
++require_relative 'spec_helper'
++require 'bazel/runfiles'
++require 'fileutils'
++require 'open3'
++require 'tmpdir'
++
++module CheckPlatformHelper
++  def install(*dirs)
++    dirs.each { |dir| FileUtils.mkdir_p(File.join(bundle, 'ruby/4.0.0', dir)) }
++  end
++
++  def check(*target, options: [])
++    marker = File.join(bundle, 'marker')
++    output, status = Open3.capture2e(RbConfig.ruby, *options, script, bundle, marker, *target)
++    [status.success?, output]
++  end
++end
++
++RSpec.describe 'check_platform.rb' do
++  include CheckPlatformHelper
++
++  let(:script) { Bazel::Runfiles.create.rlocation(ENV.fetch('CHECK_PLATFORM')) }
++  let(:bundle) { Dir.mktmpdir }
++
++  after { FileUtils.remove_entry(bundle) }
++
++  it 'accepts gems without native extensions for another platform' do
++    install('gems/rake-13.2.1')
++
++    expect(check('other')).to match([true, anything])
++  end
++
++  it 'accepts native gems for the platform of Ruby' do
++    install('extensions/x86_64-linux/4.0.0/json-2.9.1')
++
++    expect(check(Regexp.escape(RbConfig::CONFIG['arch']))).to match([true, anything])
++  end
++
++  it 'accepts native gems of a universal Ruby for both CPUs of macOS only' do
++    install('extensions/universal-darwin-22/2.6.0/json-2.9.1')
++    universal = File.join(bundle, 'universal.rb')
++    File.write(universal, "RbConfig::CONFIG['arch'] = 'universal-darwin22'")
++    results = [%w[aarch64|arm64 darwin], %w[x86_64|x64 darwin], %w[x86_64|x64 linux]].map do |target|
++      check(*target, options: ['-r', universal]).first
++    end
++
++    expect(results).to eq([true, true, false])
++  end
++
++  it 'names the native gems for another platform' do
++    install('extensions/x86_64-linux/4.0.0/json-2.9.1', 'gems/nokogiri-1.18.0-x86_64-linux-gnu')
++
++    expect(check('other')).to match([false, /json-2.9.1, nokogiri-1.18.0-x86_64-linux-gnu$/])
++  end
++end
+diff --git a/ruby/private/bundle_install.bzl b/ruby/private/bundle_install.bzl
+index d5212aaa..fe3979ff 100644
+--- a/ruby/private/bundle_install.bzl
++++ b/ruby/private/bundle_install.bzl
+@@ -37,6 +37,35 @@ def _jars_home(ctx, jars, jars_path):
+ 
+     return struct(env = {}, strip = "")
+ 
++def _check_platform(ctx, toolchain, bundle_path):
++    # JRuby gems have no native extensions. With --target-rbconfig the gems are for the
++    # platform of that file.
++    if toolchain.version.startswith("jruby") or any(["--target-rbconfig" in arg for arg in ctx.attr.extra_args]):
++        return []
++
++    marker = ctx.actions.declare_file("bundle_install_{}.platform_checked".format(ctx.label.name))
++    args = ctx.actions.args()
++    args.add(ctx.file._check_platform)
++    args.add_all([bundle_path], expand_directories = False)
++    args.add(marker)
++    args.add_all([
++        pattern
++        for constraint, pattern in ctx.attr._target_constraints.items()
++        if ctx.target_platform_has_constraint(constraint[platform_common.ConstraintValueInfo])
++    ])
++    ctx.actions.run(
++        exec_group = "ruby",
++        executable = toolchain.ruby,
++        arguments = [args],
++        inputs = [ctx.file._check_platform, bundle_path],
++        outputs = [marker],
++        env = toolchain.env,
++        mnemonic = "BundlePlatformCheck",
++        progress_message = "Checking the platform of the gems in %{label}",
++        tools = toolchain.files,
++    )
++    return [marker]
++
+ def _rb_bundle_install_impl(ctx):
+     toolchain = ctx.exec_groups["ruby"].toolchains["@rules_ruby//ruby:toolchain_type"]
+     if ctx.attr.ruby != None:
+@@ -170,7 +199,10 @@ def _rb_bundle_install_impl(ctx):
+         # binstubs), so consumers can package it cleanly — e.g.
+         # `filegroup(output_group = "gems")` + pkg_files strip_prefix to lay the
+         # gems into a container's BUNDLE_PATH without the surrounding files.
+-        OutputGroupInfo(gems = depset([bundle_path])),
++        OutputGroupInfo(
++            gems = depset([bundle_path]),
++            _validation = depset(_check_platform(ctx, toolchain, bundle_path)),
++        ),
+         RubyFilesInfo(
+             binary = None,
+             transitive_srcs = depset([ctx.file.gemfile, ctx.file.gemfile_lock] + ctx.files.srcs),
+@@ -251,6 +283,19 @@ rb_bundle_install = rule(
+             allow_single_file = True,
+             default = "@rules_ruby//ruby/private/bundle_install:bundle_install.cmd.tpl",
+         ),
++        "_check_platform": attr.label(
++            allow_single_file = True,
++            default = "@rules_ruby//ruby/private/bundle_install:check_platform.rb",
++        ),
++        "_target_constraints": attr.label_keyed_string_dict(
++            default = {
++                "@platforms//cpu:aarch64": "aarch64|arm64",
++                "@platforms//cpu:x86_64": "x86_64|x64",
++                "@platforms//os:linux": "linux",
++                "@platforms//os:macos": "darwin",
++                "@platforms//os:windows": "mingw|mswin",
++            },
++        ),
+         "_windows_constraint": attr.label(
+             default = "@platforms//os:windows",
+         ),
+diff --git a/ruby/private/bundle_install/BUILD b/ruby/private/bundle_install/BUILD
+index 61e222e4..c5dc27b8 100644
+--- a/ruby/private/bundle_install/BUILD
++++ b/ruby/private/bundle_install/BUILD
+@@ -1,4 +1,5 @@
+ exports_files([
+     "bundle_install.cmd.tpl",
+     "bundle_install.sh.tpl",
++    "check_platform.rb",
+ ])
+diff --git a/ruby/private/bundle_install/check_platform.rb b/ruby/private/bundle_install/check_platform.rb
+new file mode 100644
+index 00000000..25e17894
+--- /dev/null
++++ b/ruby/private/bundle_install/check_platform.rb
+@@ -0,0 +1,16 @@
++# frozen_string_literal: true
++
++# Fails if a bundle has native gems and Ruby runs on another platform than the target.
++bundle, marker, *target = ARGV
++installed_for = RbConfig::CONFIG['arch']
++
++unless target.all? { |pattern| installed_for.match?(pattern) }
++  gems = Dir.glob('*/*/extensions/*/*/*', base: bundle)
++  gems += Dir.glob('*/*/gems/*', base: bundle).grep(/-(x86|x86_64|x64|arm|arm64|aarch64)-(linux|darwin|mingw)/)
++  unless gems.empty?
++    names = gems.map { |gem| File.basename(gem) }.uniq.sort.join(', ')
++    abort "These gems are installed for #{installed_for}, but the target platform is #{target.join(' ')}: #{names}"
++  end
++end
++
++File.write(marker, '')

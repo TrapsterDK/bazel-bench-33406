@@ -1,16 +1,15 @@
 [
-  {
-    "name": "rules_kotlin associates of several modules, alone on master, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_kotlin",
-    "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-    "script": "rules-kotlin-associates-alone",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_kotlin associates of several modules, alone on master, windows-2022",
-    "repo": "bazel-contrib/rules_kotlin",
-    "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-    "script": "rules-kotlin-associates-alone",
-    "os": "windows-2022"
-  }
+  {"name": "rules_ruby launcher in moved and spaced paths, Ruby 4.0.7, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-mri", "os": "windows-2022"},
+  {"name": "rules_ruby launcher in moved and spaced paths, JRuby 10.1.2.0, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-jruby", "os": "windows-2022"},
+  {"name": "rules_ruby launcher in moved and spaced paths, Ruby 4.0.7, windows-2025", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-mri", "os": "windows-2025"},
+  {"name": "rules_ruby launcher in moved and spaced paths, JRuby 10.1.2.0, windows-2025", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-jruby", "os": "windows-2025"},
+  {"name": "rules_ruby launcher in moved and spaced paths, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher", "os": "ubuntu-24.04"},
+  {"name": "rules_ruby split coverage with two processes, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "ubuntu-24.04"},
+  {"name": "rules_ruby platform of native gems, universal Ruby, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "ubuntu-24.04"},
+  {"name": "rules_ruby split coverage with two processes, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "macos-15"},
+  {"name": "rules_ruby platform of native gems, universal Ruby, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "macos-15"},
+  {"name": "rules_ruby split coverage with two processes, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "windows-2022"},
+  {"name": "rules_ruby platform of native gems, universal Ruby, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "windows-2022"},
+  {"name": "rules_ruby macOS minimum version, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-macos-minimum", "os": "macos-15"},
+  {"name": "rules_ruby ruleset tests of the changed fixes, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-ruleset", "os": "ubuntu-24.04"}
 ]

@@ -12,6 +12,83 @@ index 93b2e989..6067d834 100644
  # Allows to run tests with rdbg bundled with Ruby 3.1:
  # 1. Add breakpoint with `debugger`.
  # 2. Run tests: `bazel test --config debug spec:add`.
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index a40c96f1..d611cfa5 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -74,6 +74,7 @@ rb_test(
+     deps = [
+         "//lib:gem",
+         "//spec:add",
++        "//spec:coverage",
+         "//spec:env",
+         "//spec:runfiles",
+         "//spec:subtract",
+diff --git a/examples/gem/spec/BUILD b/examples/gem/spec/BUILD
+index 6e64e041..e5123cf7 100644
+--- a/examples/gem/spec/BUILD
++++ b/examples/gem/spec/BUILD
+@@ -21,6 +21,18 @@ rb_test(
+     deps = [":spec_helper"],
+ )
+ 
++rb_test(
++    name = "coverage",
++    size = "small",
++    timeout = "moderate",  # JRuby startup can be slow
++    srcs = ["coverage_spec.rb"],
++    args = ["spec/coverage_spec.rb"],
++    data = ["@rules_ruby//ruby/private/coverage:rules_ruby_coverage.rb"],
++    env = {"COVERAGE_HELPER": "$(rlocationpath @rules_ruby//ruby/private/coverage:rules_ruby_coverage.rb)"},
++    main = "@bundle//bin:rspec",
++    deps = [":spec_helper"],
++)
++
+ rb_test(
+     name = "plain",
+     size = "small",
+diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
+new file mode 100644
+index 00000000..3a197b57
+--- /dev/null
++++ b/examples/gem/spec/coverage_spec.rb
+@@ -0,0 +1,36 @@
++# frozen_string_literal: true
++
++require_relative 'spec_helper'
++require 'bazel/runfiles'
++require 'open3'
++require 'tmpdir'
++
++RSpec.describe 'rules_ruby_coverage.rb' do
++  let(:helper) { Bazel::Runfiles.create.rlocation(ENV.fetch('COVERAGE_HELPER')) }
++
++  def env(dir)
++    {
++      'BAZEL_TARGET' => nil,
++      'COVERAGE' => '1',
++      'COVERAGE_DIR' => dir,
++      'COVERAGE_SRC_FILE' => 'counted.rb',
++      'JRUBY_OPTS' => '--debug',
++      'RUBYLIB' => [File.dirname(helper), ENV.fetch('RUBYLIB', nil)].compact.join(File::PATH_SEPARATOR),
++      'RUBYOPT' => "-rrules_ruby_coverage #{ENV.fetch('RUBYOPT', nil)}"
++    }
++  end
++
++  # SimpleCov names the first process "RSpec" because of its file name.
++  it 'counts each process once' do
++    Dir.mktmpdir do |dir|
++      File.write(File.join(dir, 'counted.rb'), "def counted\n  1\nend\ncounted\n")
++      File.write(File.join(dir, 'parent_spec.rb'), "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n")
++      File.write(File.join(dir, 'child.rb'), "require_relative 'counted'\n")
++
++      output, = Open3.capture2e(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
++      reports = Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report)) }
++
++      expect(reports.map { |report| report[/^DA:2,(\d+)/, 1] }).to eq(%w[1 1]), output
++    end
++  end
++end
 diff --git a/ruby/private/coverage/BUILD b/ruby/private/coverage/BUILD
 index 849b04ac..c2c82cd1 100644
 --- a/ruby/private/coverage/BUILD
@@ -45,7 +122,7 @@ index 00000000..5f89c0c8
 +  cat "$report"
 +done >"$output_file"
 diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
-index c9cc8087..5edc3d31 100644
+index c9cc8087..3229e943 100644
 --- a/ruby/private/coverage/rules_ruby_coverage.rb
 +++ b/ruby/private/coverage/rules_ruby_coverage.rb
 @@ -18,7 +18,7 @@ if ENV['COVERAGE'] == '1'
@@ -57,6 +134,17 @@ index c9cc8087..5edc3d31 100644
      end
  
      SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
+@@ -27,6 +27,10 @@ if ENV['COVERAGE'] == '1'
+     # SimpleCov 1.x deprecates add_filter in favor of skip, which 0.22 lacks.
+     skip_filter = SimpleCov.respond_to?(:skip) ? :skip : :add_filter
+ 
++    # The reports of all processes are joined later, so a merged one would count twice.
++    # SimpleCov 1.x deprecates use_merging in favor of merging.
++    SimpleCov.public_send(SimpleCov.respond_to?(:merging) ? :merging : :use_merging, false)
++
+     SimpleCov.start do
+       if RUBY_ENGINE == 'jruby'
+         # JRuby resolves files to their absolute realpaths (outside the sandbox).
 diff --git a/ruby/private/test.bzl b/ruby/private/test.bzl
 index efc590da..a716928f 100644
 --- a/ruby/private/test.bzl

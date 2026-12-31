@@ -1,0 +1,153 @@
+diff --git a/examples/gem/.bazelrc b/examples/gem/.bazelrc
+index 93b2e989..6067d834 100644
+--- a/examples/gem/.bazelrc
++++ b/examples/gem/.bazelrc
+@@ -37,6 +37,9 @@ test --test_verbose_timeout_warnings=false
+ build --action_env=HOME
+ test --test_env=HOME
+ 
++# Merge coverage reports in an action of their own, as Bazel 10 does by default.
++coverage --experimental_fetch_all_coverage_outputs --experimental_split_coverage_postprocessing
++
+ # Allows to run tests with rdbg bundled with Ruby 3.1:
+ # 1. Add breakpoint with `debugger`.
+ # 2. Run tests: `bazel test --config debug spec:add`.
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index a40c96f1..d611cfa5 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -74,6 +74,7 @@ rb_test(
+     deps = [
+         "//lib:gem",
+         "//spec:add",
++        "//spec:coverage",
+         "//spec:env",
+         "//spec:runfiles",
+         "//spec:subtract",
+diff --git a/examples/gem/spec/BUILD b/examples/gem/spec/BUILD
+index 6e64e041..e5123cf7 100644
+--- a/examples/gem/spec/BUILD
++++ b/examples/gem/spec/BUILD
+@@ -21,6 +21,18 @@ rb_test(
+     deps = [":spec_helper"],
+ )
+ 
++rb_test(
++    name = "coverage",
++    size = "small",
++    timeout = "moderate",  # JRuby startup can be slow
++    srcs = ["coverage_spec.rb"],
++    args = ["spec/coverage_spec.rb"],
++    data = ["@rules_ruby//ruby/private/coverage:rules_ruby_coverage.rb"],
++    env = {"COVERAGE_HELPER": "$(rlocationpath @rules_ruby//ruby/private/coverage:rules_ruby_coverage.rb)"},
++    main = "@bundle//bin:rspec",
++    deps = [":spec_helper"],
++)
++
+ rb_test(
+     name = "plain",
+     size = "small",
+diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
+new file mode 100644
+index 00000000..3a197b57
+--- /dev/null
++++ b/examples/gem/spec/coverage_spec.rb
+@@ -0,0 +1,36 @@
++# frozen_string_literal: true
++
++require_relative 'spec_helper'
++require 'bazel/runfiles'
++require 'open3'
++require 'tmpdir'
++
++RSpec.describe 'rules_ruby_coverage.rb' do
++  let(:helper) { Bazel::Runfiles.create.rlocation(ENV.fetch('COVERAGE_HELPER')) }
++
++  def env(dir)
++    {
++      'BAZEL_TARGET' => nil,
++      'COVERAGE' => '1',
++      'COVERAGE_DIR' => dir,
++      'COVERAGE_SRC_FILE' => 'counted.rb',
++      'JRUBY_OPTS' => '--debug',
++      'RUBYLIB' => [File.dirname(helper), ENV.fetch('RUBYLIB', nil)].compact.join(File::PATH_SEPARATOR),
++      'RUBYOPT' => "-rrules_ruby_coverage #{ENV.fetch('RUBYOPT', nil)}"
++    }
++  end
++
++  # SimpleCov names the first process "RSpec" because of its file name.
++  it 'counts each process once' do
++    Dir.mktmpdir do |dir|
++      File.write(File.join(dir, 'counted.rb'), "def counted\n  1\nend\ncounted\n")
++      File.write(File.join(dir, 'parent_spec.rb'), "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n")
++      File.write(File.join(dir, 'child.rb'), "require_relative 'counted'\n")
++
++      output, = Open3.capture2e(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
++      reports = Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report)) }
++
++      expect(reports.map { |report| report[/^DA:2,(\d+)/, 1] }).to eq(%w[1 1]), output
++    end
++  end
++end
+diff --git a/ruby/private/coverage/BUILD b/ruby/private/coverage/BUILD
+index 849b04ac..c2c82cd1 100644
+--- a/ruby/private/coverage/BUILD
++++ b/ruby/private/coverage/BUILD
+@@ -1 +1,4 @@
+-exports_files(["rules_ruby_coverage.rb"])
++exports_files([
++    "merge_reports.sh",
++    "rules_ruby_coverage.rb",
++])
+diff --git a/ruby/private/coverage/merge_reports.sh b/ruby/private/coverage/merge_reports.sh
+new file mode 100755
+index 00000000..5f89c0c8
+--- /dev/null
++++ b/ruby/private/coverage/merge_reports.sh
+@@ -0,0 +1,16 @@
++#!/usr/bin/env bash
++# Bazel's own merger would drop the libraries under test, as the default
++# --instrumentation_filter only covers the packages of the tests.
++set -euo pipefail
++
++for arg in "$@"; do
++  case "$arg" in
++    --coverage_dir=*) coverage_dir="${arg#*=}" ;;
++    --output_file=*) output_file="${arg#*=}" ;;
++  esac
++done
++
++shopt -s nullglob
++for report in "$coverage_dir"/ruby.*.dat; do
++  cat "$report"
++done >"$output_file"
+diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
+index c9cc8087..5edc3d31 100644
+--- a/ruby/private/coverage/rules_ruby_coverage.rb
++++ b/ruby/private/coverage/rules_ruby_coverage.rb
+@@ -18,7 +18,7 @@ if ENV['COVERAGE'] == '1'
+ 
+     SimpleCov::Formatter::LcovFormatter.config do |config|
+       config.report_with_single_file = true
+-      config.single_report_path = ENV['COVERAGE_OUTPUT_FILE']
++      config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), "ruby.#{Process.pid}.dat")
+     end
+ 
+     SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
+diff --git a/ruby/private/test.bzl b/ruby/private/test.bzl
+index efc590da..a716928f 100644
+--- a/ruby/private/test.bzl
++++ b/ruby/private/test.bzl
+@@ -13,6 +13,12 @@ rb_test = rule(
+         srcs = LIBRARY_ATTRS["srcs"],
+         data = LIBRARY_ATTRS["data"],
+         deps = LIBRARY_ATTRS["deps"],
++        _lcov_merger = attr.label(
++            allow_single_file = True,
++            cfg = "exec",
++            default = "@rules_ruby//ruby/private/coverage:merge_reports.sh",
++            executable = True,
++        ),
+     ),
+     toolchains = [
+         "@rules_ruby//ruby:toolchain_type",

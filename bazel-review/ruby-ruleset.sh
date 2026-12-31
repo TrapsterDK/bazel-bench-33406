@@ -1,6 +1,6 @@
 source "$(dirname "$0")/ruby/common.sh"
 
-for patch in windows-launcher-runfiles cross-platform-ruby-file split-coverage-postprocessing native-gem-platform macos-minimum-os; do
+for patch in windows-launcher-runfiles split-coverage-postprocessing native-gem-platform; do
   use "$patch"
   must_pass b run :buildifier.check
   must_pass b test --test_output=errors ...

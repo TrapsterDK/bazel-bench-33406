@@ -28,5 +28,5 @@ echo 4.0.7 >.ruby-version
 if [[ $RUNNER_OS == macOS ]]; then must_pass only_12; fi
 for ruby in 4.0.7 jruby-10.1.2.0; do
   echo "$ruby" >.ruby-version
-  must_pass b test --macos_minimum_os=12.0 --test_output=errors ...
+  must_pass b test --macos_minimum_os=12.0 --nocache_test_results --test_output=errors ...
 done

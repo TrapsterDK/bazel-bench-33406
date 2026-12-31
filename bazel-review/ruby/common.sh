@@ -22,6 +22,10 @@ must_pass() {
   echo "--- must pass: $*"
   "$@" >"$log" 2>&1 || { tail -n 150 "$log"; echo "WRONG: failed"; exit 1; }
   tail -n 6 "$log"
+  if [[ "$1 ${2:-}" == "b test" ]]; then
+    grep -qE 'out of [1-9][0-9]* tests?: .*pass' "$log" || { echo "WRONG: no tests ran"; exit 1; }
+  fi
+  echo "RESULT pass: $*"
 }
 
 must_fail() {
@@ -30,4 +34,5 @@ must_fail() {
   echo "--- must fail with '$pattern': $*"
   if "$@" >"$log" 2>&1; then tail -n 60 "$log"; echo "WRONG: passed"; exit 1; fi
   grep -E -m 5 -e "$pattern" "$log" || { tail -n 150 "$log"; echo "WRONG: other failure"; exit 1; }
+  echo "RESULT fails as expected: $*"
 }

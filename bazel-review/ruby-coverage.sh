@@ -13,6 +13,12 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
     must_fail 'no report' report
   fi
 
+  # The previous version of the change counts the second process twice.
+  use split-coverage-postprocessing.before
+  cd examples/gem
+  echo "$ruby" >.ruby-version
+  must_fail 'generated for RSpec, ' b test --test_output=errors //spec:coverage
+
   use split-coverage-postprocessing
   cd examples/gem
   echo "$ruby" >.ruby-version
@@ -20,7 +26,7 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   must_pass report
   must_pass b coverage --noexperimental_split_coverage_postprocessing --noexperimental_fetch_all_coverage_outputs //spec:add //spec:plain
   must_pass report
-  must_pass b test --test_output=errors ...
+  must_pass b test --nocache_test_results --test_output=errors ...
 done
 
 echo "=== for information: Bazel 10 with its own defaults"

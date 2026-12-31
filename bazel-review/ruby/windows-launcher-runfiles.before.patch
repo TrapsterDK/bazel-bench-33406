@@ -1,0 +1,163 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 07cb481c..173efffb 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -99,11 +99,11 @@ jobs:
+           path: examples/gem/bazel-testlogs/spec/add/coverage.dat
+       # rb_binary launchers must resolve the main script from any working
+       # directory, not only under `bazel run` defaults.
+-      - run: |
++      - shell: bash
++        run: |
+           launcher="$PWD/$(bazel cquery --output=starlark --starlark:expr='target.files_to_run.executable.path' lib/gem:add-numbers)"
+           cd /
+           "$launcher" 1 2
+-        if: matrix.os != 'windows-latest'
+       # Binaries from other repositories, such as Bundler binstubs inside the
+       # generated bin/private directory, are always located through runfiles.
+       - name: Run binstub launcher from another directory
+diff --git a/examples/gem/launcher_env_check.sh b/examples/gem/launcher_env_check.sh
+index 28ea81ee..bbb60111 100755
+--- a/examples/gem/launcher_env_check.sh
++++ b/examples/gem/launcher_env_check.sh
+@@ -8,3 +8,37 @@ if grep -q -E -e '--with-(libyaml|openssl)-dir=[^ ]*/dist' "$1"; then
+     grep -E -e '--with-(libyaml|openssl)-dir=[^ ]*/dist' "$1" >&2
+     exit 1
+ fi
++
++# The launcher must work from any directory.
++expect_3() {
++    sum="$("./$launcher" 1 2 | tr -d '\r')"
++    if [ "$sum" != 3 ]; then
++        echo "launcher printed '$sum' instead of 3 $1" >&2
++        exit 1
++    fi
++}
++launcher="${1##*/}"
++script="$PWD/lib/gem/add.rb"
++manifest="${RUNFILES_MANIFEST_FILE:-}"
++tree="$RUNFILES_DIR"
++cp "$1" "$TEST_TMPDIR"
++cd "$TEST_TMPDIR"
++unset RUNFILES_MANIFEST_FILE RUNFILES_MANIFEST_ONLY
++
++# The trailing `/.` hides the manifest that Bazel writes next to the directory.
++export RUNFILES_DIR="$tree/."
++expect_3 "without a manifest"
++
++for repo in "$tree"/*; do
++    echo "${repo##*/} C:/other machine/${repo##*/}"
++done >"$launcher.runfiles_manifest"
++expect_3 "with the manifest of another machine"
++
++# Only Windows has launchers that run without a runfiles directory.
++if [[ "$launcher" == *.cmd && -f "$manifest" ]]; then
++    unset RUNFILES_DIR
++    mkdir "my project"
++    cp "$script" "my project"
++    sed "s|^\(_main/lib/gem/add.rb\) .*|\1 $(cygpath -m "$PWD")/my project/add.rb|" "$manifest" >"$launcher.runfiles_manifest"
++    expect_3 "from a directory with a space"
++fi
+diff --git a/ruby/private/binary.bzl b/ruby/private/binary.bzl
+index ecbbf479..e3af0636 100644
+--- a/ruby/private/binary.bzl
++++ b/ruby/private/binary.bzl
+@@ -96,10 +96,6 @@ def generate_rb_binary_script(ctx, binary, bundler = False, args = [], env = {},
+         if binary.short_path.startswith("../"):
+             binary_path = _to_rlocation_path(ctx, binary)
+             locate_binary_in_runfiles = "true"
+-        elif _is_windows(ctx):
+-            # The batch rlocation function exits on a miss, so the Windows
+-            # launcher has no fallback and uses the relative path.
+-            binary_path = _normalize_path(ctx, binary_path)
+         else:
+             binary_path = _to_rlocation_path(ctx, binary)
+             binary_fallback_path = _normalize_path(ctx, binary.short_path)
+diff --git a/ruby/private/binary/binary.cmd.tpl b/ruby/private/binary/binary.cmd.tpl
+index 1fe59255..bbe62fa1 100644
+--- a/ruby/private/binary/binary.cmd.tpl
++++ b/ruby/private/binary/binary.cmd.tpl
+@@ -45,11 +45,20 @@ if "{bundler_command}" neq "" (
+ )
+ 
+ if "{locate_binary_in_runfiles}" neq "" (
+-  call :rlocation "{binary}" binary
++  call :rlocation "{binary}" binary "{binary_fallback}"
+ ) else (
+   set "binary={binary}"
+ )
+ 
++:: SimpleCov only reports files below the working directory, so prefer the
++:: runfiles tree to the source path in the manifest.
++if "{locate_binary_in_runfiles}" equ "fallback" (
++  set "runfiles_tree=%~f0.runfiles"
++  if defined RUNFILES_DIR set "runfiles_tree=!RUNFILES_DIR!"
++  for %%a in ("!runfiles_tree!\{binary}") do if exist "%%~fa" set "binary=%%~fa"
++)
++if defined binary set binary="!binary!"
++
+ if "%COVERAGE%" == "1" (
+   call :rlocation {coverage_helper} _coverage_helper_path
+   for %%a in ("!_coverage_helper_path!\..") do set "RUBYLIB=%%~fa;!RUBYLIB!"
+diff --git a/ruby/private/utils.bzl b/ruby/private/utils.bzl
+index 0d03ad08..34085b12 100644
+--- a/ruby/private/utils.bzl
++++ b/ruby/private/utils.bzl
+@@ -17,11 +17,11 @@ source "$(grep -sm1 "^$f " "$0.exe.runfiles_manifest" | cut -f2- -d' ')" 2>/dev/
+ # Normalized to CRLF; cmd.exe can't reliably find batch labels in LF-only .cmd files.
+ BATCH_RLOCATION_FUNCTION = r"""
+ rem Usage of rlocation function:
+-rem        call :rlocation <runfile_path> <abs_path>
++rem        call :rlocation <runfile_path> <abs_path> [<fallback>]
+ rem        The rlocation function maps the given <runfile_path> to its absolute
+ rem        path and stores the result in a variable named <abs_path>.
+-rem        This function fails if the <runfile_path> doesn't exist in mainifest
+-rem        file.
++rem        If the <runfile_path> doesn't exist in the runfiles, this function
++rem        stores <fallback>, or fails if there is none.
+ :: Start of rlocation
+ goto :rlocation_end
+ :rlocation
+@@ -43,10 +43,7 @@ if not exist "%RUNFILES_MANIFEST_FILE%" (
+   set RUNFILES_MANIFEST_FILE=%~f0.runfiles_manifest
+ )
+ set MF=%RUNFILES_MANIFEST_FILE:/=\%
+-if not exist "%MF%" (
+-  echo>&2 ERROR: Manifest file %MF% does not exist.
+-  exit 1
+-)
++if not exist "%MF%" goto :rlocation_tree
+ set runfile_path=%~1
+ set abs_path=
+ for /F "tokens=2* usebackq" %%i in (`%SYSTEMROOT%\system32\findstr.exe /l /c:"!runfile_path! " "%MF%"`) do (
+@@ -60,12 +57,30 @@ if "!abs_path!" equ "" (
+   set "rlocation_rest="
+   call :rlocation_parent
+ )
++if "!abs_path!" equ "" set "abs_path=%~3"
+ if "!abs_path!" equ "" (
+   echo>&2 ERROR: !runfile_path! not found in runfiles manifest
+   exit 1
+ )
+ set %~2=!abs_path!
+ exit /b 0
++:: Without a manifest, look in the runfiles tree. Use the target of a symlink,
++:: because Windows can't start ruby.exe through one.
++:rlocation_tree
++set RUNFILES_MANIFEST_FILE=
++if not defined RUNFILES_DIR set "RUNFILES_DIR=%~f0.runfiles"
++set "abs_path=%~3"
++for %%i in ("!RUNFILES_DIR!\%~1") do if exist "%%~fi" (
++  set "abs_path=%%~fi"
++  if not exist "%%~fi\" for /F "tokens=2 delims=[]" %%j in ('dir /a:l "%%~fi" 2^>nul') do set "abs_path=%%j"
++)
++if "!abs_path!" equ "" (
++  echo>&2 ERROR: %~1 not found in !RUNFILES_DIR!
++  exit 1
++)
++set "abs_path=!abs_path:\\?\=!"
++set "%~2=!abs_path:\=/!"
++exit /b 0
+ :rlocation_parent
+ if "!rlocation_dir!" equ "" exit /b 0
+ set "rlocation_char=!rlocation_dir:~-1!"
