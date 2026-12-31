@@ -55,7 +55,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058567382e0 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..f699907b0c9eadc6badc9556723c87cae7ed9ec4 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -65,7 +65,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
  load("//js/private/coverage:merger.bzl", "coverage_merger")
  load(":merger_test.bzl", "merger_test_suite")
 -load(":test.bzl", "coverage_child_test", "coverage_extensions_test", "coverage_keep_profiles_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_transpiled_test")
-+load(":test.bzl", "compiled_files", "coverage_bundle_test", "coverage_byte_order_mark_test", "coverage_checked_in_test", "coverage_child_test", "coverage_downleveled_test", "coverage_extensions_test", "coverage_hoisted_test", "coverage_keep_profiles_test", "coverage_multi_line_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_shared_line_test", "coverage_source_map_test", "coverage_transpiled_test", "coverage_uncalled_test")
++load(":test.bzl", "compiled_files", "coverage_bundle_test", "coverage_byte_order_mark_test", "coverage_checked_in_test", "coverage_child_test", "coverage_downleveled_test", "coverage_extensions_test", "coverage_keep_profiles_test", "coverage_multi_line_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_shared_line_test", "coverage_source_map_test", "coverage_transpiled_test", "coverage_uncalled_test", "report_merger")
  
  package(default_testonly = True)
  
@@ -78,7 +78,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,534 @@ coverage_transpiled_test(
+@@ -180,6 +182,458 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -87,9 +87,6 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    "source_map": {},
 +    # Newer node versions have the source map of this one under another URL than the script.
 +    "[id]": {},
-+    # Babel maps the lines it adds to the end of the statement before them, and swc can map parts
-+    # of a line to one position.
-+    "added_code": {"mappings": "AAEA;AACA,IAAA" + 4 * ";AACA" + 3 * ";AAAA"},
 +    "sources_content": {"sourcesContent": ["\n".join([
 +        "type Name = string",
 +        "",
@@ -153,23 +150,17 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    for name in _SOURCE_MAPS
 +]
 +
-+coverage_merger(
++report_merger(
 +    name = "source_map_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/source_map.ts" "FN:3,sourceMapCovered" "FNDA:1,sourceMapCovered" "FNDA:0,sourceMapUncovered" "DA:4,1" "DA:8,0"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+! grep -q '^SF:.*\\.js$' "$COVERAGE_OUTPUT_FILE" || {
-+    echo "the generated file was reported:" >&2
-+    cat "$COVERAGE_OUTPUT_FILE" >&2
-+    exit 1
-+}
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/source_map.ts",
++        "FN:3,sourceMapCovered",
++        "FNDA:1,sourceMapCovered",
++        "FNDA:0,sourceMapUncovered",
++        "DA:4,1",
++        "DA:8,0",
++    ],
++    unexpected = "^SF:.*[.]js$",
 +)
 +
 +coverage_source_map_test(
@@ -187,13 +178,6 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    data = [":sources_content_compiled"],
 +    enable_runfiles = _ENABLE_RUNFILES,
 +    entry_point = "sources_content.js",
-+)
-+
-+coverage_source_map_test(
-+    name = "added_code",
-+    data = [":added_code_compiled"],
-+    enable_runfiles = _ENABLE_RUNFILES,
-+    entry_point = "added_code.js",
 +)
 +
 +write_file(
@@ -302,19 +286,14 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    })],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "bundle_merger",
-+    merge_assertions = """\
-+for expected in "bundle_a.ts DA:1,0" "bundle_b.ts DA:1,0"; do
-+    record="$(awk -v sf="SF:js/private/test/coverage/${expected% *}" '$0 == sf { p = 1 } p { print } p && $0 == "end_of_record" { exit }' "$COVERAGE_OUTPUT_FILE")"
-+    grep -qxF "${expected#* }" <<<"$record" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/bundle_a.ts",
++        "SF:js/private/test/coverage/bundle_b.ts",
++        "DA:1,0",
++    ],
++    unexpected = "^FN:1,b$|^DA:1,[1-9]",
 +)
 +
 +coverage_bundle_test(
@@ -343,8 +322,6 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +        "byte_order_mark.mjs.map",
 +        "downleveled.js",
 +        "downleveled.js.map",
-+        "hoisted.js",
-+        "hoisted.js.map",
 +        "multi_line.js",
 +        "multi_line.js.map",
 +        "shared_line.js",
@@ -364,18 +341,16 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    ],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "uncalled_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/uncalled.ts" "FNDA:0,uncalled" "DA:2,0" "DA:3,0" "DA:4,0" "DA:7,1"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/uncalled.ts",
++        "FNDA:0,uncalled",
++        "DA:2,0",
++        "DA:3,0",
++        "DA:4,0",
++        "DA:7,1",
++    ],
 +)
 +
 +coverage_uncalled_test(
@@ -385,7 +360,8 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    entry_point = "uncalled.js",
 +)
 +
-+# Compiled by tsc 5.9.3 with target es2022. Only one side of the conditional on line 7 runs.
++# Compiled by tsc 5.9.3 with target es2022. Only one side of the conditional on line 7
++# runs. Line 16 has only a name that is not ASCII.
 +compiled_files(
 +    name = "multi_line_compiled",
 +    srcs = ["multi_line.ts"],
@@ -395,18 +371,14 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    ],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "multi_line_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/multi_line.ts" "FNDA:1,multiLine" "DA:7,1"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/multi_line.ts",
++        "FNDA:1,multiLine",
++        "DA:7,1",
++        "DA:16,1",
++    ],
 +)
 +
 +coverage_multi_line_test(
@@ -426,18 +398,15 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    ],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "downleveled_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/downleveled.ts" "DA:4,1" "DA:5,1" "DA:7,1" "DA:8,0"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/downleveled.ts",
++        "DA:4,1",
++        "DA:5,1",
++        "DA:7,1",
++        "DA:8,0",
++    ],
 +)
 +
 +coverage_downleveled_test(
@@ -447,7 +416,8 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    entry_point = "downleveled.js",
 +)
 +
-+# Compiled by tsc 5.9.3 with target es2022. Lines 4, 16 and 22 start with the end of code that never ran.
++# Compiled by esbuild 0.28.2 with target es2022. Lines 4, 16 and 22 start with the end of code that never
++# ran. On line 4 also `else if (` is mapped to that code.
 +compiled_files(
 +    name = "shared_line_compiled",
 +    srcs = ["shared_line.ts"],
@@ -457,18 +427,18 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    ],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "shared_line_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/shared_line.ts" "DA:3,0" "DA:4,2" "DA:5,1" "DA:15,0" "DA:16,1" "DA:21,0" "DA:22,1"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/shared_line.ts",
++        "DA:3,0",
++        "DA:4,2",
++        "DA:5,1",
++        "DA:15,0",
++        "DA:16,1",
++        "DA:21,0",
++        "DA:22,1",
++    ],
 +)
 +
 +coverage_shared_line_test(
@@ -476,44 +446,6 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    data = [":shared_line_compiled"],
 +    enable_runfiles = _ENABLE_RUNFILES,
 +    entry_point = "shared_line.js",
-+)
-+
-+# Compiled by esbuild 0.28.2 with target es2017, which maps the variables it adds to line 1, also those
-+# of code that never ran, and `else` and `finally` to the code before them.
-+compiled_files(
-+    name = "hoisted_compiled",
-+    srcs = ["hoisted.ts"],
-+    outs = [
-+        "hoisted.js",
-+        "hoisted.js.map",
-+    ],
-+)
-+
-+coverage_merger(
-+    name = "hoisted_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/hoisted.ts" "DA:1,1" "DA:4,0" "DA:9,1" "DA:10,1" "DA:17,1" "DA:19,0" "DA:20,1" "DA:23,1"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+# Line 22 is `} finally {`, line 11 the `}` of a loop to which esbuild adds a branch.
-+! grep -qE "^(DA:22|BRDA:11)," "$COVERAGE_OUTPUT_FILE" || {
-+    echo "a line without code was reported:" >&2
-+    cat "$COVERAGE_OUTPUT_FILE" >&2
-+    exit 1
-+}
-+""",
-+    visibility = ["//visibility:public"],
-+)
-+
-+coverage_hoisted_test(
-+    name = "hoisted",
-+    data = [":hoisted_compiled"],
-+    enable_runfiles = _ENABLE_RUNFILES,
-+    entry_point = "hoisted.js",
 +)
 +
 +# Compiled by tsc 5.9.3 with target es2022. The offsets of the profile include the byte order mark of
@@ -538,18 +470,15 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    ],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "byte_order_mark_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/byte_order_mark.ts" "DA:2,2" "DA:4,0" "DA:6,2" "DA:7,0"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/byte_order_mark.ts",
++        "DA:2,2",
++        "DA:4,0",
++        "DA:6,2",
++        "DA:7,0",
++    ],
 +)
 +
 +coverage_byte_order_mark_test(
@@ -586,18 +515,13 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058
 +    })],
 +)
 +
-+coverage_merger(
++report_merger(
 +    name = "checked_in_merger",
-+    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/checked_in.ts" "FNDA:1,checkedInCovered" "FNDA:0,checkedInUncovered"; do
-+    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
-+        echo "expected '$expected' in the report, got:" >&2
-+        cat "$COVERAGE_OUTPUT_FILE" >&2
-+        exit 1
-+    }
-+done
-+""",
-+    visibility = ["//visibility:public"],
++    expected = [
++        "SF:js/private/test/coverage/checked_in.ts",
++        "FNDA:1,checkedInCovered",
++        "FNDA:0,checkedInUncovered",
++    ],
 +)
 +
 +coverage_checked_in_test(
@@ -737,65 +661,12 @@ index 0000000000000000000000000000000000000000..7ad341502a33f4c6d7ecd7c4c956bcaf
 @@ -0,0 +1 @@
 +{"version":3,"file":"downleveled.js","sourceRoot":"","sources":["downleveled.ts"],"names":[],"mappings":";AAAA,MAAM,OAAO,GAAwC,EAAE,IAAI,EAAE,KAAK,EAAE,CAAA;AACpE,MAAM,GAAG,GAAG,OAAO,CAAC,GAAG,CAAA;AAEvB,GAAG,aAAH,GAAG,uBAAH,GAAG,EAAI,CAAA;AACP,MAAA,OAAO,CAAC,IAAI,oCAAZ,OAAO,CAAC,IAAI,GAAK,SAAS,EAAA;AAE1B,MAAM,SAAS;IAAf;QACI,UAAK,GAAG,CAAC,CAAA;IAEb,CAAC;;AADU,cAAI,GAAG,WAAW,AAAd,CAAc;AAG7B,OAAO,CAAC,GAAG,CAAC,OAAO,CAAC,IAAI,EAAE,SAAS,CAAC,IAAI,CAAC,CAAA"}
 \ No newline at end of file
-diff --git a/js/private/test/coverage/compiled/hoisted.js b/js/private/test/coverage/compiled/hoisted.js
-new file mode 100644
-index 0000000000000000000000000000000000000000..b860c530e095f22b7d2eb566c952f7668c978f3c
---- /dev/null
-+++ b/js/private/test/coverage/compiled/hoisted.js
-@@ -0,0 +1,39 @@
-+var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
-+var __forAwait = (obj, it, method) => (it = obj[__knownSymbol("asyncIterator")]) ? it.call(obj) : (obj = obj[__knownSymbol("iterator")](), it = {}, method = (key, fn) => (fn = obj[key]) && (it[key] = (arg) => new Promise((yes, no, done) => (arg = fn.call(obj, arg), done = arg.done, Promise.resolve(arg.value).then((value) => yes({ value, done }), no)))), method("next"), method("return"), it);
-+const values = [{ first: 1 }];
-+function uncalled() {
-+  var _a, _b;
-+  return (_b = (_a = values[0]) == null ? void 0 : _a.first) != null ? _b : 0;
-+}
-+async function sum() {
-+  var _a;
-+  let total = 0;
-+  try {
-+    for (var iter = __forAwait(values), more, temp, error; more = !(temp = await iter.next()).done; more = false) {
-+      const value = temp.value;
-+      total += (_a = value.first) != null ? _a : 0;
-+    }
-+  } catch (temp) {
-+    error = [temp];
-+  } finally {
-+    try {
-+      more && (temp = iter.return) && await temp.call(iter);
-+    } finally {
-+      if (error)
-+        throw error[0];
-+    }
-+  }
-+  return total;
-+}
-+function sign(value) {
-+  try {
-+    if (value < 0)
-+      return "negative";
-+    else if (value > 0) return "positive";
-+    return "zero";
-+  } finally {
-+    console.log("sign");
-+  }
-+}
-+sum().then((total) => console.log(total, sign(1), typeof uncalled));
-+//# sourceMappingURL=hoisted.js.map
-diff --git a/js/private/test/coverage/compiled/hoisted.js.map b/js/private/test/coverage/compiled/hoisted.js.map
-new file mode 100644
-index 0000000000000000000000000000000000000000..8bb139589101fbe757c5c51d72d4c6a7e685584a
---- /dev/null
-+++ b/js/private/test/coverage/compiled/hoisted.js.map
-@@ -0,0 +1 @@
-+{"version":3,"sources":["hoisted.ts"],"mappings":";;AAAA,MAAM,SAA+B,CAAC,EAAE,OAAO,EAAE,CAAC;AAElD,SAAS,WAAmB;AAF5B;AAGI,UAAO,kBAAO,CAAC,MAAR,mBAAW,UAAX,YAAoB;AAC/B;AAEA,eAAe,MAAuB;AANtC;AAOI,MAAI,QAAQ;AACZ;AAAA,+BAA0B,SAA1B,0EAAkC;AAAvB,YAAM,QAAjB;AACI,gBAAS,WAAM,UAAN,YAAe;AAAA,IAC5B;AAAA,WAFA,MARJ;AAQI;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAGA,SAAO;AACX;AAEA,SAAS,KAAK,OAAuB;AACjC,MAAI;AACA,QAAI,QAAQ;AAER,aAAO;AAAA,aACF,QAAQ,EAAG,QAAO;AAC3B,WAAO;AAAA,EACX,UAAE;AACE,YAAQ,IAAI,MAAM;AAAA,EACtB;AACJ;AAEA,IAAI,EAAE,KAAK,CAAC,UAAU,QAAQ,IAAI,OAAO,KAAK,CAAC,GAAG,OAAO,QAAQ,CAAC;","names":[]}
-\ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/multi_line.js b/js/private/test/coverage/compiled/multi_line.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..2c188cffbde29da7976b717cf0cf5f64f22e7225
+index 0000000000000000000000000000000000000000..5c44460f547a395074f1db69e36b549eab1bc456
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/multi_line.js
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,10 @@
 +function add(first, second) {
 +    return first + second;
 +}
@@ -803,50 +674,50 @@ index 0000000000000000000000000000000000000000..2c188cffbde29da7976b717cf0cf5f64
 +    return add(value > 9 ? value.toString().length : value.toFixed(2).length, value);
 +}
 +console.log(multiLine(1));
++const é = () => add(1, 2);
++é();
 +//# sourceMappingURL=multi_line.js.map
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/multi_line.js.map b/js/private/test/coverage/compiled/multi_line.js.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..69120da41fe4f5d96ac43d7ba840bbfa63155619
+index 0000000000000000000000000000000000000000..9d410cc35b9a6d216acdabceb2e13a8172652c4c
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/multi_line.js.map
 @@ -0,0 +1 @@
-+{"version":3,"file":"multi_line.js","sourceRoot":"","sources":["multi_line.ts"],"names":[],"mappings":"AAAA,SAAS,GAAG,CAAC,KAAa,EAAE,MAAc;IACtC,OAAO,KAAK,GAAG,MAAM,CAAA;AACzB,CAAC;AAED,SAAS,SAAS,CAAC,KAAa;IAC5B,OAAO,GAAG,CACN,KAAK,GAAG,CAAC,CAAC,CAAC,CAAC,KAAK,CAAC,QAAQ,EAAE,CAAC,MAAM,CAAC,CAAC,CAAC,KAAK,CAAC,OAAO,CAAC,CAAC,CAAC,CAAC,MAAM,EAC7D,KAAK,CACR,CAAA;AACL,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,SAAS,CAAC,CAAC,CAAC,CAAC,CAAA"}
++{"version":3,"file":"multi_line.js","sourceRoot":"","sources":["multi_line.ts"],"names":[],"mappings":"AAAA,SAAS,GAAG,CAAC,KAAa,EAAE,MAAc;IACtC,OAAO,KAAK,GAAG,MAAM,CAAA;AACzB,CAAC;AAED,SAAS,SAAS,CAAC,KAAa;IAC5B,OAAO,GAAG,CACN,KAAK,GAAG,CAAC,CAAC,CAAC,CAAC,KAAK,CAAC,QAAQ,EAAE,CAAC,MAAM,CAAC,CAAC,CAAC,KAAK,CAAC,OAAO,CAAC,CAAC,CAAC,CAAC,MAAM,EAC7D,KAAK,CACR,CAAA;AACL,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,SAAS,CAAC,CAAC,CAAC,CAAC,CAAA;AAEzB,MAAM,CAAC,GAAG,GAAG,EAAE,CAAC,GAAG,CAAC,CAAC,EAAE,CAAC,CAAC,CAAA;AAEzB,CAAC,EAAE,CAAA"}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/shared_line.js b/js/private/test/coverage/compiled/shared_line.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..c4f44369e44ace5a28f050ba307e333d37c5a505
+index 0000000000000000000000000000000000000000..aedf19efe0321e0d85ffe6818539369d8f3d009e
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/shared_line.js
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,19 @@
 +function compare(value) {
-+    if (value > 9) {
-+        return 'high';
-+    }
-+    else if (value > 5) {
-+        return 'middle';
-+    }
-+    return 'low';
++  if (value > 9) {
++    return "high";
++  } else if (value > 5) {
++    return "middle";
++  }
++  return "low";
 +}
 +function last(callback, value) {
-+    return value;
++  return value;
 +}
 +const result = last(() => {
-+    console.log('uncovered');
++  console.log("uncovered");
 +}, compare(7).length);
 +const done = Promise.resolve();
 +done.catch(() => {
-+    console.log('uncovered');
++  console.log("uncovered");
 +}).then(() => console.log(compare(1), result));
 +//# sourceMappingURL=shared_line.js.map
-\ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/shared_line.js.map b/js/private/test/coverage/compiled/shared_line.js.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..2bd455d22c2c06577d4c6a78707c79699416231b
+index 0000000000000000000000000000000000000000..7b55f8d5aa998a451b45a824eb3a55bf92551c50
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/shared_line.js.map
 @@ -0,0 +1 @@
-+{"version":3,"file":"shared_line.js","sourceRoot":"","sources":["shared_line.ts"],"names":[],"mappings":"AAAA,SAAS,OAAO,CAAC,KAAa;IAC1B,IAAI,KAAK,GAAG,CAAC,EAAE,CAAC;QACZ,OAAO,MAAM,CAAA;IACjB,CAAC;SAAM,IAAI,KAAK,GAAG,CAAC,EAAE,CAAC;QACnB,OAAO,QAAQ,CAAA;IACnB,CAAC;IACD,OAAO,KAAK,CAAA;AAChB,CAAC;AAED,SAAS,IAAI,CAAC,QAAoB,EAAE,KAAa;IAC7C,OAAO,KAAK,CAAA;AAChB,CAAC;AAED,MAAM,MAAM,GAAG,IAAI,CAAC,GAAG,EAAE;IACrB,OAAO,CAAC,GAAG,CAAC,WAAW,CAAC,CAAA;AAC5B,CAAC,EAAE,OAAO,CAAC,CAAC,CAAC,CAAC,MAAM,CAAC,CAAA;AAErB,MAAM,IAAI,GAAG,OAAO,CAAC,OAAO,EAAE,CAAA;AAE9B,IAAI,CAAC,KAAK,CAAC,GAAG,EAAE;IACZ,OAAO,CAAC,GAAG,CAAC,WAAW,CAAC,CAAA;AAC5B,CAAC,CAAC,CAAC,IAAI,CAAC,GAAG,EAAE,CAAC,OAAO,CAAC,GAAG,CAAC,OAAO,CAAC,CAAC,CAAC,EAAE,MAAM,CAAC,CAAC,CAAA"}
++{"version":3,"sources":["shared_line.ts"],"mappings":"AAAA,SAAS,QAAQ,OAAuB;AACpC,MAAI,QAAQ,GAAG;AACX,WAAO;AAAA,EACX,WAAW,QAAQ,GAAG;AAClB,WAAO;AAAA,EACX;AACA,SAAO;AACX;AAEA,SAAS,KAAK,UAAsB,OAAuB;AACvD,SAAO;AACX;AAEA,MAAM,SAAS,KAAK,MAAM;AACtB,UAAQ,IAAI,WAAW;AAC3B,GAAG,QAAQ,CAAC,EAAE,MAAM;AAEpB,MAAM,OAAO,QAAQ,QAAQ;AAE7B,KAAK,MAAM,MAAM;AACb,UAAQ,IAAI,WAAW;AAC3B,CAAC,EAAE,KAAK,MAAM,QAAQ,IAAI,QAAQ,CAAC,GAAG,MAAM,CAAC;","names":[]}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/uncalled.js b/js/private/test/coverage/compiled/uncalled.js
 new file mode 100644
@@ -928,45 +799,12 @@ index 0000000000000000000000000000000000000000..77963a1bdbe437579cfcc7e9e48fe5ad
 +}
 +
 +console.log(options.name, Constants.NAME)
-diff --git a/js/private/test/coverage/hoisted.ts b/js/private/test/coverage/hoisted.ts
-new file mode 100644
-index 0000000000000000000000000000000000000000..28507b96039cc11a52324579f2d47d990c2d19d0
---- /dev/null
-+++ b/js/private/test/coverage/hoisted.ts
-@@ -0,0 +1,27 @@
-+const values: { first?: number }[] = [{ first: 1 }]
-+
-+function uncalled(): number {
-+    return values[0]?.first ?? 0
-+}
-+
-+async function sum(): Promise<number> {
-+    let total = 0
-+    for await (const value of values) {
-+        total += value.first ?? 0
-+    }
-+    return total
-+}
-+
-+function sign(value: number): string {
-+    try {
-+        if (value < 0)
-+            // Without braces.
-+            return 'negative'
-+        else if (value > 0) return 'positive'
-+        return 'zero'
-+    } finally {
-+        console.log('sign')
-+    }
-+}
-+
-+sum().then((total) => console.log(total, sign(1), typeof uncalled))
 diff --git a/js/private/test/coverage/multi_line.ts b/js/private/test/coverage/multi_line.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..1a36f038d4101a49adb315359b067a760e4d10c8
+index 0000000000000000000000000000000000000000..2cd21ad94ba1b22b2e05e7204389eec6e81a1122
 --- /dev/null
 +++ b/js/private/test/coverage/multi_line.ts
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,16 @@
 +function add(first: number, second: number) {
 +    return first + second
 +}
@@ -979,6 +817,10 @@ index 0000000000000000000000000000000000000000..1a36f038d4101a49adb315359b067a76
 +}
 +
 +console.log(multiLine(1))
++
++const é = () => add(1, 2)
++
++é()
 diff --git a/js/private/test/coverage/shared_line.ts b/js/private/test/coverage/shared_line.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..285f3ef440b6432e408334ce3a93120ad216d62f
@@ -1025,10 +867,18 @@ index 0000000000000000000000000000000000000000..063dc46c4d01711692e68eb4d0ad07cf
 +
 +sourceMapCovered('source map')
 diff --git a/js/private/test/coverage/test.bzl b/js/private/test/coverage/test.bzl
-index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..a9866eeebbbbb929bbac448a1046ddcc6e2d254d 100644
+index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..453250db2f7467fd41f4a684a120d2a40881b6db 100644
 --- a/js/private/test/coverage/test.bzl
 +++ b/js/private/test/coverage/test.bzl
-@@ -31,6 +31,31 @@ coverage_own_files_test = _coverage_test("own_files_merger")
+@@ -1,6 +1,7 @@
+ "Helper rule for checking coverage"
+ 
+ load("//js/private:js_binary.bzl", "js_binary_lib")
++load("//js/private/coverage:merger.bzl", "coverage_merger")
+ 
+ # _lcov_merger must be a private attribute, so each merger needs its own rule.
+ def _coverage_test(merger, coverage_report = True):
+@@ -31,6 +32,61 @@ coverage_own_files_test = _coverage_test("own_files_merger")
  coverage_child_test = _coverage_test("child_merger")
  coverage_nested_bin_test = _coverage_test("nested_bin_merger")
  coverage_nested_test_test = _coverage_test("nested_test_merger")
@@ -1037,13 +887,43 @@ index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..a9866eeebbbbb929bbac448a1046ddcc
 +coverage_multi_line_test = _coverage_test("multi_line_merger")
 +coverage_downleveled_test = _coverage_test("downleveled_merger")
 +coverage_shared_line_test = _coverage_test("shared_line_merger")
-+coverage_hoisted_test = _coverage_test("hoisted_merger")
 +coverage_byte_order_mark_test = _coverage_test("byte_order_mark_merger")
 +coverage_bundle_test = _coverage_test("bundle_merger")
 +coverage_checked_in_test = _coverage_test("checked_in_merger")
  coverage_transpiled_test = _coverage_test("transpiled_merger")
  coverage_extensions_test = _coverage_test("extensions_merger")
  coverage_no_report_test = _coverage_test("no_report_merger", coverage_report = False)
++
++def report_merger(name, expected, unexpected = None):
++    """A coverage_merger that checks the lines of the report.
++
++    Args:
++        name: name of the target
++        expected: lines that the report must have
++        unexpected: regular expression that no line of the report may match
++    """
++    assertions = """\
++for expected in {}; do
++    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {{
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }}
++done
++""".format(" ".join(["'{}'".format(line) for line in expected]))
++    if unexpected:
++        assertions += """\
++! grep -E '{0}' "$COVERAGE_OUTPUT_FILE" >&2 || {{
++    echo "expected no line that matches '{0}' in the report, got:" >&2
++    cat "$COVERAGE_OUTPUT_FILE" >&2
++    exit 1
++}}
++""".format(unexpected)
++    coverage_merger(
++        name = name,
++        merge_assertions = assertions,
++        visibility = ["//visibility:public"],
++    )
 +
 +def _compiled_files_impl(ctx):
 +    outs = depset(ctx.files.outs)

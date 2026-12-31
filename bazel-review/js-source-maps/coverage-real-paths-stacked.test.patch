@@ -1,8 +1,8 @@
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 8440ed660a62bb3f97dd41940ba42058567382e0..98900ee75952a65d5e118ab1c6075684ed0f7e37 100644
+index f699907b0c9eadc6badc9556723c87cae7ed9ec4..14861b25fe3838b6b29e3a554fddea43cb7b972f 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
-@@ -710,6 +710,35 @@ coverage_checked_in_test(
+@@ -634,6 +634,35 @@ coverage_checked_in_test(
      entry_point = "checked_in.js",
  )
  

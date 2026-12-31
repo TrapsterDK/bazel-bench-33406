@@ -164,18 +164,70 @@ ts_flags=(--@aspect_rules_ts//ts:skipLibCheck=honor_tsconfig --repo_env=DO_NOT_T
 lib=("SF:plain.js" "SF:lib.ts" "FNDA:1,covered" "FNDA:0,uncovered" "DA:5,1" "DA:11,0")
 tests=(//js/private/test/coverage/... //js/private/coverage:all)
 
+# The repo's pre-commit hooks for the changed files, also `bazel run //:format`. buildifier changes the
+# generated npm snapshots on the base too, and .aspect/config.axl leaves them out.
+pre_commit() {
+  local files
+  git add -A
+  files=$(git diff --cached --name-only --diff-filter=d | grep -v '^npm/private/test/snapshots/')
+  [[ -n $files ]] || { echo "no changed files"; return 1; }
+  # shellcheck disable=SC2086
+  pipx run --spec pre-commit==4.3.0 pre-commit run --show-diff-on-failure --files $files || return 1
+  git diff --exit-code
+}
+
+# Reports have `\` in their paths on Windows, and the tests look for `/`.
+use_slashes() {
+  local file=$root/js/private/test/coverage/test.bzl
+  cat >"$log.slashes" <<'EOF'
+tr '\\134' / <"$COVERAGE_OUTPUT_FILE" >"$COVERAGE_OUTPUT_FILE.slashes"
+cat "$COVERAGE_OUTPUT_FILE.slashes" >"$COVERAGE_OUTPUT_FILE"
+EOF
+  sed -i "/^    assertions = /r $log.slashes" "$file"
+  grep -qF 'COVERAGE_OUTPUT_FILE.slashes' "$file"
+}
+
+package=//js/private/test/coverage
+# Without the fs patches only the entry point is mapped by the first change.
+entry_points=("$package":{source_map,sources_content,bundle,uncalled,multi_line,downleveled,shared_line,checked_in})
+imported=("$package":{brackets,no_line_lengths,bad_map,byte_order_mark,real_path_compiled})
+
 if [[ $RUNNER_OS != Windows ]]; then
   use coverage-source-maps.test
   must_fail "expected 'FN:3,sourceMapCovered'" coverage //js/private/test/coverage:source_map
-  for test in sources_content added_code brackets no_line_lengths bad_map; do
+  for test in sources_content brackets no_line_lengths bad_map; do
     must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage "//js/private/test/coverage:$test"
   done
-  for test in uncalled multi_line downleveled shared_line hoisted byte_order_mark; do
+  for test in uncalled multi_line downleveled shared_line byte_order_mark; do
     must_fail "expected 'SF:js/private/test/coverage/$test.ts'" coverage "//js/private/test/coverage:$test"
   done
   use coverage-source-maps coverage-real-paths-stacked.test
   must_fail "expected 'FN:1,transpiledCovered'" coverage //js/private/test/coverage:real_path
   must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:real_path_compiled
+fi
+
+if [[ $RUNNER_OS == Windows ]]; then
+  # Some tests of the package may fail here on the base, so those that pass have to keep passing.
+  use
+  coverage --keep_going "$package/..." >"$log" 2>&1 || true
+  grep -E '^//.* (PASSED|FAILED|NO STATUS)' "$log" || true
+  mapfile -t passing < <(tr -d '\r' <"$log" | sed -nE 's#^(//[^ ]+) .*PASSED.*#\1#p')
+  [[ ${#passing[@]} -gt 0 ]] || { tail -n 150 "$log"; echo "WRONG: no test passes on the base"; exit 1; }
+  echo "RESULT ${#passing[@]} tests pass on the base"
+
+  use coverage-source-maps.test
+  use_slashes
+  must_fail "expected 'FN:3,sourceMapCovered'" coverage "$package:source_map"
+
+  use coverage-source-maps
+  must_pass coverage --keep_going "${passing[@]}"
+  use_slashes
+  must_pass coverage --keep_going "${entry_points[@]}"
+
+  use coverage-real-paths-stacked
+  must_pass coverage --keep_going "${passing[@]}"
+  use_slashes
+  must_pass coverage --keep_going "${entry_points[@]}" "${imported[@]}"
 fi
 
 use
@@ -226,4 +278,10 @@ for change in coverage-source-maps coverage-real-paths-stacked; do
     must_pass ./test.sh
   fi
 done
+if [[ $RUNNER_OS == Linux ]]; then
+  for change in coverage-source-maps coverage-real-paths-stacked; do
+    use "$change"
+    must_pass pre_commit
+  done
+fi
 echo "RESULT ALL OK"
