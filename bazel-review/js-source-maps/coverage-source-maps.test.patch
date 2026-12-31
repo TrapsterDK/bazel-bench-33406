@@ -1,0 +1,927 @@
+diff --git a/.aspect/rules/external_repository_action_cache/npm_translate_lock_LTE4Nzc1MDcwNjU= b/.aspect/rules/external_repository_action_cache/npm_translate_lock_LTE4Nzc1MDcwNjU=
+index d21607fba8272ef2dc41476c16e323a159d63bc1..069e883ff234b9cca19fbca954551871ca910843 100755
+--- a/.aspect/rules/external_repository_action_cache/npm_translate_lock_LTE4Nzc1MDcwNjU=
++++ b/.aspect/rules/external_repository_action_cache/npm_translate_lock_LTE4Nzc1MDcwNjU=
+@@ -2,7 +2,7 @@
+ # Input hashes for repository rule npm_translate_lock(name = "npm", pnpm_lock = "@@//:pnpm-lock.yaml").
+ # This file should be checked into version control along with the pnpm-lock.yaml file.
+ .npmrc=1377619181
+-js/private/coverage/bundle/package.json=-1542925233
++js/private/coverage/bundle/package.json=1621851282
+ js/private/devserver/src/package.json=-787455596
+ js/private/test/image-fixture-a/package.json=-845392695
+ js/private/test/image-fixture-d/package.json=721834327
+@@ -20,5 +20,5 @@ npm/private/test/vendored/is-odd/package.json=1041695223
+ npm/private/test/vendored/lodash-4.17.21.tgz=-1206623349
+ npm/private/test/vendored/semver-max/package.json=578664053
+ package.json=564790136
+-pnpm-lock.yaml=2041915606
++pnpm-lock.yaml=1782382682
+ pnpm-workspace.yaml=1888889068
+diff --git a/.prettierignore b/.prettierignore
+index c1ee42588e4a2042fd0ac9ede97ef9c40583ff64..747812ab2c445e9c7126cf1b4eae4e2af47e6dd3 100644
+--- a/.prettierignore
++++ b/.prettierignore
+@@ -4,6 +4,7 @@ examples/**/*-docs.md
+ examples/**/*_pb.d.ts
+ js/private/coverage/coverage.js
+ js/private/devserver/js_run_devserver.mjs
++js/private/test/coverage/compiled/
+ js/private/node-bootstrap/fs.cjs
+ js/private/watch/aspect_watch_protocol.mjs
+ js/private/watch/aspect_watch_protocol.d.mts
+diff --git a/js/private/coverage/bundle/BUILD.bazel b/js/private/coverage/bundle/BUILD.bazel
+index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a268204c7d42e 100644
+--- a/js/private/coverage/bundle/BUILD.bazel
++++ b/js/private/coverage/bundle/BUILD.bazel
+@@ -19,6 +19,7 @@ rollup_bin.rollup(
+     srcs = [
+         "c8.js",
+         "package.json",
++        ":node_modules/@jridgewell/sourcemap-codec",
+         ":node_modules/c8",
+     ],
+     outs = ["bundle.js"],
+diff --git a/js/private/coverage/bundle/package.json b/js/private/coverage/bundle/package.json
+index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d32d56e952 100644
+--- a/js/private/coverage/bundle/package.json
++++ b/js/private/coverage/bundle/package.json
+@@ -1,6 +1,7 @@
+ {
+     "type": "module",
+     "dependencies": {
++        "@jridgewell/sourcemap-codec": "1.5.5",
+         "c8": "10.1.3"
+     },
+     "devDependencies": {
+diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..3dd08228fbae16ef64b9938c29dc3e3e365dc895 100644
+--- a/js/private/test/coverage/BUILD.bazel
++++ b/js/private/test/coverage/BUILD.bazel
+@@ -1,7 +1,9 @@
++load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
+ load("//js:defs.bzl", "js_binary", "js_test")
+ load("//js/private/coverage:merger.bzl", "coverage_merger")
+ load(":merger_test.bzl", "merger_test_suite")
+-load(":test.bzl", "coverage_child_test", "coverage_extensions_test", "coverage_keep_profiles_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_transpiled_test")
++load(":test.bzl", "compiled_files", "coverage_bundle_test", "coverage_checked_in_test", "coverage_child_test", "coverage_extensions_test", "coverage_keep_profiles_test", "coverage_multi_line_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_source_map_test", "coverage_transpiled_test", "coverage_uncalled_test")
+ 
+ package(default_testonly = True)
+ 
+@@ -180,6 +182,358 @@ coverage_transpiled_test(
+     entry_point = "transpiled.js",
+ )
+ 
++# Compiled files of source_map.ts. The text of the source is not needed.
++_SOURCE_MAPS = {
++    "source_map": {},
++    "sources_content": {"sourcesContent": ["\n".join([
++        "type Name = string",
++        "",
++        "function sourceMapCovered(name: Name) {",
++        "    console.log('covered', name)",
++        "}",
++        "",
++        "function sourceMapUncovered() {",
++        "    console.log('uncovered')",
++        "}",
++        "",
++        "sourceMapCovered('source map')",
++    ])]},
++    "no_source_text": {"sourcesContent": [None]},
++}
++
++[
++    write_file(
++        name = name + "_js",
++        out = name + ".js",
++        content = [
++            "function sourceMapCovered(name) {",
++            "    console.log('covered', name)",
++            "}",
++            "",
++            "function sourceMapUncovered() {",
++            "    console.log('uncovered')",
++            "}",
++            "",
++            "sourceMapCovered('source map')",
++            "//# sourceMappingURL={}.js.map".format(name),
++        ],
++    )
++    for name in _SOURCE_MAPS
++]
++
++# Generated line n is source line n + 2.
++[
++    write_file(
++        name = name + "_js_map",
++        out = name + ".js.map",
++        content = [json.encode({
++            "version": 3,
++            "file": name + ".js",
++            "sources": ["source_map.ts"],
++            "names": [],
++            "mappings": "AAEA" + 8 * ";AACA",
++        } | source_text)],
++    )
++    for name, source_text in _SOURCE_MAPS.items()
++]
++
++[
++    compiled_files(
++        name = name + "_compiled",
++        srcs = ["source_map.ts"],
++        outs = [
++            name + ".js",
++            name + ".js.map",
++        ],
++    )
++    for name in _SOURCE_MAPS
++]
++
++coverage_merger(
++    name = "source_map_merger",
++    merge_assertions = """\
++for expected in "SF:js/private/test/coverage/source_map.ts" "FN:3,sourceMapCovered" "FNDA:1,sourceMapCovered" "FNDA:0,sourceMapUncovered" "DA:4,1" "DA:8,0"; do
++    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }
++done
++! grep -q '^SF:.*\\.js$' "$COVERAGE_OUTPUT_FILE" || {
++    echo "the generated file was reported:" >&2
++    cat "$COVERAGE_OUTPUT_FILE" >&2
++    exit 1
++}
++""",
++    visibility = ["//visibility:public"],
++)
++
++coverage_source_map_test(
++    name = "source_map",
++    data = [
++        "source_map.ts",
++        ":source_map_compiled",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "source_map.js",
++)
++
++coverage_source_map_test(
++    name = "sources_content",
++    data = [":sources_content_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "sources_content.js",
++)
++
++coverage_source_map_test(
++    name = "no_source_text",
++    data = [":no_source_text_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "no_source_text.js",
++)
++
++# Node before 20.5 does not report the line lengths of compiled files.
++write_file(
++    name = "no_line_lengths_js",
++    out = "no_line_lengths.js",
++    content = [
++        "delete require('node:module').SourceMap.prototype.lineLengths",
++        "require('./source_map.js')",
++    ],
++)
++
++coverage_source_map_test(
++    name = "no_line_lengths",
++    data = [
++        "no_line_lengths.js",
++        ":source_map_compiled",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "no_line_lengths.js",
++)
++
++# A source map without mappings must not fail the test. Node drops it in the root process, but
++# not in a child.
++write_file(
++    name = "bad_map_js",
++    out = "bad_map.js",
++    content = [
++        "require('node:child_process').execFileSync(process.execPath, [",
++        "    require.resolve('./bad_map_lib.js'),",
++        "])",
++        "require('./source_map.js')",
++    ],
++)
++
++write_file(
++    name = "bad_map_lib_js",
++    out = "bad_map_lib.js",
++    content = ["//# sourceMappingURL=bad_map_lib.js.map"],
++)
++
++write_file(
++    name = "bad_map_lib_js_map",
++    out = "bad_map_lib.js.map",
++    content = [json.encode({
++        "version": 3,
++        "sources": ["source_map.ts"],
++    })],
++)
++
++coverage_source_map_test(
++    name = "bad_map",
++    data = [
++        "bad_map.js",
++        "bad_map_lib.js",
++        "bad_map_lib.js.map",
++        ":source_map_compiled",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "bad_map.js",
++)
++
++# Bundles are not mapped to their sources, so both are reported as never executed.
++write_file(
++    name = "bundle_js",
++    out = "bundle.js",
++    content = [
++        "var modules = {",
++        "    b: function () {",
++        "        console.log('bundle uncovered')",
++        "    },",
++        "}",
++        "console.log('bundle covered')",
++        "//# sourceMappingURL=bundle.js.map",
++    ],
++)
++
++write_file(
++    name = "bundle_js_map",
++    out = "bundle.js.map",
++    content = [json.encode({
++        "version": 3,
++        "file": "bundle.js",
++        "sources": [
++            "bundle_b.ts",
++            "bundle_a.ts",
++        ],
++        "names": [],
++        "mappings": ";;AAAA;;;ACAA",
++    })],
++)
++
++coverage_merger(
++    name = "bundle_merger",
++    merge_assertions = """\
++for expected in "bundle_a.ts DA:1,0" "bundle_b.ts DA:1,0"; do
++    record="$(awk -v sf="SF:js/private/test/coverage/${expected% *}" '$0 == sf { p = 1 } p { print } p && $0 == "end_of_record" { exit }' "$COVERAGE_OUTPUT_FILE")"
++    echo "$record" | grep -qxF "${expected#* }" || {
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }
++done
++""",
++    visibility = ["//visibility:public"],
++)
++
++coverage_bundle_test(
++    name = "bundle",
++    data = [
++        "bundle.js",
++        "bundle.js.map",
++        "bundle_a.ts",
++        "bundle_b.ts",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "bundle.js",
++)
++
++# Generated, like the output of ts_project, so that they are not in the coverage manifest.
++[
++    copy_file(
++        name = file + "_copy",
++        src = "compiled/" + file,
++        out = file,
++    )
++    for file in [
++        "multi_line.js",
++        "multi_line.js.map",
++        "uncalled.js",
++        "uncalled.js.map",
++    ]
++]
++
++# Compiled by swc 1.16.32 with target es2016, which leaves parts of the function unmapped.
++compiled_files(
++    name = "uncalled_compiled",
++    srcs = ["uncalled.ts"],
++    outs = [
++        "uncalled.js",
++        "uncalled.js.map",
++    ],
++)
++
++coverage_merger(
++    name = "uncalled_merger",
++    merge_assertions = """\
++for expected in "SF:js/private/test/coverage/uncalled.ts" "FNDA:0,uncalled" "DA:2,0" "DA:3,0" "DA:4,0" "DA:7,1"; do
++    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }
++done
++""",
++    visibility = ["//visibility:public"],
++)
++
++coverage_uncalled_test(
++    name = "uncalled",
++    data = [":uncalled_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "uncalled.js",
++)
++
++# Compiled by tsc 5.9.3 with target es2022. Only one side of the conditional on line 7 runs.
++compiled_files(
++    name = "multi_line_compiled",
++    srcs = ["multi_line.ts"],
++    outs = [
++        "multi_line.js",
++        "multi_line.js.map",
++    ],
++)
++
++coverage_merger(
++    name = "multi_line_merger",
++    merge_assertions = """\
++for expected in "SF:js/private/test/coverage/multi_line.ts" "FNDA:1,multiLine" "DA:7,1"; do
++    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }
++done
++""",
++    visibility = ["//visibility:public"],
++)
++
++coverage_multi_line_test(
++    name = "multi_line",
++    data = [":multi_line_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "multi_line.js",
++)
++
++# The script is in the coverage manifest, the source its map names is not.
++write_file(
++    name = "checked_in_js_map",
++    out = "checked_in.js.map",
++    content = [json.encode({
++        "version": 3,
++        "file": "checked_in.js",
++        "sources": ["checked_in.ts"],
++        "sourcesContent": ["\n".join([
++            "function checkedInCovered() {",
++            "    console.log('checked in covered')",
++            "}",
++            "",
++            "function checkedInUncovered() {",
++            "    console.log('checked in uncovered')",
++            "}",
++            "",
++            "checkedInCovered()",
++        ])],
++        "names": [],
++        "mappings": "AAAA" + 8 * ";AACA",
++    })],
++)
++
++coverage_merger(
++    name = "checked_in_merger",
++    merge_assertions = """\
++for expected in "SF:js/private/test/coverage/checked_in.ts" "FNDA:1,checkedInCovered" "FNDA:0,checkedInUncovered"; do
++    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }
++done
++""",
++    visibility = ["//visibility:public"],
++)
++
++coverage_checked_in_test(
++    name = "checked_in",
++    data = [
++        "checked_in.js",
++        "checked_in.js.map",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "checked_in.js",
++)
++
+ # Only the root node process generates the report; a child that re-enters bootstrap.cjs
+ # must not generate a second one (child_lib.js asserts that), and the child's own V8
+ # profile must still be in the report the root process generates.
+diff --git a/js/private/test/coverage/bundle_a.ts b/js/private/test/coverage/bundle_a.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b72c3e0e8c6f0115b3b8e9631b34742f69061aa7
+--- /dev/null
++++ b/js/private/test/coverage/bundle_a.ts
+@@ -0,0 +1 @@
++console.log('bundle covered')
+diff --git a/js/private/test/coverage/bundle_b.ts b/js/private/test/coverage/bundle_b.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e55b34e8a5d3567db17136ba0508cc057d043be5
+--- /dev/null
++++ b/js/private/test/coverage/bundle_b.ts
+@@ -0,0 +1 @@
++console.log('bundle uncovered')
+diff --git a/js/private/test/coverage/checked_in.js b/js/private/test/coverage/checked_in.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b916b16ec435255a952d94a3366cde32ddaaf3b
+--- /dev/null
++++ b/js/private/test/coverage/checked_in.js
+@@ -0,0 +1,10 @@
++function checkedInCovered() {
++    console.log('checked in covered')
++}
++
++function checkedInUncovered() {
++    console.log('checked in uncovered')
++}
++
++checkedInCovered()
++//# sourceMappingURL=checked_in.js.map
+diff --git a/js/private/test/coverage/compiled/multi_line.js b/js/private/test/coverage/compiled/multi_line.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c188cffbde29da7976b717cf0cf5f64f22e7225
+--- /dev/null
++++ b/js/private/test/coverage/compiled/multi_line.js
+@@ -0,0 +1,8 @@
++function add(first, second) {
++    return first + second;
++}
++function multiLine(value) {
++    return add(value > 9 ? value.toString().length : value.toFixed(2).length, value);
++}
++console.log(multiLine(1));
++//# sourceMappingURL=multi_line.js.map
+\ No newline at end of file
+diff --git a/js/private/test/coverage/compiled/multi_line.js.map b/js/private/test/coverage/compiled/multi_line.js.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..69120da41fe4f5d96ac43d7ba840bbfa63155619
+--- /dev/null
++++ b/js/private/test/coverage/compiled/multi_line.js.map
+@@ -0,0 +1 @@
++{"version":3,"file":"multi_line.js","sourceRoot":"","sources":["multi_line.ts"],"names":[],"mappings":"AAAA,SAAS,GAAG,CAAC,KAAa,EAAE,MAAc;IACtC,OAAO,KAAK,GAAG,MAAM,CAAA;AACzB,CAAC;AAED,SAAS,SAAS,CAAC,KAAa;IAC5B,OAAO,GAAG,CACN,KAAK,GAAG,CAAC,CAAC,CAAC,CAAC,KAAK,CAAC,QAAQ,EAAE,CAAC,MAAM,CAAC,CAAC,CAAC,KAAK,CAAC,OAAO,CAAC,CAAC,CAAC,CAAC,MAAM,EAC7D,KAAK,CACR,CAAA;AACL,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,SAAS,CAAC,CAAC,CAAC,CAAC,CAAA"}
+\ No newline at end of file
+diff --git a/js/private/test/coverage/compiled/uncalled.js b/js/private/test/coverage/compiled/uncalled.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..59c4f8bf870e58681b6eff9a70686bfbd90767b0
+--- /dev/null
++++ b/js/private/test/coverage/compiled/uncalled.js
+@@ -0,0 +1,46 @@
++"use strict";
++Object.defineProperty(exports, "__esModule", {
++    value: true
++});
++Object.defineProperty(exports, "uncalled", {
++    enumerable: true,
++    get: function() {
++        return uncalled;
++    }
++});
++function asyncGeneratorStep(gen, resolve, reject, _next, _throw, key, arg) {
++    try {
++        var info = gen[key](arg);
++        var value = info.value;
++    } catch (error) {
++        reject(error);
++        return;
++    }
++    if (info.done) resolve(value);
++    else Promise.resolve(value).then(_next, _throw);
++}
++function _async_to_generator(fn) {
++    return function() {
++        var self = this, args = arguments;
++        return new Promise(function(resolve, reject) {
++            var gen = fn.apply(self, args);
++            function _next(value) {
++                asyncGeneratorStep(gen, resolve, reject, _next, _throw, "next", value);
++            }
++            function _throw(err) {
++                asyncGeneratorStep(gen, resolve, reject, _next, _throw, "throw", err);
++            }
++            _next(undefined);
++        });
++    };
++}
++function uncalled(value) {
++    return _async_to_generator(function*() {
++        const next = value + 1;
++        yield null;
++        return next;
++    })();
++}
++console.log('uncalled');
++
++//# sourceMappingURL=uncalled.js.map
+\ No newline at end of file
+diff --git a/js/private/test/coverage/compiled/uncalled.js.map b/js/private/test/coverage/compiled/uncalled.js.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..5060e3e04c36c98a5d0e8636dc6f2365ca631ae7
+--- /dev/null
++++ b/js/private/test/coverage/compiled/uncalled.js.map
+@@ -0,0 +1 @@
++{"version":3,"sources":["uncalled.ts"],"sourcesContent":["export async function uncalled(value: number): Promise<number> {\n    const next = value + 1\n    await null\n    return next\n}\n\nconsole.log('uncalled')\n"],"names":["uncalled","value","next","console","log"],"mappings":";;;;+BAAsBA;;;eAAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;;;AAAf,SAAeA,SAASC,KAAa;;QACxC,MAAMC,OAAOD,QAAQ;QACrB,MAAM;QACN,OAAOC;IACX;;AAEAC,QAAQC,GAAG,CAAC"}
+\ No newline at end of file
+diff --git a/js/private/test/coverage/multi_line.ts b/js/private/test/coverage/multi_line.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a36f038d4101a49adb315359b067a760e4d10c8
+--- /dev/null
++++ b/js/private/test/coverage/multi_line.ts
+@@ -0,0 +1,12 @@
++function add(first: number, second: number) {
++    return first + second
++}
++
++function multiLine(value: number) {
++    return add(
++        value > 9 ? value.toString().length : value.toFixed(2).length,
++        value
++    )
++}
++
++console.log(multiLine(1))
+diff --git a/js/private/test/coverage/source_map.ts b/js/private/test/coverage/source_map.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..063dc46c4d01711692e68eb4d0ad07cf32628531
+--- /dev/null
++++ b/js/private/test/coverage/source_map.ts
+@@ -0,0 +1,11 @@
++type Name = string
++
++function sourceMapCovered(name: Name) {
++    console.log('covered', name)
++}
++
++function sourceMapUncovered() {
++    console.log('uncovered')
++}
++
++sourceMapCovered('source map')
+diff --git a/js/private/test/coverage/test.bzl b/js/private/test/coverage/test.bzl
+index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..f02719c0f3898f880bdde650f235e7a86e08d02a 100644
+--- a/js/private/test/coverage/test.bzl
++++ b/js/private/test/coverage/test.bzl
+@@ -31,6 +31,27 @@ coverage_own_files_test = _coverage_test("own_files_merger")
+ coverage_child_test = _coverage_test("child_merger")
+ coverage_nested_bin_test = _coverage_test("nested_bin_merger")
+ coverage_nested_test_test = _coverage_test("nested_test_merger")
++coverage_source_map_test = _coverage_test("source_map_merger")
++coverage_uncalled_test = _coverage_test("uncalled_merger")
++coverage_multi_line_test = _coverage_test("multi_line_merger")
++coverage_bundle_test = _coverage_test("bundle_merger")
++coverage_checked_in_test = _coverage_test("checked_in_merger")
+ coverage_transpiled_test = _coverage_test("transpiled_merger")
+ coverage_extensions_test = _coverage_test("extensions_merger")
+ coverage_no_report_test = _coverage_test("no_report_merger", coverage_report = False)
++
++def _compiled_files_impl(ctx):
++    outs = depset(ctx.files.outs)
++    return [
++        DefaultInfo(files = outs, runfiles = ctx.runfiles(transitive_files = outs)),
++        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs"], extensions = ["ts"]),
++    ]
++
++# Like ts_project: the sources are in the coverage manifest but not in the runfiles.
++compiled_files = rule(
++    implementation = _compiled_files_impl,
++    attrs = {
++        "srcs": attr.label_list(allow_files = True),
++        "outs": attr.label_list(allow_files = True),
++    },
++)
+diff --git a/js/private/test/coverage/uncalled.ts b/js/private/test/coverage/uncalled.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f58aac5ea6bfc54d059f130e114a04414a5b341
+--- /dev/null
++++ b/js/private/test/coverage/uncalled.ts
+@@ -0,0 +1,7 @@
++export async function uncalled(value: number): Promise<number> {
++    const next = value + 1
++    await null
++    return next
++}
++
++console.log('uncalled')
+diff --git a/npm/private/test/snapshots/npm_defs-no_dev.bzl b/npm/private/test/snapshots/npm_defs-no_dev.bzl
+index 8f418a572b9403eff8b7c47d1a0e693590ea6d60..fef42fbdb9b5d1e945b3e934375d33b70c2c3a61 100644
+--- a/npm/private/test/snapshots/npm_defs-no_dev.bzl
++++ b/npm/private/test/snapshots/npm_defs-no_dev.bzl
+@@ -64,7 +64,7 @@ load("@npm-no_dev__at_jridgewell_gen-mapping__0.3.13__links//:defs.bzl", store_6
+ load("@npm-no_dev__at_jridgewell_remapping__2.3.5__links//:defs.bzl", store_61 = "npm_imported_package_store_internal")
+ load("@npm-no_dev__at_jridgewell_resolve-uri__3.1.2__links//:defs.bzl", store_62 = "npm_imported_package_store_internal")
+ load("@npm-no_dev__at_jridgewell_source-map__0.3.11__links//:defs.bzl", store_63 = "npm_imported_package_store_internal")
+-load("@npm-no_dev__at_jridgewell_sourcemap-codec__1.5.5__links//:defs.bzl", store_64 = "npm_imported_package_store_internal")
++load("@npm-no_dev__at_jridgewell_sourcemap-codec__1.5.5__links//:defs.bzl", link_64 = "npm_link_imported_package_store_internal", store_64 = "npm_imported_package_store_internal")
+ load("@npm-no_dev__at_jridgewell_trace-mapping__0.3.31__links//:defs.bzl", store_65 = "npm_imported_package_store_internal")
+ load("@npm-no_dev__at_jsep-plugin_assignment__1.3.0_jsep_1.4.0__links//:defs.bzl", store_66 = "npm_imported_package_store_internal")
+ load("@npm-no_dev__at_jsep-plugin_regex__1.0.4_jsep_1.4.0__links//:defs.bzl", store_67 = "npm_imported_package_store_internal")
+@@ -920,31 +920,32 @@ load("@rules_js//npm/private:npm_package_store.bzl", _npm_local_package_store =
+ _IMPORTER_PACKAGES = ["", "js/private/coverage/bundle", "js/private/devserver/src", "js/private/test/image", "js/private/test/image-fixture-a", "js/private/test/image-fixture-d", "js/private/test/image/platform_deps", "js/private/test/js_run_devserver", "js/private/test/node-patches", "js/private/worker/src", "npm/private/lifecycle", "npm/private/test", "npm/private/test/npm_package", "npm/private/test/npm_package_publish", "npm/private/test/subs"]
+ 
+ def _link_pkg_0():
++    link_64()
++    link_269()
++
++def _link_pkg_1():
+     link_118()
+     link_120()
+     link_126()
+ 
+-def _link_pkg_1():
++def _link_pkg_2():
+     link_179()
+     link_180()
+ 
+-def _link_pkg_2():
++def _link_pkg_3():
+     link_197()
+     link_546()
+ 
+-def _link_pkg_3():
++def _link_pkg_4():
+     link_206()
+     link_207()
+     link_750()
+ 
+-def _link_pkg_4():
++def _link_pkg_5():
+     link_219()
+     _fp_link_2()
+     _fp_link_3()
+ 
+-def _link_pkg_5():
+-    link_269()
+-
+ def _link_pkg_6():
+     link_280()
+     link_281("chalk-alt")
+@@ -965,12 +966,12 @@ def _link_pkg_10():
+     _fp_link_5()
+ 
+ _LINK_PACKAGE_FNS = {
+-    "npm/private/lifecycle": _link_pkg_0,
+-    "js/private/test/image/platform_deps": _link_pkg_1,
+-    "js/private/test/js_run_devserver": _link_pkg_2,
+-    "npm/private/test": _link_pkg_3,
+-    "js/private/test/image": _link_pkg_4,
+-    "js/private/coverage/bundle": _link_pkg_5,
++    "js/private/coverage/bundle": _link_pkg_0,
++    "npm/private/lifecycle": _link_pkg_1,
++    "js/private/test/image/platform_deps": _link_pkg_2,
++    "js/private/test/js_run_devserver": _link_pkg_3,
++    "npm/private/test": _link_pkg_4,
++    "js/private/test/image": _link_pkg_5,
+     "npm/private/test/npm_package": _link_pkg_6,
+     "js/private/worker/src": _link_pkg_7,
+     "js/private/test/image-fixture-a": _link_pkg_8,
+@@ -1972,6 +1973,12 @@ def npm_link_all_packages(name = "node_modules", imported_links = [], prod = Tru
+     _npm_link_all_packages(name, imported_links, prod, dev, link_targets, is_importer)
+ 
+ _LINK_TARGETS = {
++    "js/private/coverage/bundle": {
++        "prod": [
++            ":node_modules/@jridgewell/sourcemap-codec",
++            ":node_modules/c8",
++        ],
++    },
+     "npm/private/lifecycle": {
+         "prod": [
+             ":node_modules/@pnpm/lifecycle",
+@@ -2005,9 +2012,6 @@ _LINK_TARGETS = {
+             ":node_modules/@image-test/d",
+         ],
+     },
+-    "js/private/coverage/bundle": {
+-        "prod": [":node_modules/c8"],
+-    },
+     "npm/private/test/npm_package": {
+         "prod": [
+             ":node_modules/chalk",
+diff --git a/npm/private/test/snapshots/npm_defs-no_optional.bzl b/npm/private/test/snapshots/npm_defs-no_optional.bzl
+index a31624cb1fd1f16460e0e91d7cff0f67cafb43c8..0446f590369c5a5c855138aaea7a66fb17f05bec 100644
+--- a/npm/private/test/snapshots/npm_defs-no_optional.bzl
++++ b/npm/private/test/snapshots/npm_defs-no_optional.bzl
+@@ -37,7 +37,7 @@ load("@npm-no_optional__at_jridgewell_gen-mapping__0.3.13__links//:defs.bzl", st
+ load("@npm-no_optional__at_jridgewell_remapping__2.3.5__links//:defs.bzl", store_34 = "npm_imported_package_store_internal")
+ load("@npm-no_optional__at_jridgewell_resolve-uri__3.1.2__links//:defs.bzl", store_35 = "npm_imported_package_store_internal")
+ load("@npm-no_optional__at_jridgewell_source-map__0.3.11__links//:defs.bzl", store_36 = "npm_imported_package_store_internal")
+-load("@npm-no_optional__at_jridgewell_sourcemap-codec__1.5.5__links//:defs.bzl", store_37 = "npm_imported_package_store_internal")
++load("@npm-no_optional__at_jridgewell_sourcemap-codec__1.5.5__links//:defs.bzl", link_37 = "npm_link_imported_package_store_internal", store_37 = "npm_imported_package_store_internal")
+ load("@npm-no_optional__at_jridgewell_trace-mapping__0.3.31__links//:defs.bzl", store_38 = "npm_imported_package_store_internal")
+ load("@npm-no_optional__at_jsep-plugin_assignment__1.3.0_jsep_1.4.0__links//:defs.bzl", store_39 = "npm_imported_package_store_internal")
+ load("@npm-no_optional__at_jsep-plugin_regex__1.0.4_jsep_1.4.0__links//:defs.bzl", store_40 = "npm_imported_package_store_internal")
+@@ -857,21 +857,22 @@ def _link_pkg_2():
+     link_743(dev=True)
+ 
+ def _link_pkg_3():
+-    link_74()
+-    link_76()
+-    link_82()
++    link_37()
+     link_92(dev=True)
+     link_93(dev=True)
+     link_94(dev=True)
+-    link_95(dev=True)
+-    link_96(dev=True)
++    link_179()
+     link_638(dev=True)
+ 
+ def _link_pkg_4():
++    link_74()
++    link_76()
++    link_82()
+     link_92(dev=True)
+     link_93(dev=True)
+     link_94(dev=True)
+-    link_179()
++    link_95(dev=True)
++    link_96(dev=True)
+     link_638(dev=True)
+ 
+ def _link_pkg_5():
+@@ -923,8 +924,8 @@ _LINK_PACKAGE_FNS = {
+     "js/private/test/node-patches": _link_pkg_0,
+     "npm/private/test": _link_pkg_1,
+     "": _link_pkg_2,
+-    "npm/private/lifecycle": _link_pkg_3,
+-    "js/private/coverage/bundle": _link_pkg_4,
++    "js/private/coverage/bundle": _link_pkg_3,
++    "npm/private/lifecycle": _link_pkg_4,
+     "js/private/worker/src": _link_pkg_5,
+     "js/private/devserver/src": _link_pkg_6,
+     "js/private/test/image/platform_deps": _link_pkg_7,
+@@ -1885,27 +1886,30 @@ _LINK_TARGETS = {
+             ":node_modules/typescript",
+         ],
+     },
+-    "npm/private/lifecycle": {
++    "js/private/coverage/bundle": {
+         "prod": [
+-            ":node_modules/@pnpm/lifecycle",
+-            ":node_modules/@pnpm/logger",
+-            ":node_modules/@pnpm/read-package-json",
++            ":node_modules/@jridgewell/sourcemap-codec",
++            ":node_modules/c8",
+         ],
+         "dev": [
+             ":node_modules/@rollup/plugin-commonjs",
+             ":node_modules/@rollup/plugin-json",
+             ":node_modules/@rollup/plugin-node-resolve",
+-            ":node_modules/@rollup/plugin-replace",
+-            ":node_modules/@rollup/plugin-terser",
+             ":node_modules/rollup",
+         ],
+     },
+-    "js/private/coverage/bundle": {
+-        "prod": [":node_modules/c8"],
++    "npm/private/lifecycle": {
++        "prod": [
++            ":node_modules/@pnpm/lifecycle",
++            ":node_modules/@pnpm/logger",
++            ":node_modules/@pnpm/read-package-json",
++        ],
+         "dev": [
+             ":node_modules/@rollup/plugin-commonjs",
+             ":node_modules/@rollup/plugin-json",
+             ":node_modules/@rollup/plugin-node-resolve",
++            ":node_modules/@rollup/plugin-replace",
++            ":node_modules/@rollup/plugin-terser",
+             ":node_modules/rollup",
+         ],
+     },
+diff --git a/npm/private/test/snapshots/npm_defs.bzl b/npm/private/test/snapshots/npm_defs.bzl
+index bc1d677aebf2cb689dffdb108879cc35991501c2..9d6c23cbeb41fa8cc1111fdb9f9fa8712bd8e229 100644
+--- a/npm/private/test/snapshots/npm_defs.bzl
++++ b/npm/private/test/snapshots/npm_defs.bzl
+@@ -64,7 +64,7 @@ load("@npm__at_jridgewell_gen-mapping__0.3.13__links//:defs.bzl", store_60 = "np
+ load("@npm__at_jridgewell_remapping__2.3.5__links//:defs.bzl", store_61 = "npm_imported_package_store_internal")
+ load("@npm__at_jridgewell_resolve-uri__3.1.2__links//:defs.bzl", store_62 = "npm_imported_package_store_internal")
+ load("@npm__at_jridgewell_source-map__0.3.11__links//:defs.bzl", store_63 = "npm_imported_package_store_internal")
+-load("@npm__at_jridgewell_sourcemap-codec__1.5.5__links//:defs.bzl", store_64 = "npm_imported_package_store_internal")
++load("@npm__at_jridgewell_sourcemap-codec__1.5.5__links//:defs.bzl", link_64 = "npm_link_imported_package_store_internal", store_64 = "npm_imported_package_store_internal")
+ load("@npm__at_jridgewell_trace-mapping__0.3.31__links//:defs.bzl", store_65 = "npm_imported_package_store_internal")
+ load("@npm__at_jsep-plugin_assignment__1.3.0_jsep_1.4.0__links//:defs.bzl", store_66 = "npm_imported_package_store_internal")
+ load("@npm__at_jsep-plugin_regex__1.0.4_jsep_1.4.0__links//:defs.bzl", store_67 = "npm_imported_package_store_internal")
+@@ -933,8 +933,8 @@ _NPM_PACKAGE_LOCATIONS = {
+     "npm/private/test/subs": ["@subs/a", "@subs/b"],
+     "js/private/test/node-patches": ["@babel/cli", "@babel/core", "@babel/plugin-transform-modules-commonjs", "inline-fixtures"],
+     "": ["@bazel/runfiles", "@types/node", "chalk", "circles", "google-closure-compiler", "jsonpath-plus", "typescript"],
++    "js/private/coverage/bundle": ["@jridgewell/sourcemap-codec", "@rollup/plugin-commonjs", "@rollup/plugin-json", "@rollup/plugin-node-resolve", "c8", "rollup"],
+     "npm/private/lifecycle": ["@pnpm/lifecycle", "@pnpm/logger", "@pnpm/read-package-json", "@rollup/plugin-commonjs", "@rollup/plugin-json", "@rollup/plugin-node-resolve", "@rollup/plugin-replace", "@rollup/plugin-terser", "rollup"],
+-    "js/private/coverage/bundle": ["@rollup/plugin-commonjs", "@rollup/plugin-json", "@rollup/plugin-node-resolve", "c8", "rollup"],
+     "js/private/worker/src": ["@rollup/plugin-commonjs", "@rollup/plugin-json", "@rollup/plugin-node-resolve", "@rollup/plugin-typescript", "@types/google-protobuf", "@types/node", "google-protobuf", "rollup", "tslib", "typescript"],
+     "js/private/devserver/src": ["@rollup/plugin-node-resolve", "@types/node", "rollup"],
+     "js/private/test/image/platform_deps": ["@rspack/cli", "@rspack/core"],
+@@ -993,21 +993,22 @@ def _link_pkg_2():
+     link_851(dev=True)
+ 
+ def _link_pkg_3():
+-    link_118()
+-    link_120()
+-    link_126()
++    link_64()
+     link_136(dev=True)
+     link_137(dev=True)
+     link_138(dev=True)
+-    link_139(dev=True)
+-    link_140(dev=True)
++    link_269()
+     link_743(dev=True)
+ 
+ def _link_pkg_4():
++    link_118()
++    link_120()
++    link_126()
+     link_136(dev=True)
+     link_137(dev=True)
+     link_138(dev=True)
+-    link_269()
++    link_139(dev=True)
++    link_140(dev=True)
+     link_743(dev=True)
+ 
+ def _link_pkg_5():
+@@ -1059,8 +1060,8 @@ _LINK_PACKAGE_FNS = {
+     "js/private/test/node-patches": _link_pkg_0,
+     "npm/private/test": _link_pkg_1,
+     "": _link_pkg_2,
+-    "npm/private/lifecycle": _link_pkg_3,
+-    "js/private/coverage/bundle": _link_pkg_4,
++    "js/private/coverage/bundle": _link_pkg_3,
++    "npm/private/lifecycle": _link_pkg_4,
+     "js/private/worker/src": _link_pkg_5,
+     "js/private/devserver/src": _link_pkg_6,
+     "js/private/test/image/platform_deps": _link_pkg_7,
+@@ -2137,27 +2138,30 @@ _LINK_TARGETS = {
+             ":node_modules/typescript",
+         ],
+     },
+-    "npm/private/lifecycle": {
++    "js/private/coverage/bundle": {
+         "prod": [
+-            ":node_modules/@pnpm/lifecycle",
+-            ":node_modules/@pnpm/logger",
+-            ":node_modules/@pnpm/read-package-json",
++            ":node_modules/@jridgewell/sourcemap-codec",
++            ":node_modules/c8",
+         ],
+         "dev": [
+             ":node_modules/@rollup/plugin-commonjs",
+             ":node_modules/@rollup/plugin-json",
+             ":node_modules/@rollup/plugin-node-resolve",
+-            ":node_modules/@rollup/plugin-replace",
+-            ":node_modules/@rollup/plugin-terser",
+             ":node_modules/rollup",
+         ],
+     },
+-    "js/private/coverage/bundle": {
+-        "prod": [":node_modules/c8"],
++    "npm/private/lifecycle": {
++        "prod": [
++            ":node_modules/@pnpm/lifecycle",
++            ":node_modules/@pnpm/logger",
++            ":node_modules/@pnpm/read-package-json",
++        ],
+         "dev": [
+             ":node_modules/@rollup/plugin-commonjs",
+             ":node_modules/@rollup/plugin-json",
+             ":node_modules/@rollup/plugin-node-resolve",
++            ":node_modules/@rollup/plugin-replace",
++            ":node_modules/@rollup/plugin-terser",
+             ":node_modules/rollup",
+         ],
+     },
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index e5632989a448bbfdc835618c7a4010ebd64f247c..1543d4221805032dcdbabe2919e9423db56be29a 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -39,6 +39,9 @@ importers:
+ 
+   js/private/coverage/bundle:
+     dependencies:
++      '@jridgewell/sourcemap-codec':
++        specifier: 1.5.5
++        version: 1.5.5
+       c8:
+         specifier: 10.1.3
+         version: 10.1.3
