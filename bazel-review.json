@@ -1,3 +1,9 @@
 [
- {"name": "hard link limit, released build, windows", "repo": "devhusdk/bazel", "base": "53ea36eb7bc90e10803b07692f1e40e7cc2ecada", "script": "hardlink-limit-base", "os": "windows-2022"}
+ {
+  "name": "gazelle go_deps module names, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-go-deps-module-names",
+  "os": "ubuntu-24.04"
+ }
 ]

@@ -1,15 +1,15 @@
 diff --git a/cmd/gazelle/integration_test.go b/cmd/gazelle/integration_test.go
-index af30dc6..5b1a90f 100644
+index af30dc6..92c70c8 100644
 --- a/cmd/gazelle/integration_test.go
 +++ b/cmd/gazelle/integration_test.go
-@@ -1880,6 +1880,124 @@ go_library(
+@@ -1880,6 +1880,145 @@ go_library(
  	})
  }
  
-+// TestGoRepositoryModeIgnoresModuleFile checks that the names in the
-+// MODULE.bazel file of a fetched Go module are not used. Bazel ignores that
-+// file, so the module's repository can't see them.
-+func TestGoRepositoryModeIgnoresModuleFile(t *testing.T) {
++// TestGoRepositoryModeModuleFileNames checks that Gazelle does not write the
++// repository names in the MODULE.bazel file of a fetched Go module. Bazel
++// ignores that file, so they are not visible.
++func TestGoRepositoryModeModuleFileNames(t *testing.T) {
 +	dir, cleanup := testtools.CreateFiles(t, []testtools.FileSpec{
 +		{
 +			Path: "config/WORKSPACE",
@@ -28,6 +28,7 @@ index af30dc6..5b1a90f 100644
 +bazel_dep(name = "dep_module", version = "1.0.0", repo_name = "my_dep")
 +bazel_dep(name = "protobuf", version = "29.0", repo_name = "my_protobuf")
 +bazel_dep(name = "rules_go", version = "0.50.1", repo_name = "my_rules_go")
++bazel_dep(name = "rules_proto", version = "7.0.2", repo_name = "my_rules_proto")
 +`,
 +		}, {
 +			Path: "foo/foo.go",
@@ -53,6 +54,16 @@ index af30dc6..5b1a90f 100644
 +option go_package = "example.com/foo/pb";
 +
 +import "google/protobuf/any.proto";
++`,
++		}, {
++			Path: "foo/old/BUILD.bazel",
++			Content: `
++load("@my_rules_proto//proto:defs.bzl", "proto_descriptor_set")
++
++proto_descriptor_set(
++    name = "set",
++    deps = ["//pb:pb_proto"],
++)
 +`,
 +		},
 +	})
@@ -118,6 +129,16 @@ index af30dc6..5b1a90f 100644
 +    embed = [":pb_go_proto"],
 +    importpath = "example.com/foo/pb",
 +    visibility = ["//visibility:public"],
++)
++`,
++		}, {
++			Path: "old/BUILD.bazel",
++			Content: `
++load("@com_google_protobuf//bazel:proto_descriptor_set.bzl", "proto_descriptor_set")
++
++proto_descriptor_set(
++    name = "set",
++    deps = ["//pb:pb_proto"],
 +)
 +`,
 +		},

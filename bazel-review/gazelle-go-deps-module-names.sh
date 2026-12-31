@@ -1,11 +1,11 @@
 # A Go module's own MODULE.bazel names repositories that its go_deps repository can't see.
-# cel-go has one since v0.27.0, which calls the Bazel module cel-spec (cel.dev/expr) @dev_cel_expr.
+# Since v0.27.0, the one of cel-go calls the Bazel module cel-spec (cel.dev/expr) @dev_cel_expr.
 set -eu
 patches=$PWD/../bench/bazel-review
 gazelle=$PWD
 opts="--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
 workspace="--noenable_bzlmod --enable_workspace"
-name=TestGoRepositoryModeIgnoresModuleFile
+name=TestGoRepositoryModeModuleFileNames
 cel=@com_github_google_cel_go//cel:go_default_library
 # This one also loads proto_library.
 proto=@com_github_google_cel_go//test/proto3pb:go_default_library
@@ -83,7 +83,7 @@ label=$(bazel query $opts "labels(deps, $cel)" 2> /dev/null | grep -E "cel-spec[
 echo "RESULT fix: cel-go v0.30.0 builds, cel.dev/expr is $label"
 
 cd "$gazelle"
-bazel test $opts $workspace --test_output=errors //cmd/gazelle:gazelle_test //config/... //language/... //v2/... > "$app/cover.log" 2>&1 || { tail -n 150 "$app/cover.log"; echo "ERROR: covering tests fail"; exit 1; }
+bazel test $opts $workspace --test_output=errors //cmd/gazelle:gazelle_test //config/... //internal/module/... //language/... //v2/... > "$app/cover.log" 2>&1 || { tail -n 150 "$app/cover.log"; echo "ERROR: covering tests fail"; exit 1; }
 tail -n 40 "$app/cover.log"
 grep -Eq '^//cmd/gazelle:gazelle_test +.*PASSED' "$app/cover.log" || { echo "ERROR: gazelle_test did not run"; exit 1; }
 echo "RESULT covering tests passed, $(grep -Ec '^//.* PASSED' "$app/cover.log") targets"
