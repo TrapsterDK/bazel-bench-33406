@@ -1,4 +1,51 @@
 [
-  {"name":"windows_support package selection, ubuntu-24.04","repo":"hermeticbuild/windows_support","base":"b61e579d805e7c3d320f2fca8f9e1d1e057cd28f","script":"windows-support-packages","os":"ubuntu-24.04"},
-  {"name":"windows_support package selection, windows-2022","repo":"hermeticbuild/windows_support","base":"b61e579d805e7c3d320f2fca8f9e1d1e057cd28f","script":"windows-support-packages","os":"windows-2022"}
+  {
+    "name": "rules_julia source directory, ubuntu-24.04",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-source-directory",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_julia source directory, macos-15",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-source-directory",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_julia source directory, windows-2022",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-source-directory",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_julia launcher links, ubuntu-24.04",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-launcher-links",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_julia overwritten methods, ubuntu-24.04",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-overwritten-methods",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_julia overwritten methods, macos-15",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-overwritten-methods",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_julia overwritten methods, windows-2022",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-overwritten-methods",
+    "os": "windows-2022"
+  }
 ]

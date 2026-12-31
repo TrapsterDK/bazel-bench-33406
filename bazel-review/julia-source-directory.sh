@@ -57,7 +57,12 @@ cat > julia/private/tests/precompile/scratch_pathof_test.jl <<'EOF'
 using source_directory
 using Test
 
-println("library: ", source_directory.DIRECTORY, " exists: ", isdir(source_directory.DIRECTORY))
+println(
+    "library: ",
+    source_directory.DIRECTORY,
+    " exists: ",
+    isdir(source_directory.DIRECTORY),
+)
 @test isfile(joinpath(dirname(pathof(source_directory)), "source_directory.txt"))
 EOF
 run test --test_output=all //julia/private/tests/precompile:scratch_pathof_test

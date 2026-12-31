@@ -19,10 +19,10 @@ index e2f084d..68b1f53 100644
 +)
 diff --git a/julia/private/tests/entrypoint/overwritten_methods_test.jl b/julia/private/tests/entrypoint/overwritten_methods_test.jl
 new file mode 100644
-index 0000000..9b282c3
+index 0000000..aa5cc9e
 --- /dev/null
 +++ b/julia/private/tests/entrypoint/overwritten_methods_test.jl
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,49 @@
 +"""
 +With `--warn-overwrite=yes`, a script that overwrites a method fails.
 +"""
@@ -42,7 +42,8 @@ index 0000000..9b282c3
 +    function run_script(script, flags = `--warn-overwrite=yes`)
 +        main = joinpath(work, "main.jl")
 +        write(main, script)
-+        cmd = `$(Base.julia_cmd()) $flags $entrypoint $(joinpath(work, "config.toml")) $main --`
++        cmd =
++            `$(Base.julia_cmd()) $flags $entrypoint $(joinpath(work, "config.toml")) $main --`
 +        env = copy(ENV)
 +        env["RUNFILES_DIR"] = runfiles
 +        err = IOBuffer()
