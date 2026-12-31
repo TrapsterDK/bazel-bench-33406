@@ -1,0 +1,14 @@
+diff --git a/internal/bzlmod/default_gazelle_overrides.bzl b/internal/bzlmod/default_gazelle_overrides.bzl
+index 5361d66..259666b 100644
+--- a/internal/bzlmod/default_gazelle_overrides.bzl
++++ b/internal/bzlmod/default_gazelle_overrides.bzl
+@@ -22,6 +22,9 @@ DEFAULT_BUILD_FILE_GENERATION_BY_PATH = {
+     "github.com/bazelbuild/remote-apis-sdks": "on",
+     "github.com/cncf/xds/go": "on",
+     "github.com/envoyproxy/protoc-gen-validate": "on",
++    # The checked-in BUILD files of releases before v0.16.0 name targets in
++    # google.golang.org/genproto that its later versions no longer have.
++    "github.com/google/cel-go": "clean",
+     "github.com/google/safetext": "on",
+     "github.com/grpc-ecosystem/grpc-gateway/v2": "on",
+     "google.golang.org/grpc": "on",

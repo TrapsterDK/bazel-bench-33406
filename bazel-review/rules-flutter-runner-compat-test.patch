@@ -1,0 +1,38 @@
+diff --git a/e2e/apps/ios_example/BUILD.bazel b/e2e/apps/ios_example/BUILD.bazel
+index d12d7493..23879490 100644
+--- a/e2e/apps/ios_example/BUILD.bazel
++++ b/e2e/apps/ios_example/BUILD.bazel
+@@ -747,6 +747,14 @@ skipped_test(
+     target = ":app",
+ )
+ 
++# The runner owns the sources in `ios/Runner`, so a build of what owns a source
++# file names it without the app.
++skipped_test(
++    name = "ios_app_runner_skipped_on_linux_test",
++    on_linux = True,
++    target = ":__app_runner",
++)
++
+ # The same app for a device, built as a release and not signed, so that its
+ # release link can be read on any machine: rules_apple wants a provisioning
+ # profile for every device build, and this one is a plain property list in the
+diff --git a/e2e/apps/macos_example/BUILD.bazel b/e2e/apps/macos_example/BUILD.bazel
+index 4e8584e4..8d98cc7c 100644
+--- a/e2e/apps/macos_example/BUILD.bazel
++++ b/e2e/apps/macos_example/BUILD.bazel
+@@ -782,6 +782,14 @@ skipped_test(
+     target = ":app",
+ )
+ 
++# The runner owns the sources in `macos/Runner`, so a build of what owns a source
++# file names it without the app.
++skipped_test(
++    name = "macos_app_runner_skipped_on_linux_test",
++    on_linux = True,
++    target = ":__app_runner",
++)
++
+ flutter_macos_app(
+     name = "app_windows_only",
+     app_name = "Windows Only",

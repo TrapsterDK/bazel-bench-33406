@@ -1,0 +1,58 @@
+diff --git a/go/tools/gopackagesdriver/gopackagesdriver_test.go b/go/tools/gopackagesdriver/gopackagesdriver_test.go
+index 58125592..06a0186f 100644
+--- a/go/tools/gopackagesdriver/gopackagesdriver_test.go
++++ b/go/tools/gopackagesdriver/gopackagesdriver_test.go
+@@ -110,6 +110,35 @@ func main() {
+ 	fmt.Fprintln(os.Stderr, "Subdirectory Hello World!")
+ }
+ 
++-- cmd/BUILD.bazel --
++load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
++
++go_binary(
++    name = "with_srcs",
++    srcs = ["with_srcs.go"],
++)
++
++go_library(
++    name = "lib",
++    srcs = ["lib.go"],
++    importpath = "example.com/hello/cmd",
++)
++
++go_binary(
++    name = "with_embed",
++    embed = [":lib"],
++)
++
++-- cmd/with_srcs.go --
++package main
++
++func main() {}
++
++-- cmd/lib.go --
++package main
++
++func main() {}
++
+ -- unattached.go --
+ package unattached
+ 
+@@ -273,6 +302,17 @@ func TestRelativePatternWildcardLookup(t *testing.T) {
+ 	})
+ }
+ 
++func TestBinaryPatternLookup(t *testing.T) {
++	resp := runForTest(t, packages.DriverRequest{}, "cmd", "./...")
++
++	var roots []string
++	for _, root := range resp.Roots {
++		roots = append(roots, strings.TrimLeft(root, "@"))
++	}
++	// with_embed has no sources of its own: its package is the one of lib.
++	expectSetEquality(t, []string{"//cmd:lib", "//cmd:with_srcs"}, roots, "roots")
++}
++
+ func TestExternalTests(t *testing.T) {
+ 	resp := runForTest(t, packages.DriverRequest{}, ".", "file=hello_external_test.go")
+ 	if len(resp.Roots) != 2 {

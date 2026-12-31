@@ -1,0 +1,36 @@
+diff --git a/go/tools/gopackagesdriver/bazel_json_builder.go b/go/tools/gopackagesdriver/bazel_json_builder.go
+index 40ce433f..2588506e 100644
+--- a/go/tools/gopackagesdriver/bazel_json_builder.go
++++ b/go/tools/gopackagesdriver/bazel_json_builder.go
+@@ -96,7 +96,17 @@ func (b *BazelJSONBuilder) localQuery(request string) string {
+ 		request = fmt.Sprintf("%s:*", request)
+ 	}
+ 
+-	return fmt.Sprintf(`kind("^(%s) rule$", %s)`, b.getKind(), request)
++	return b.packagesAmong(request)
++}
++
++// packagesAmong selects the targets that are a package of their own. A go_binary
++// is one only if it has sources: without them it is the main package it embeds.
++func (b *BazelJSONBuilder) packagesAmong(targets string) string {
++	return fmt.Sprintf(
++		`(kind("^(%s) rule$", %s) union attr("srcs", ":", kind("^go_binary rule$", %s)))`,
++		b.getKind(),
++		targets,
++		targets)
+ }
+ 
+ func (b *BazelJSONBuilder) adjustToRelativePathIfPossible(request string) string {
+@@ -122,11 +132,7 @@ func (b *BazelJSONBuilder) packageQuery(importPath string) string {
+ 		importPath = regexp.QuoteMeta(importPath)
+ 	}
+ 
+-	return fmt.Sprintf(
+-		`kind("^(%s) rule$", attr(importpath, "%s", deps(%s)))`,
+-		b.getKind(),
+-		importPath,
+-		bazelQueryScope)
++	return b.packagesAmong(fmt.Sprintf(`attr(importpath, "%s", deps(%s))`, importPath, bazelQueryScope))
+ }
+ 
+ func (b *BazelJSONBuilder) queryFromRequests(requests ...string) string {

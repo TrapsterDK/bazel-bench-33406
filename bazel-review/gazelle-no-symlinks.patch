@@ -1,0 +1,50 @@
+diff --git a/cmd/fetch_repo/copy_tree_test.go b/cmd/fetch_repo/copy_tree_test.go
+index 088419f..8684d8e 100644
+--- a/cmd/fetch_repo/copy_tree_test.go
++++ b/cmd/fetch_repo/copy_tree_test.go
+@@ -125,7 +125,7 @@ func TestCopyTreeSymlinks(t *testing.T) {
+ 	absoluteLink := filepath.Join(srcDir, "absolute_link")
+ 	err = os.Symlink(targetFile, absoluteLink)
+ 	if err != nil {
+-		t.Fatal(err)
++		t.Skipf("symlinks not supported: %v", err)
+ 	}
+ 
+ 	// Create relative symlink
+diff --git a/repo/repo_test.go b/repo/repo_test.go
+index 460e895..bd41862 100644
+--- a/repo/repo_test.go
++++ b/repo/repo_test.go
+@@ -59,7 +59,7 @@ func TestFindExternalRepo(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	if err := os.Symlink(bazelOutPath, filepath.Join(workspacePath, "bazel-out")); err != nil {
+-		t.Fatal(err)
++		t.Skipf("symlinks not supported: %v", err)
+ 	}
+ 
+ 	if got, err := repo.FindExternalRepo(workspacePath, name); err != nil {
+diff --git a/v2/testtools/files.go b/v2/testtools/files.go
+index 19dff4b..a914e91 100644
+--- a/v2/testtools/files.go
++++ b/v2/testtools/files.go
+@@ -25,6 +25,7 @@ import (
+ 	"os/exec"
+ 	"path"
+ 	"path/filepath"
++	"runtime"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+@@ -86,6 +87,11 @@ func CreateFiles(t *testing.T, files []FileSpec) (dir string, cleanup func()) {
+ 		}
+ 		if f.Symlink != "" {
+ 			if err := os.Symlink(f.Symlink, path); err != nil {
++				os.RemoveAll(dir)
++				if runtime.GOOS == "windows" {
++					// A user needs developer mode or a special right to create one.
++					t.Skipf("symlinks not supported: %v", err)
++				}
+ 				t.Fatal(err)
+ 			}
+ 			continue
