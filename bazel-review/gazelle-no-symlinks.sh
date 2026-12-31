@@ -1,7 +1,8 @@
 # Tests that need symlinks, run by a Windows user who may not create them. Go only, no Bazel.
 set -eu
-patches=$PWD/../bench/bazel-review
-work=/c/pub
+# The workflow turns off path conversion, so go and git need Windows paths.
+patches=$(cygpath -m "$PWD/../bench/bazel-review")
+work=C:/pub
 mkdir -p $work
 cat > $work/setup.ps1 <<'PS'
 $ErrorActionPreference = 'Stop'
@@ -27,8 +28,8 @@ set TEMP=C:\pub\tmp
 set TMP=C:\pub\tmp
 set failed=0
 cd /d C:\pub
-walk.test.exe -test.v -test.run "^TestFollow$" > walk.log 2>&1 || set failed=1
-fetch_repo.test.exe -test.v -test.run "^TestCopyTreeSymlinks$" > fetch_repo.log 2>&1 || set failed=1
+C:\pub\walk.test.exe -test.v -test.run "^TestFollow$" > walk.log 2>&1 || set failed=1
+C:\pub\fetch_repo.test.exe -test.v -test.run "^TestCopyTreeSymlinks$" > fetch_repo.log 2>&1 || set failed=1
 exit /b %failed%
 CMD
 build() {
@@ -36,11 +37,13 @@ build() {
   mkdir $work/tmp
   (cd v2 && go test -c -o $work/walk.test.exe ./walk)
   go test -c -o $work/fetch_repo.test.exe ./cmd/fetch_repo
+  ls $work/walk.test.exe $work/fetch_repo.test.exe
 }
 as_plain_user() {
   code=0
   powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\pub\run.ps1' || code=$?
   cat $work/*.log
+  [ "$(cat $work/*.log | grep -c '^=== RUN')" = 2 ] || { echo "ERROR: the two tests did not run"; exit 1; }
 }
 powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\pub\setup.ps1'
 

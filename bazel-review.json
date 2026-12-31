@@ -1,9 +1,16 @@
 [
  {
-  "name": "rules_flutter runner constraint, ubuntu-24.04",
-  "repo": "aran/rules_flutter",
-  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
-  "script": "rules-flutter-runner-compat",
+  "name": "gazelle tests without symlinks, windows-2022",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-no-symlinks",
+  "os": "windows-2022"
+ },
+ {
+  "name": "gazelle cel-go build files, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-cel-go",
   "os": "ubuntu-24.04"
  }
 ]
