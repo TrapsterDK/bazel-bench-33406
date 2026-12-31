@@ -1,23 +1,9 @@
 [
- {
-  "name": "rules_swift clang runtimes and rules_zig macOS binaries, macos-15",
-  "repo": "bazelbuild/rules_swift",
-  "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
-  "script": "batch20-macos",
-  "os": "macos-15"
- },
- {
-  "name": "rules_swift clang runtimes, ubuntu-24.04",
-  "repo": "bazelbuild/rules_swift",
-  "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
-  "script": "swift-clang-runtimes",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_zig macOS binaries cross-compiled, ubuntu-24.04",
-  "repo": "hermeticbuild/rules_zig",
-  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
-  "script": "zig-macos-binary-bytes",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "macos-15"
+  }
 ]
