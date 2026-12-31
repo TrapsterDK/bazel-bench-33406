@@ -63,8 +63,17 @@ rb_binary(name = "sum", main = "sum.rb", srcs = ["sum.rb"])
 EOF
 }
 a() { (cd "$app" && bazel --output_base=D:/app "$@"); }
+# RubyInstaller first uninstalls the Ruby of the same x.y version that this key
+# names, so a fetch for one output base empties dist/bin in the other.
+forget_ruby() {
+  [[ $ruby != jruby* ]] || return 0
+  powershell -NoProfile -Command \
+    "Remove-Item -Recurse -Verbose -ErrorAction Stop 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RubyInstaller-*'"
+}
 app_bin() {
+  forget_ruby
   a build //:sum
+  forget_ruby
   bin=$(a info bazel-bin 2>/dev/null | tr -d '\r')
   [[ ! -e "$bin/sum.cmd.runfiles/_main/sum.rb" ]] || { echo "WRONG: there is a runfiles tree"; exit 1; }
   grep sum.rb "$bin/sum.cmd.runfiles_manifest" || grep sum.rb "$bin/sum.cmd.runfiles/MANIFEST"
