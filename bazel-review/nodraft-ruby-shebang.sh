@@ -1,7 +1,10 @@
 # The scripts of an installed gem must not name the path of Ruby.
 source "$(dirname "$0")/nodraft/common.sh"
 start() { use "$@"; cd examples/gem; echo "$ruby" >.ruby-version; }
-for ruby in 4.0.7 jruby-10.1.2.0; do
+rubies=(4.0.7 jruby-10.1.2.0)
+# There is no TruffleRuby for Windows.
+[[ $RUNNER_OS == Windows ]] || rubies+=(truffleruby-40.0.0)
+for ruby in "${rubies[@]}"; do
   start ruby-shebang-test
   must_fail 'starts with an absolute path to Ruby' b test --test_output=errors //:gem_install_check_test
   result "$ruby without the change, first line for Ruby" "$(grep -m 1 -E '^#!.*ruby' "$log")"

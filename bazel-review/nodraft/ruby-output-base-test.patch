@@ -1,5 +1,5 @@
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
-index dbbab1ad..044131db 100755
+index dbbab1ad..9025dced 100755
 --- a/examples/gem/reproducible_install_check.sh
 +++ b/examples/gem/reproducible_install_check.sh
 @@ -9,28 +9,22 @@ if [ -z "$bundle" ]; then
@@ -30,9 +30,9 @@ index dbbab1ad..044131db 100755
 -done < <(find -L "$bundle" -name Makefile -path '*/ext/*')
 -
 -# The built extensions must not name the sandbox or the execroot.
-+# The built extensions must not name the sandbox, the execroot or the toolchain. The toolchain can
-+# be in the repo contents cache, where only its dist directory is a known name.
-+paths='/(sandbox|execroot|external)/|/dist/(lib|include)'
++# The built extensions must not name the sandbox, the execroot or the toolchain, whose files are in
++# a dist directory in the output base or the repo contents cache.
++paths='/(sandbox|execroot)/|/dist/(lib|include)'
  while IFS= read -r ext; do
 -    if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
 -        echo "$ext names the sandbox or execroot path:" >&2

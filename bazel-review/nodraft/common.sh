@@ -64,4 +64,12 @@ compare() {
   differ=$(wc -l <"$log" | tr -d ' ')
   result "$name" "$differ of $(find "$one" -type f | wc -l | tr -d ' ') files differ between two output bases"
   sed "s|$one/||; s|$two.*||" "$log" | head -n 15
+  # What is different in the first two extensions.
+  local extensions
+  extensions=$(sed -n "s|^Files $one/\\(.*\\) and $two/.* differ\$|\\1|p" "$log" | grep -E '\.(so|bundle)$' | head -n 2) || true
+  for file in $extensions; do
+    echo "difference in $file:"
+    diff <(strings -a "$one/$file") <(strings -a "$two/$file") | head -n 20 || true
+    [[ ${RUNNER_OS:-} != macOS ]] || diff <(nm -ap "$one/$file"; otool -l "$one/$file") <(nm -ap "$two/$file"; otool -l "$two/$file") | head -n 20 || true
+  done
 }

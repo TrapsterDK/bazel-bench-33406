@@ -1,0 +1,3 @@
+source "$(dirname "$0")/nodraft-ruby-examples.sh"
+example deep_gem 3.3.12 test //...
+(( failed == 0 )) || { echo "WRONG: an example failed"; exit 1; }

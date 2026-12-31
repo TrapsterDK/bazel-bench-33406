@@ -1,0 +1,3 @@
+source "$(dirname "$0")/nodraft-ruby-examples.sh"
+example rails 3.4.11 test //...
+(( failed == 0 )) || { echo "WRONG: an example failed"; exit 1; }
