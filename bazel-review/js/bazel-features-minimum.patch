@@ -1,0 +1,26 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+index 4aac7d64..a8c0d529 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -11,7 +11,7 @@ module(
+ bazel_dep(name = "tar.bzl", version = "0.10.4")
+ bazel_dep(name = "yq.bzl", version = "0.3.4")
+ bazel_dep(name = "jq.bzl", version = "0.4.0")
+-bazel_dep(name = "bazel_features", version = "1.41.0")
++bazel_dep(name = "bazel_features", version = "1.43.0")
+ bazel_dep(name = "bazel_skylib", version = "1.5.0")
+ bazel_dep(name = "platforms", version = "1.0.0")
+ bazel_dep(name = "rules_nodejs", version = "6.7.7")
+diff --git a/npm/private/utils.bzl b/npm/private/utils.bzl
+index 0f0c4ba5..1fda5ca6 100644
+--- a/npm/private/utils.bzl
++++ b/npm/private/utils.bzl
+@@ -4,7 +4,7 @@ load("@bazel_features//:features.bzl", "bazel_features")
+ load("@bazel_lib//lib:repo_utils.bzl", "repo_utils")
+ load("@bazel_skylib//lib:paths.bzl", "paths")
+ 
+-# Bazel 9+ supports target_type="directory" on ctx.actions.symlink which creates
++# Bazel 8.6+ supports target_type="directory" on ctx.actions.symlink which creates
+ # junctions instead of file symlinks on Windows. Without this, Node.js gets EPERM
+ # when traversing symlinks created by declare_symlink on Bazel 8+/Windows.
+ # See https://github.com/bazelbuild/bazel/issues/26701
