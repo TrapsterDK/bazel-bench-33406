@@ -1,9 +1,9 @@
 [
- {
-  "name": "rules_oci #930 8bc7f21 copies blobs on Windows, windows-2022",
-  "repo": "bazel-contrib/rules_oci",
-  "base": "35ddf5c9e6e889dcae35d6d410a106d82ef2e095",
-  "script": "oci-windows-exec-copy",
-  "os": "windows-2022"
- }
+  {
+    "name": "dotnet-web-framework-assets Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-web-framework-assets",
+    "os": "ubuntu-24.04"
+  }
 ]

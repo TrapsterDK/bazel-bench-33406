@@ -1,17 +1,19 @@
 diff --git a/dotnet/private/BUILD.bazel b/dotnet/private/BUILD.bazel
-index 57136ae..b6c7828 100644
+index 57136ae..932c955 100644
 --- a/dotnet/private/BUILD.bazel
 +++ b/dotnet/private/BUILD.bazel
-@@ -216,6 +216,32 @@ filegroup(
+@@ -216,6 +216,34 @@ filegroup(
      }.items()
  ]
  
 +# The pack with `blazor.webassembly.js`. From .NET 11 the application's own
-+# Microsoft.AspNetCore.Components.WebAssembly package has that script.
++# Microsoft.AspNetCore.Components.WebAssembly package has that script. .NET 11
++# needs its own branch, as it also matches `tfm_net10.0`.
 +alias(
 +    name = "wasm_starter_assets",
 +    actual = select({
 +        "//dotnet:tfm_net10.0": ":internal_assets",
++        "//dotnet:tfm_net11.0": ":no_pack",
 +        "//conditions:default": ":no_pack",
 +    }),
 +    tags = ["manual"],
