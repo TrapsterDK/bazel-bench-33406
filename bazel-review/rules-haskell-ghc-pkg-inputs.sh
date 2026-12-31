@@ -1,13 +1,12 @@
 # Runs the actions that call ghc-pkg with nothing but their listed inputs, as remote execution does,
-# and measures what the longer list costs.
+# and on Linux measures what the longer list costs.
 set -eu
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-ghc-pkg-inputs
 new_test=//tests/library-with-cbits:ghc-pkg-inputs-test
 must_fail "new test without the fix" 'settings' test $flags --test_output=errors $new_test
 
-if [ "$config" = linux-bindist ]; then
-  cat > "$temp/only-inputs.py" <<'PY'
+cat > "$temp/only-inputs.py" <<'PY'
 """Runs the actions of an aquery in directories that only have their inputs."""
 import json
 import os
@@ -57,26 +56,50 @@ for number, action in enumerate(graph["actions"]):
     for output in outputs:
         os.makedirs(os.path.dirname(output), exist_ok=True)
     env = {v["key"]: v.get("value", "") for v in action.get("environmentVariables", [])}
-    run = subprocess.run(action["arguments"], cwd=root, env=env, capture_output=True, text=True)
+    if os.name == "nt":  # Bazel adds these itself.
+        env = {k: os.environ[k] for k in ("SYSTEMROOT", "SYSTEMDRIVE", "TEMP", "TMP") if k in os.environ} | env
+    program, *arguments = action["arguments"]
+    if not os.path.isabs(program):  # Windows would look for it in the current directory.
+        program = os.path.normpath(os.path.join(root, program))
+    run = subprocess.run([program, *arguments], cwd=root, env=env, capture_output=True, text=True)
     written = all(os.path.exists(o) and os.path.getsize(o) for o in outputs)
     print(f"{action['mnemonic']}: {len(files)} inputs, exit {run.returncode}, output {'written' if written else 'missing'}")
     print(run.stderr[:600], file=sys.stderr)
 PY
-  # In 9.10 bin/ghc-pkg of the bindist is the program. In 9.6 it is a script with the absolute path of
-  # the installed GHC, so it can't run anywhere else, whatever the inputs are.
-  only_inputs() {
-    GHC_VERSION=9.10.3 bazel build $flags --noenable_bzlmod //tests/library-with-cbits:library-with-cbits > "$temp/log" 2>&1 || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
-    GHC_VERSION=9.10.3 bazel aquery $flags --noenable_bzlmod --output=jsonproto 'mnemonic("HaskellPackageDatabaseDump|HaskellRegisterPackage", @rules_haskell_ghc_linux_amd64//:toolchain-impl + //tests/library-with-cbits:library-with-cbits)' > "$temp/aquery.json" 2> "$temp/log" || { tail -40 "$temp/log" >&2; echo "aquery failed"; return; }
-    rm -rf "$temp/work"
-    python3 "$temp/only-inputs.py" "$temp/aquery.json" "$(bazel info $flags --noenable_bzlmod output_base 2> /dev/null)" "$(bazel info $flags --noenable_bzlmod execution_root 2> /dev/null)" "$temp/work" > "$temp/only" || { echo "script failed"; return; }
-    cat "$temp/only" >&2
-    sed -E 's/: [0-9]+ inputs//; s/exit [1-9][0-9]*/failed/' "$temp/only" | sort -u | tr '\n' ';'
-  }
-  result "only listed inputs, without the fix" "$(only_inputs)" "HaskellPackageDatabaseDump, failed, output missing;HaskellRegisterPackage, failed, output missing;"
-  with_fix
-  result "only listed inputs, with the fix" "$(only_inputs)" "HaskellPackageDatabaseDump, exit 0, output written;HaskellRegisterPackage, exit 0, output written;"
+# In 9.10 bin/ghc-pkg of the bindist is the program. In 9.6 on Linux and macOS it is a script with the
+# absolute path of the installed GHC, so it can't run anywhere else, whatever the inputs are. The CI uses
+# 9.10 without bzlmod. On Windows ghc-pkg.exe of 9.6 is the program, and the CI uses bzlmod there.
+if [ "$config" = windows-bindist ]; then
+  only_flags=$flags
+  prefix='.*~'
+  python=python
+else
+  only_flags="$flags --noenable_bzlmod"
+  prefix=
+  export GHC_VERSION=9.10.3
+  python=python3
+fi
+target=//tests/library-with-cbits:library-with-cbits
+only_inputs() {
+  local base root ghc
+  bazel $startup build $only_flags $target > "$temp/log" 2>&1 || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
+  base=$(bazel $startup info $only_flags output_base 2> /dev/null | tr -d '\r')
+  root=$(bazel $startup info $only_flags execution_root 2> /dev/null | tr -d '\r')
+  ghc=$(ls "$base/external" | grep -E "^${prefix}rules_haskell_ghc_(linux|darwin|windows)_(amd64|arm64)\$" | head -1)
+  echo "GHC repository: $ghc" >&2
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' bazel $startup aquery $only_flags --output=jsonproto "mnemonic(\"HaskellPackageDatabaseDump|HaskellRegisterPackage\", @@$ghc//:toolchain-impl + $target)" > "$temp/aquery.json" 2> "$temp/log" || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "aquery failed"; return; }
   rm -rf "$temp/work"
+  $python "$temp/only-inputs.py" "$temp/aquery.json" "$base" "$root" "$temp/work" > "$temp/only" || { echo "script failed"; return; }
+  tr -d '\r' < "$temp/only" | sed "s/^/INPUTS $1: /" >&2
+  tr -d '\r' < "$temp/only" | sed -E 's/: [0-9]+ inputs//; s/exit -?[1-9][0-9]*/failed/' | sort -u | tr '\n' ';'
+}
+result "only listed inputs, without the fix" "$(only_inputs "without the fix")" "HaskellPackageDatabaseDump, failed, output missing;HaskellRegisterPackage, failed, output missing;"
+with_fix
+result "only listed inputs, with the fix" "$(only_inputs "with the fix")" "HaskellPackageDatabaseDump, exit 0, output written;HaskellRegisterPackage, exit 0, output written;"
+rm -rf "$temp/work"
+unset GHC_VERSION
 
+if [ "$config" = linux-bindist ]; then
   bazel build $flags //tests/library-with-cbits:library-with-cbits > /dev/null 2>&1
   echo "bin/ghc-pkg of GHC 9.6.7:"
   head -c 600 "$(bazel info $flags output_base 2> /dev/null)/external/rules_haskell~~haskell_toolchains~rules_haskell_ghc_linux_amd64/bin/ghc-pkg" | tr -d '\0' || true
@@ -133,8 +156,6 @@ PY
     cost "with the fix, round $round"
   done
   rm -r tests/register_cost
-else
-  with_fix
 fi
 must_pass "new test with the fix" test $flags --test_output=errors $new_test
 all_tests //tests/library-with-cbits/... //tests/binary-with-lib/... //tests/library-deps/... //tests/binary-simple/... //tests/haskell_cabal_package/... //tests/package-reexport/...

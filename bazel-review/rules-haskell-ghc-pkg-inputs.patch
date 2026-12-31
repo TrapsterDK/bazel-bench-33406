@@ -1,5 +1,5 @@
 diff --git a/haskell/toolchain.bzl b/haskell/toolchain.bzl
-index 2e10f828..6914c272 100644
+index 2e10f828..51e80aa3 100644
 --- a/haskell/toolchain.bzl
 +++ b/haskell/toolchain.bzl
 @@ -166,7 +166,6 @@ default_tools_config = struct(
@@ -10,13 +10,20 @@ index 2e10f828..6914c272 100644
  
      # for cross compiling we will pass ghc a cross compiling cc_toolchain,
      # and not one targeting the exec platform.
-@@ -405,11 +404,14 @@ def _haskell_toolchain_impl(ctx):
+@@ -405,11 +404,21 @@ def _haskell_toolchain_impl(ctx):
  
      # Get the versions of every prebuilt package.
      ghc_pkg = tools_struct_args["ghc_pkg"]
 +
-+    # ghc-pkg loads shared libraries and the global package database of GHC.
-+    tools_for_ghc_pkg = depset(ctx.files.tools + libdir)
++    # ghc-pkg only needs these files of the libdir. The rest is thousands of
++    # files, and every library has an action that runs ghc-pkg.
++    tools_for_ghc_pkg = ctx.files.tools if ctx.attr.asterius_binaries else [
++        file
++        for file in libdir
++        if file.basename == "settings" or
++           file.dirname.endswith("/package.conf.d") or
++           get_lib_extension(file).split(".")[0] in ["dylib", "so"]
++    ]
      pkgdb_file = ctx.actions.declare_file("ghc-global-pkgdb")
      ctx.actions.run_shell(
          inputs = [ghc_pkg],
@@ -26,7 +33,7 @@ index 2e10f828..6914c272 100644
          mnemonic = "HaskellPackageDatabaseDump",
          command = "{ghc_pkg} dump --global > {output}".format(
              ghc_pkg = ghc_pkg.path,
-@@ -435,14 +437,14 @@ def _haskell_toolchain_impl(ctx):
+@@ -435,14 +444,14 @@ def _haskell_toolchain_impl(ctx):
              exec_cc_toolchain = ctx.attr._exec_cc_toolchain[cc_common.CcToolchainInfo],
              posix_toolchain = ctx.attr._exec_posix_toolchain[platform_common.ToolchainInfo],
              node_toolchain = ctx.attr._exec_nodejs_toolchain[platform_common.ToolchainInfo],
@@ -44,10 +51,10 @@ index 2e10f828..6914c272 100644
              supports_haddock = default_tools_config.supports_haddock,
          )
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..85993f17 100644
+index 22ad87f1..507a56ee 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -33,3 +33,20 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+@@ -33,3 +33,23 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
          ),
      },
  )
@@ -55,15 +62,18 @@ index 22ad87f1..85993f17 100644
 +def _ghc_pkg_inputs_test_impl(ctx):
 +    env = analysistest.begin(ctx)
 +
-+    # The settings file stands for all files in the libdir of GHC. It is not
-+    # an input of any action when GHC is installed globally.
-+    settings = {
-+        action.mnemonic: [file.path for file in action.inputs.to_list() if file.basename == "settings"]
++    # No action has these files as inputs when GHC is installed globally.
++    libdir_files = {
++        action.mnemonic: [
++            file.path
++            for file in action.inputs.to_list()
++            if file.basename == "settings" or file.path.endswith("/package.conf.d/package.cache")
++        ]
 +        for action in analysistest.target_actions(env)
 +        if action.mnemonic.startswith("HaskellBuildLibrary") or action.mnemonic == "HaskellRegisterPackage"
 +    }
-+    registered = settings.pop("HaskellRegisterPackage")
-+    asserts.equals(env, settings.values(), [registered])
++    registered = libdir_files.pop("HaskellRegisterPackage")
++    asserts.equals(env, libdir_files.values(), [registered])
 +
 +    return analysistest.end(env)
 +

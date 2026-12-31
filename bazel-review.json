@@ -1,5 +1,23 @@
 [
- {"name": "hard link limit, typed error on master, ubuntu", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "ubuntu-24.04"},
- {"name": "hard link limit, typed error on master, windows", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "windows-2022"},
- {"name": "hard link limit, typed error on the hard link strategy, windows", "repo": "devhusdk/bazel", "base": "53ea36eb7bc90e10803b07692f1e40e7cc2ecada", "script": "hardlink-limit-fix", "os": "windows-2022"}
+ {
+  "name": "rules_haskell inputs of ghc-pkg, linux",
+  "repo": "tweag/rules_haskell",
+  "base": "4a7c826a71e62169504426aece2486c47363430b",
+  "script": "rules-haskell-ghc-pkg-inputs",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_haskell inputs of ghc-pkg, macos",
+  "repo": "tweag/rules_haskell",
+  "base": "4a7c826a71e62169504426aece2486c47363430b",
+  "script": "rules-haskell-ghc-pkg-inputs",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_haskell inputs of ghc-pkg, windows",
+  "repo": "tweag/rules_haskell",
+  "base": "4a7c826a71e62169504426aece2486c47363430b",
+  "script": "rules-haskell-ghc-pkg-inputs",
+  "os": "windows-2022"
+ }
 ]

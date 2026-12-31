@@ -5,14 +5,10 @@ set -eu
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-link-compiler-flags
 new_test=//tests/binary-simple:link-compiler-flags-test
+must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
 if [ "$config" = windows-bindist ]; then
-  # GHC's own mingw toolchain may have no C flags, and then there is nothing to compare.
-  run_bazel test $flags --test_output=errors $new_test
-  grep -E 'but got' "$temp/log" | cut -c1-500 || true
-  echo "RESULT new test without the fix: exit $rc"
   with_fix
 else
-  must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
   must_pass "binary with the normal compiler, without the fix" build $flags //tests/binary-simple:binary-simple
   cat > "$temp/strict-cc" <<CC
 #!/bin/bash
