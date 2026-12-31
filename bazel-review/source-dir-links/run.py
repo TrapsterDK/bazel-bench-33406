@@ -1,9 +1,10 @@
 """Compares two Bazel binaries on path mapped actions that take whole source directories.
 
-Usage: python run.py BASE FIX OUTPUT_BASE [--pairs=5]
+Usage: python run.py BASE FIX OUTPUT_BASE [--pairs=5] [--cases=synthetic,rust]
 
-Prints PASS or FAIL per case and adds it to summary.md in the current directory. Fails itself only
-if a measurement is invalid.
+Builds each case once with BASE first, whose failure is an error of the benchmark. Prints PASS or
+FAIL per case and adds it to summary.md in the current directory. Fails itself only if a measurement
+is invalid.
 """
 
 import argparse
@@ -53,6 +54,10 @@ class Invalid(Exception):
     pass
 
 
+class BuildFailed(Exception):
+    pass
+
+
 class Bazel:
     def __init__(self, name, binary, workspace, output_base):
         self.name = name
@@ -71,7 +76,7 @@ class Bazel:
             print(result.stderr[-8000:], flush=True)
             if left:
                 time.sleep(20)
-        raise Invalid(f"{self.name}: bazel {command} failed with {result.returncode}")
+        raise BuildFailed(f"{self.name}: bazel {command} failed with {result.returncode}")
 
 
 def machine_cpu():
@@ -194,6 +199,17 @@ def check_staging(bazel, output_base, linked):
     bazel("shutdown")
 
 
+def check_cases(bazel, cases):
+    """Builds every case with the unpatched binary, so that a broken setup isn't blamed on the change."""
+    for case in cases:
+        bazel("clean")
+        try:
+            bazel("build", CASES[case]["target"])
+        except BuildFailed as error:
+            raise Invalid(f"benchmark error, the {case} case is broken without the change: {error}") from error
+    bazel("shutdown")
+
+
 def measure(bazel, case, output_base, profile):
     bazel("clean")
     if CASES[case]["prepare"]:
@@ -299,6 +315,7 @@ def main():
     parser.add_argument("fix")
     parser.add_argument("output_base", type=pathlib.Path)
     parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("--cases", type=lambda names: names.split(","), default=list(CASES))
     args = parser.parse_args()
     output_base = args.output_base.resolve()
     workspace = output_base.with_name(output_base.name + "-workspace")
@@ -310,10 +327,11 @@ def main():
         side("build", "--nobuild", "//...", tries=5)
         side("shutdown")
     sources = source_state(workspace, output_base)
+    check_cases(sides[0], args.cases)
     for side in sides:
         check_staging(side, output_base, linked=side.name == "fix")
 
-    for case in CASES:
+    for case in args.cases:
         runs = collections.defaultdict(list)
         touched = []
         # The first pair fills the caches of the system and is not counted.
@@ -340,3 +358,5 @@ if __name__ == "__main__":
         main()
     except Invalid as error:
         sys.exit(f"invalid measurement: {error}")
+    except BuildFailed as error:
+        sys.exit(f"build failed: {error}")

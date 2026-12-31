@@ -1,13 +1,15 @@
 # Compares the hardlink-sandbox strategy with and without fix.patch, one job per row of
-# source-dir-links.json. A push that changes that file or this one starts a run.
+# source-dir-links.json. A push that changes that file starts a run. "cases" chooses the cases, and
+# "binaries_run" takes the binaries from an earlier run instead of building them.
 name: source-dir-links
 
 on:
   push:
     branches: [platform-runs]
-    paths: [source-dir-links.json, .github/workflows/source-dir-links.yml]
+    paths: [source-dir-links.json]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -15,16 +17,46 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       runs: ${{ steps.runs.outputs.runs }}
+      build: ${{ steps.runs.outputs.build }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: python3 bazel-review/source-dir-links/selftest.py
       - id: runs
-        run: echo "runs=$(jq -c . source-dir-links.json)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "runs=$(jq -c . source-dir-links.json)" >> "$GITHUB_OUTPUT"
+          echo "build=$(jq 'any(.binaries_run == null)' source-dir-links.json)" >> "$GITHUB_OUTPUT"
+      - name: Check that earlier binaries have the same patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for run in $(jq '.[].binaries_run // empty' source-dir-links.json | sort -u); do
+            commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)
+            git fetch --depth=1 origin "$commit"
+            git diff --exit-code "$commit" HEAD -- 'bazel-review/source-dir-links/*.patch'
+          done
+
+  # A released Bazel in a sandbox shows what the BUILD files of the crates forget to declare.
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      USE_BAZEL_VERSION: 9.4.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: bazelbuild/setup-bazelisk@v3
+      - run: dpkg -s libssl-dev > /dev/null || { sudo apt-get update; sudo apt-get install -y libssl-dev; }
+      - working-directory: bazel-review/source-dir-links/workspace
+        run: |
+          bazel --ignore_all_rc_files build --spawn_strategy=processwrapper-sandbox --keep_going \
+            --verbose_failures --color=no --curses=no //:crates
 
   build:
     needs: setup
+    if: ${{ needs.setup.outputs.build == 'true' }}
     name: build ${{ matrix.arch }}
     # 10.0.0rc5 builds with the Visual Studio that this image has. Later commits download Microsoft's
     # compiler and SDK, which needs their license to be accepted.
@@ -79,8 +111,8 @@ jobs:
           retention-days: 3
 
   measure:
-    needs: [setup, build]
-    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    needs: [setup, crates, build]
+    if: ${{ !cancelled() && needs.setup.result == 'success' && needs.crates.result == 'success' }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
@@ -97,15 +129,17 @@ jobs:
         with:
           name: source-dir-links-${{ matrix.arch }}
           path: binaries
+          run-id: ${{ matrix.binaries_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Measure
         shell: bash
         run: |
           set -o pipefail
-          nproc; df -h C:/
+          nproc; df -h C:/; sha256sum binaries/*.exe
           export PYTHONUTF8=1
           export BAZEL_SH='C:\Program Files\Git\bin\bash.exe'
           python bazel-review/source-dir-links/run.py binaries/base.exe binaries/fix.exe C:/m \
-            --pairs=${{ matrix.pairs }} | tee result.txt
+            --pairs=${{ matrix.pairs }} --cases=${{ matrix.cases }} | tee result.txt
       - name: Show the summary
         if: ${{ !cancelled() }}
         shell: bash

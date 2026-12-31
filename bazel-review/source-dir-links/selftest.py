@@ -30,6 +30,8 @@ elif args[0] == "info":
 elif args[0] == "build" and "--nobuild" in args:
     crate.mkdir(parents=True, exist_ok=True)
     (crate / "a.h").write_text("a")
+elif args[0] == "build" and (fault == "broken" or fix and fault == "broken by the change"):
+    sys.exit(1)
 elif args[0] == "build":
     if "--sandbox_debug" in args:
         kept = base / "sandbox/hardlink-sandbox/1/execroot/_main/synthetic/small"
@@ -60,14 +62,14 @@ elif args[0] == "build":
 
 
 class SelfTest(unittest.TestCase):
-    def drive(self, fault=""):
+    def drive(self, fault="", *flags):
         with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory):
             for name in ("base", "fix"):
                 pathlib.Path(name).write_text(STUB.format(python=sys.executable))
                 os.chmod(name, 0o755)
             output = io.StringIO()
             with (mock.patch.dict(os.environ, FAULT=fault),
-                  mock.patch.object(sys, "argv", ["run.py", "base", "fix", "m", "--pairs=2"]),
+                  mock.patch.object(sys, "argv", ["run.py", "base", "fix", "m", "--pairs=2", *flags]),
                   mock.patch.object(run, "machine_cpu", lambda: 0.0),
                   mock.patch.object(run, "write_sources", functools.partial(run.write_sources, files=2)),
                   contextlib.redirect_stdout(output)):
@@ -88,6 +90,17 @@ class SelfTest(unittest.TestCase):
         self.assertIn("staging +75.0% less", summary)
         self.assertIn("| sandbox.createInputs, sum of slots, s | 8.00 | 2.00 |", summary)
         self.assertIn("1 of them ignored since they also differ between builds without the change: time", summary)
+
+    def test_one_case(self):
+        summary = self.drive("", "--cases=rust")
+        self.assertIn("## rust: PASS", summary)
+        self.assertNotIn("synthetic", summary)
+
+    def test_broken_build(self):
+        with self.assertRaisesRegex(run.Invalid, "benchmark error, the synthetic case is broken without"):
+            self.drive("broken")
+        with self.assertRaisesRegex(run.BuildFailed, "fix: bazel build failed"):
+            self.drive("broken by the change")
 
     def test_staging(self):
         self.fails("staging", "staging fell by less than 40%")

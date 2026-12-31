@@ -1,3 +1,5 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
 filegroup(
     name = "crates",
     srcs = [
@@ -9,4 +11,12 @@ filegroup(
         "@openssl-src",
         "@zstd-sys",
     ],
+)
+
+# libssh2-sys only calls init() of this crate, outside Windows.
+rust_library(
+    name = "openssl_sys",
+    srcs = ["openssl_sys.rs"],
+    edition = "2021",
+    visibility = ["//visibility:public"],
 )
