@@ -16,10 +16,10 @@ index f6fc5621..9917a8fe 100644
      srcs = ["testmain_without_exit_test.go"],
 diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
 new file mode 100644
-index 00000000..c701b967
+index 00000000..95c3f0dc
 --- /dev/null
 +++ b/tests/core/go_test/empty_test.go
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,113 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -58,6 +58,14 @@ index 00000000..c701b967
 +go_test(
 +    name = "excluded_file_test",
 +    srcs = ["excluded_file_test.go"],
++)
++
++go_test(
++    name = "other_platform_test",
++    srcs = select({
++        "@platforms//cpu:s390x": ["no_function_test.go"],
++        "//conditions:default": [],
++    }),
 +)
 +
 +go_test(
@@ -118,7 +126,7 @@ index 00000000..c701b967
 +
 +func TestNotEmptyPasses(t *testing.T) {
 +	// The second shard of one_test has nothing to run.
-+	if err := bazel_testing.RunBazel("test", "//:benchmark_test", "//:excluded_file_test", "//:one_test"); err != nil {
++	if err := bazel_testing.RunBazel("test", "//:benchmark_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test"); err != nil {
 +		t.Error(err)
 +	}
 +	if err := bazel_testing.RunBazel("test", "--test_filter=NoSuchTest", "//:one_test"); err != nil {

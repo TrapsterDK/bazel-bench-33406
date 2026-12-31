@@ -1,5 +1,5 @@
 diff --git a/go/private/actions/stdlib.bzl b/go/private/actions/stdlib.bzl
-index c45f884f..350a6a85 100644
+index c45f884f..a1363d1d 100644
 --- a/go/private/actions/stdlib.bzl
 +++ b/go/private/actions/stdlib.bzl
 @@ -33,6 +33,9 @@ load(
@@ -12,25 +12,7 @@ index c45f884f..350a6a85 100644
  def emit_stdlib(go):
      """Returns a standard library for the target configuration.
  
-@@ -71,15 +74,11 @@ def _build_stdlib_list_json(go):
-         arguments = [args],
-         env = _build_env(go),
-         toolchain = GO_TOOLCHAIN_LABEL,
--        execution_requirements = _stdlib_execution_requirements(go),
-+        # With cgo, the environment names output directories, which Bazel can't map.
-+        execution_requirements = SUPPORTS_PATH_MAPPING_REQUIREMENT if go.mode.pure else {},
-     )
-     return out, cache_dir
- 
--def _stdlib_execution_requirements(go):
--    # Non-pure stdlib actions run cgo and pass C toolchain paths through
--    # CGO_CFLAGS/CGO_LDFLAGS. Bazel does not path-map environment values.
--    return SUPPORTS_PATH_MAPPING_REQUIREMENT if go.mode.pure else {}
--
- def _build_env(go):
-     env = go.env
- 
-@@ -113,6 +112,20 @@ def _build_stdlib(go):
+@@ -113,6 +116,20 @@ def _build_stdlib(go):
      pkg = go.declare_directory(go, path = "pkg")
      args = go.builder_args(go, "stdlib")
  
@@ -51,7 +33,7 @@ index c45f884f..350a6a85 100644
      # Use a file rather than pkg.dirname as the latter is just a string and thus
      # not subject to path mapping.
      args.add_all("-out", [pkg], map_each = _dirname, expand_directories = False)
-@@ -154,9 +167,9 @@ def _build_stdlib(go):
+@@ -154,9 +171,9 @@ def _build_stdlib(go):
          mnemonic = "GoStdlib",
          executable = go.toolchain._builder,
          arguments = [args],

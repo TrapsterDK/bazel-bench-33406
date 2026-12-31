@@ -1,59 +1,58 @@
 diff --git a/go/tools/builders/generate_test_main.go b/go/tools/builders/generate_test_main.go
-index 0b422a79..a75ca423 100644
+index 0b422a79..2632c9ac 100644
 --- a/go/tools/builders/generate_test_main.go
 +++ b/go/tools/builders/generate_test_main.go
-@@ -38,6 +38,7 @@ import (
- 	"go/parser"
- 	"go/token"
- 	"os"
-+	"slices"
- 	"sort"
- 	"strings"
- 	"text/template"
-@@ -72,6 +73,14 @@ type Cases struct {
+@@ -72,6 +72,14 @@ type Cases struct {
  	Covered     string
  	CoverFormat string
  	Pkgname     string
 +
-+	HasExcludedTestFile bool
++	HasAllTestFiles bool
 +}
 +
-+// Empty returns whether there is nothing to run on any platform. A TestMain may
-+// do its own checks, and an excluded file may have tests for another platform.
++// Empty returns whether the test files contain nothing to run. A TestMain may
++// do its own checks, and missing test files may be for another platform.
 +func (c *Cases) Empty() bool {
-+	return !c.HasExcludedTestFile && c.TestMain == "" && len(c.Tests)+len(c.Benchmarks)+len(c.FuzzTargets)+len(c.Examples) == 0
++	return c.HasAllTestFiles && c.TestMain == "" && len(c.Tests)+len(c.Benchmarks)+len(c.FuzzTargets)+len(c.Examples) == 0
  }
  
  const testMainTpl = `
-@@ -210,6 +219,10 @@ func main() {
+@@ -210,6 +218,10 @@ func main() {
  		os.Exit(exitCode)
  	}
  
 +	{{if .Empty}}
-+	log.Fatal("no tests, benchmarks, fuzz targets or examples with output in the sources of this go_test")
++	log.Fatal("no tests, benchmarks, fuzz targets or examples with output in the test files of this go_test")
 +	{{end}}
 +
  	{{if ne .CoverMode ""}}
  		testdeps.CoverMode = "{{ .CoverMode }}"
  		testdeps.Covered = "{{ .Covered }}"
-@@ -338,6 +351,11 @@ func genTestMain(args []string) error {
+@@ -338,6 +350,18 @@ func genTestMain(args []string) error {
  	}
  	goSrcs := filteredSrcs.goSrcs
  
-+	hasExcludedTestFile := slices.ContainsFunc(sourceList, func(name string) bool {
-+		return strings.HasSuffix(name, "_test.go") &&
-+			!slices.ContainsFunc(goSrcs, func(src fileInfo) bool { return src.filename == name })
-+	})
++	testFiles, includedTestFiles := 0, 0
++	for _, name := range sourceList {
++		if strings.HasSuffix(name, "_test.go") {
++			testFiles++
++		}
++	}
++	for _, src := range goSrcs {
++		if strings.HasSuffix(src.filename, "_test.go") {
++			includedTestFiles++
++		}
++	}
 +
  	outFile := os.Stdout
  	if *out != "" {
  		var err error
-@@ -352,6 +370,8 @@ func genTestMain(args []string) error {
+@@ -352,6 +376,8 @@ func genTestMain(args []string) error {
  		CoverFormat: *coverFormat,
  		CoverMode:   *coverMode,
  		Pkgname:     *pkgname,
 +
-+		HasExcludedTestFile: hasExcludedTestFile,
++		HasAllTestFiles: testFiles > 0 && includedTestFiles == testFiles,
  	}
  
  	testFileSet := token.NewFileSet()
@@ -70,31 +69,6 @@ index 7e9cc8a0..51b098cb 100644
 +
 +// Test passes if it compiles.
 +func Test(t *testing.T) {}
-diff --git a/tests/core/coverage/coverage_test.go b/tests/core/coverage/coverage_test.go
-index 503581ad..fdf007f9 100644
---- a/tests/core/coverage/coverage_test.go
-+++ b/tests/core/coverage/coverage_test.go
-@@ -89,6 +89,7 @@ go_library(
- 
- go_test(
- 	name = "d_test",
-+	srcs = ["d_test.go"],
- 	embed = [":d"],
- )
- 
-@@ -207,6 +208,12 @@ package lzma
- 
- // ntz32Const is used by the functions NTZ and NLZ.
- const ntz32Const = 0x04d7651f
-+-- d_test.go --
-+package lzma
-+
-+import "testing"
-+
-+func Test(t *testing.T) {}
- -- panicking.go --
- package panicking
- 
 diff --git a/tests/core/coverage/issue3017_test.go b/tests/core/coverage/issue3017_test.go
 index e2786e1f..435a6e77 100644
 --- a/tests/core/coverage/issue3017_test.go
@@ -159,7 +133,7 @@ index 55c21f80..c3ebf68b 100644
 +
 +func TestInternal(t *testing.T) {}
 diff --git a/tests/core/go_test/README.rst b/tests/core/go_test/README.rst
-index b621c1c0..a2cd1a8d 100644
+index b621c1c0..d05351f3 100644
 --- a/tests/core/go_test/README.rst
 +++ b/tests/core/go_test/README.rst
 @@ -50,6 +50,12 @@ only_testmain_test
@@ -169,8 +143,8 @@ index b621c1c0..a2cd1a8d 100644
 +empty_test
 +----------
 +Checks that a `go_test`_ without anything to run fails, and that an empty shard,
-+a filter without a match, a target with only benchmarks and one whose test file
-+is excluded by a build constraint pass.
++a filter without a match, a target with only benchmarks and targets whose test
++files are for another platform pass.
 +
  external_importmap_test
  ----------------------
