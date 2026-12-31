@@ -1,16 +1,16 @@
 [
   {
-    "name": "contents cache read-only and shared entries, windows",
+    "name": "aquery param files, windows",
     "repo": "TrapsterDK/bazel",
-    "base": "b889f8f9cef42c4dd83d2b0e3b49de6ab897b14c",
-    "script": "contents-cache-windows-vendor",
+    "base": "709460eb939869a6b126278123c416b3d23d8047",
+    "script": "aquery-param-files-windows",
     "os": "windows-2022"
   },
   {
-    "name": "contents cache read-only and shared entries, macos",
+    "name": "aquery param files, macos",
     "repo": "TrapsterDK/bazel",
-    "base": "974c4a51666cc3ea96b8ba2b88ab396feedee956",
-    "script": "contents-cache-macos-vendor",
+    "base": "4fc9b9b5ea29271f22273b0dfb3ae67e2378ef98",
+    "script": "aquery-param-files-macos",
     "os": "macos-15"
   }
 ]
