@@ -1,5 +1,5 @@
 diff --git a/tests/core/go_test/BUILD.bazel b/tests/core/go_test/BUILD.bazel
-index f6fc5621..9917a8fe 100644
+index 64f9bd27..8df238da 100644
 --- a/tests/core/go_test/BUILD.bazel
 +++ b/tests/core/go_test/BUILD.bazel
 @@ -251,6 +251,11 @@ go_test(
@@ -16,10 +16,10 @@ index f6fc5621..9917a8fe 100644
      srcs = ["testmain_without_exit_test.go"],
 diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
 new file mode 100644
-index 00000000..06b7b0e1
+index 00000000..32de3c2c
 --- /dev/null
 +++ b/tests/core/go_test/empty_test.go
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,141 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -74,6 +74,11 @@ index 00000000..06b7b0e1
 +)
 +
 +go_test(
++    name = "dot_import_test",
++    srcs = ["dot_import_test.go"],
++)
++
++go_test(
 +    name = "example_test",
 +    srcs = ["example_test.go"],
 +)
@@ -92,6 +97,11 @@ index 00000000..06b7b0e1
 +// Not a test, since the name doesn't start with "Test".
 +func testSomething(t *testing.T) {}
 +
++type T struct{}
++
++// Not a test, since T is not testing.T.
++func TestLocalType(t *T) {}
++
 +-- excluded_file_test.go --
 +//go:build never
 +
@@ -107,6 +117,13 @@ index 00000000..06b7b0e1
 +import "testing"
 +
 +func Benchmark(b *testing.B) {}
++
++-- dot_import_test.go --
++package dot_import
++
++import . "testing"
++
++func Test(t *T) {}
 +
 +-- example_test.go --
 +package example
@@ -137,7 +154,7 @@ index 00000000..06b7b0e1
 +
 +func TestNotEmptyPasses(t *testing.T) {
 +	// The second shard of one_test has nothing to run.
-+	if err := bazel_testing.RunBazel("test", "//:benchmark_test", "//:example_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test"); err != nil {
++	if err := bazel_testing.RunBazel("test", "//:benchmark_test", "//:dot_import_test", "//:example_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test"); err != nil {
 +		t.Error(err)
 +	}
 +	if err := bazel_testing.RunBazel("test", "--test_filter=NoSuchTest", "//:one_test"); err != nil {
