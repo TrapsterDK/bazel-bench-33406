@@ -8,6 +8,15 @@ if [[ $RUNNER_OS == Windows ]]; then
   flags+=(--enable_runfiles --lockfile_mode=update)
 fi
 
+# rules_js links packages as directories only if bazel_features says that Bazel can. Before 1.43.0 it
+# says so for Bazel 9 only, and Bazel 8 on Windows then makes file links to later directories.
+workspace() {
+  cd e2e/coverage
+  if [[ $RUNNER_OS == Windows ]]; then
+    printf '\nbazel_dep(name = "bazel_features", version = "1.43.0")\n' >>MODULE.bazel
+  fi
+}
+
 executed() {
   tr -d '\r' <"bazel-testlogs/$1/coverage.dat" >report.txt
   cat report.txt
@@ -15,13 +24,13 @@ executed() {
 }
 
 use coverage-alias-imports.test
-cd e2e/coverage
+workspace
 must_fail 'same module' b coverage "${flags[@]}" //:cov_jest_alias
 must_pass b coverage "${flags[@]}" //:cov_jest_linked
 must_fail 'linked\(\) not reported' executed cov_jest_linked linked
 
 use coverage-alias-imports
-cd e2e/coverage
+workspace
 must_pass b coverage "${flags[@]}" //:cov_jest_alias //:cov_jest_linked
 must_pass executed cov_jest_alias foobar
 must_pass executed cov_jest_linked linked
