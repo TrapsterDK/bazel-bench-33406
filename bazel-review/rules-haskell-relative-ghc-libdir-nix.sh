@@ -17,13 +17,15 @@ status=0
 result() { echo "RESULT $1: $2"; [ "$2" = "$3" ] || status=1; }
 run() {
   rc=0
-  bazel test $flags "$@" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+  bazel ${command:-test} $flags "$@" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
   tail -60 "$RUNNER_TEMP/log" | cut -c1-600
 }
 run "$package/..."
 result "new tests" "exit $rc" "exit 0"
 run -c dbg --build_tag_filters=$filter --test_tag_filters=$filter "$package/..."
 result "new tests with profiling" "exit $rc" "exit 0"
+command=coverage run "$package/..."
+result "new tests with coverage" "exit $rc" "exit 0"
 git -C .. apply "$OLD_TESTS"
 run "$package/..."
 result "first version of the tests" "exit $rc" "exit 0"

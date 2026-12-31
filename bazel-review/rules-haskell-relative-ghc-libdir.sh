@@ -249,6 +249,9 @@ if [ "$config" = linux-bindist ]; then
   rc=0
   bazel test $flags -c dbg --build_tag_filters=$filter --test_tag_filters=$filter --test_output=errors "$package/..." || rc=$?
   result "new tests with profiling with the fix" "exit $rc" "exit 0"
+  rc=0
+  bazel coverage $flags --test_output=errors "$package/..." || rc=$?
+  result "new tests with coverage with the fix" "exit $rc" "exit 0"
 fi
 dynamic
 result "dynamic binary with the fix" "exit $dynamic_rc" "exit $base_rc"
