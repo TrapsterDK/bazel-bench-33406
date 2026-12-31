@@ -121,5 +121,35 @@ jobs:
         run: |
           set -o pipefail
           chmod +x "$RUNNER_TEMP"/binaries/*
-          python3 check/bazel-review/idle-worker-memory-fix/costs.py "$RUNNER_TEMP/binaries/master" "$RUNNER_TEMP/binaries/fix" bazel "$RUNNER_TEMP/costs" | tee "$RUNNER_TEMP/costs.txt"
+          python3 check/bazel-review/idle-worker-memory-fix/costs.py enough "$RUNNER_TEMP/binaries/master" "$RUNNER_TEMP/binaries/fix" bazel "$RUNNER_TEMP/costs" | tee "$RUNNER_TEMP/costs.txt" || failed=1
           grep -A100 '^| Case' "$RUNNER_TEMP/costs.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "${failed:-0}"
+
+  short:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: check
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: 0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e
+          path: bazel
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+      - name: Java build while another process holds most of the memory
+        run: |
+          set -o pipefail
+          sudo swapoff -a
+          sudo choom -n -900 -p $$
+          chmod +x "$RUNNER_TEMP"/binaries/*
+          python3 check/bazel-review/idle-worker-memory-fix/costs.py short "$RUNNER_TEMP/binaries/master" "$RUNNER_TEMP/binaries/fix" bazel "$RUNNER_TEMP/short" | tee "$RUNNER_TEMP/short.txt" || failed=1
+          grep -A100 '^| Case' "$RUNNER_TEMP/short.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "${failed:-0}"
