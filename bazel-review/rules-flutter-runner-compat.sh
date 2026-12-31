@@ -23,6 +23,9 @@ for d in ("", "e2e/packages/", "e2e/apps/", "e2e/custom_engine/"):
 PY
 # The lock files still name what was removed.
 opts="$opts --lockfile_mode=off"
+# If something asks for an Android package after all, its download fails.
+echo 'rewrite (dl\.google\.com/android/.*) blocked.invalid/$1' > "$root/downloader.cfg"
+opts="$opts --downloader_config=$root/downloader.cfg"
 
 # rules_swift makes a Linux toolchain from the swiftc of the runner image. Without it, a build
 # fails as on a machine with no Swift.

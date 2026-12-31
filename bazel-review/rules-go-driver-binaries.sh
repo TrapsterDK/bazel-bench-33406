@@ -3,8 +3,8 @@ set -eu
 . ../bench/bazel-review/test-then-fix.sh
 fails_then_passes rules-go-driver-binaries //go/tools/gopackagesdriver:gopackagesdriver_test "Expected roots \[//cmd:c_shared //cmd:lib //cmd:plan9 //cmd:with_srcs\]"
 echo "RESULT pattern: fails on the base, passes with the fix"
-# With the order of the files turned round, the plan9 binary replaces os. This shows that the order
-# matters and that the events of a real build are read right. c_shared goes, or its os could win.
+# With the order of the files turned round, the plan9 binary replaces os, with both names of its
+# output directory. This shows that the order matters and that real build events are read right. c_shared goes, or its os could win.
 driver=go/tools/gopackagesdriver
 cp $driver/bazel.go bazel.go.keep
 cp $driver/gopackagesdriver_test.go driver_test.go.keep
@@ -23,6 +23,8 @@ for want in "bazel_test:got \[/" "gopackagesdriver_test:Expected os files"; do
   tail -n 40 order.log
   [ "$code" = 3 ] || { echo "ERROR: ${want%%:*}: exit code $code with the wrong order, not 3"; exit 1; }
   grep -q "${want#*:}" order.log || { echo "ERROR: ${want%%:*} failed for another reason"; exit 1; }
+  [ "${want%%:*}" = bazel_test ] || [ "$(grep -o -- "--- FAIL: TestBinaryPatternLookup/--experimental_platform_in_output_dir=[a-z]*" order.log | sort -u | wc -l)" = 2 ] ||
+    { echo "ERROR: not wrong with both values of the flag"; exit 1; }
   echo "RESULT order: ${want%%:*} fails when the transitioned files win"
 done
 mv bazel.go.keep $driver/bazel.go
@@ -42,5 +44,9 @@ echo '{}' | BUILD_WORKSPACE_DIRECTORY=$root BUILD_WORKING_DIRECTORY=$root GOPACK
 grep -q '"Roots":\["[@]*//scoped:tool"\]' out.json || { head -c 2000 out.json; echo "ERROR: the scoped query misses the binary"; exit 1; }
 echo "RESULT scoped importpath query finds the binary"
 rm -rf scoped out.json
-run test --keep_going --test_output=errors //go/tools/gopackagesdriver/...
+run test --keep_going --test_output=errors //go/tools/gopackagesdriver/... //tests/core/starlark/packagedriver/... > covering.log 2>&1 ||
+  { tail -n 100 covering.log; exit 1; }
+grep -E "^//.* PASSED|^Executed" covering.log
+[ "$(grep -c "^//tests/core/starlark/packagedriver.* PASSED" covering.log)" = 7 ] || { echo "ERROR: not the seven aspect tests"; exit 1; }
+rm covering.log
 echo "RESULT covering tests passed"

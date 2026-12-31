@@ -64,8 +64,8 @@ app_with() {
 for v in v0.12.5 v0.15.3; do
   app_with $v
   [ "$code" != 0 ] || { echo "ERROR: $v builds without the fix"; exit 1; }
-  grep -Eq "org_golang_google_genproto([^_[:alnum:]]|$)" "$app/run.log" || { echo "ERROR: failed for another reason"; exit 1; }
-  echo "RESULT base: cel-go $v fails"
+  grep -Eq "no such package '@+[^/ ]*org_golang_google_genproto//googleapis/api/expr/v1alpha1'" "$app/run.log" || { echo "ERROR: failed for another reason"; exit 1; }
+  echo "RESULT base: cel-go $v fails, genproto has no package googleapis/api/expr/v1alpha1"
 done
 app_with v0.30.0
 grep -q "cel says true" "$app/run.log" || { echo "ERROR: v0.30.0 fails on the base"; exit 1; }

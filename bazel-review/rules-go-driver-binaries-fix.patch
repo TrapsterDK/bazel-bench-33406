@@ -1,3 +1,24 @@
+diff --git a/go/private/rules/transition.bzl b/go/private/rules/transition.bzl
+index 8dabf5e0..db7fae14 100644
+--- a/go/private/rules/transition.bzl
++++ b/go/private/rules/transition.bzl
+@@ -169,6 +169,16 @@ def _go_transition_impl(settings, attr):
+ 
+     return settings
+ 
++def sets_go_transition(attr):
++    """Reports whether the attributes of a rule make go_transition change its configuration."""
++    for name in ("goos", "goarch", "linkmode", "msan", "pure", "race"):
++        if getattr(attr, name, "auto") != "auto":
++            return True
++    if getattr(attr, "gotags", []):
++        return True
++    pgoprofile = getattr(attr, "pgoprofile", None)
++    return bool(pgoprofile) and pgoprofile.label != Label("//go/config:empty")
++
+ go_transition = transition(
+     implementation = _go_transition_impl,
+     inputs = [
 diff --git a/go/tools/gopackagesdriver/BUILD.bazel b/go/tools/gopackagesdriver/BUILD.bazel
 index 5ee71d93..75a15a86 100644
 --- a/go/tools/gopackagesdriver/BUILD.bazel
@@ -22,28 +43,71 @@ index 5ee71d93..75a15a86 100644
  go_bazel_test(
      name = "gopackagesdriver_test",
      size = "enormous",
+diff --git a/go/tools/gopackagesdriver/aspect.bzl b/go/tools/gopackagesdriver/aspect.bzl
+index b51209d1..341c5d70 100644
+--- a/go/tools/gopackagesdriver/aspect.bzl
++++ b/go/tools/gopackagesdriver/aspect.bzl
+@@ -17,6 +17,10 @@ load(
+     "GoArchive",
+     "GoStdLib",
+ )
++load(
++    "//go/private/rules:transition.bzl",
++    "sets_go_transition",
++)
+ load(
+     "//go/tools/gopackagesdriver/pkgjson:pkg_json.bzl",
+     "write_pkg_json",
+@@ -133,6 +137,12 @@ def _go_pkg_info_aspect_impl(target, ctx):
+         ),
+     )
+ 
++    # Tells the driver that the packages may be built for another platform or mode
++    # than those of other targets.
++    transitioned = {}
++    if sets_go_transition(ctx.rule.attr):
++        transitioned["go_pkg_driver_transitioned"] = pkg_info.pkg_json_files
++
+     return [
+         pkg_info,
+         OutputGroupInfo(
+@@ -141,6 +151,7 @@ def _go_pkg_info_aspect_impl(target, ctx):
+             go_pkg_driver_export_file = pkg_info.export_files,
+             go_pkg_driver_stdlib_json_file = depset([pkg_info.stdlib_json_file] if pkg_info.stdlib_json_file else []),
+             go_pkg_driver_stdlib_cache_dir = pkg_info.stdlib_cache_dir or depset([]),
++            **transitioned
+         ),
+     ]
+ 
 diff --git a/go/tools/gopackagesdriver/bazel.go b/go/tools/gopackagesdriver/bazel.go
-index 1642ad87..5ca67ac5 100644
+index 1642ad87..3df9e977 100644
 --- a/go/tools/gopackagesdriver/bazel.go
 +++ b/go/tools/gopackagesdriver/bazel.go
-@@ -45,14 +45,33 @@ type Bazel struct {
+@@ -45,14 +45,38 @@ type Bazel struct {
  	info                  map[string]string
  }
  
 -// Minimal BEP structs to access the build outputs
 -type BEPNamedSet struct {
++// The aspect adds this output group to a target that changes its configuration.
++const transitionedOutputGroup = "go_pkg_driver_transitioned"
++
 +type bepFileSetID struct {
 +	ID string `json:"id"`
++}
++
++type bepTarget struct {
++	Label         string `json:"label"`
++	Configuration struct {
++		ID string `json:"id"`
++	} `json:"configuration"`
 +}
 +
 +// Minimal BEP struct to access the build outputs
 +type bepEvent struct {
 +	ID struct {
-+		NamedSet        *bepFileSetID        `json:"namedSet"`
-+		Configuration   *struct{ ID string } `json:"configuration"`
-+		TargetCompleted *struct {
-+			Configuration struct{ ID string } `json:"configuration"`
-+		} `json:"targetCompleted"`
++		NamedSet        *bepFileSetID `json:"namedSet"`
++		TargetCompleted *bepTarget    `json:"targetCompleted"`
 +	} `json:"id"`
  	NamedSetOfFiles *struct {
  		Files []struct {
@@ -53,18 +117,16 @@ index 1642ad87..5ca67ac5 100644
  		} `json:"files"`
 +		FileSets []bepFileSetID `json:"fileSets"`
  	} `json:"namedSetOfFiles"`
-+	Configuration *struct {
-+		Mnemonic string `json:"mnemonic"`
-+	} `json:"configuration"`
 +	Completed *struct {
 +		OutputGroup []struct {
++			Name     string         `json:"name"`
 +			FileSets []bepFileSetID `json:"fileSets"`
 +		} `json:"outputGroup"`
 +	} `json:"completed"`
  }
  
  func NewBazel(ctx context.Context, bazelBin, workspaceRoot string, buildWorkingDirectory string, bazelCommonFlags []string, bazelStartupFlags []string) (*Bazel, error) {
-@@ -129,26 +148,90 @@ func (b *Bazel) Build(ctx context.Context, args ...string) ([]string, error) {
+@@ -129,26 +153,86 @@ func (b *Bazel) Build(ctx context.Context, args ...string) ([]string, error) {
  		return nil, fmt.Errorf("bazel build failed: %w", err)
  	}
  
@@ -87,13 +149,9 @@ index 1642ad87..5ca67ac5 100644
 +		files    []string
 +		children []bepFileSetID
 +	}
-+	type completion struct {
-+		configuration string
-+		fileSets      []bepFileSetID
-+	}
 +	var fileSets []fileSet
-+	var completions []completion
-+	mnemonics := map[string]string{}
++	targets := map[bepTarget][]bepFileSetID{}
++	transitioned := map[bepTarget]bool{}
 +
 +	decoder := json.NewDecoder(bep)
  	for decoder.More() {
@@ -119,14 +177,15 @@ index 1642ad87..5ca67ac5 100644
 +				set.files = append(set.files, filepath.FromSlash(fileUrl.Path))
 +			}
 +			fileSets = append(fileSets, set)
-+		case event.Configuration != nil && event.ID.Configuration != nil:
-+			mnemonics[event.ID.Configuration.ID] = event.Configuration.Mnemonic
 +		case event.Completed != nil && event.ID.TargetCompleted != nil:
-+			c := completion{configuration: event.ID.TargetCompleted.Configuration.ID}
++			// The target and each aspect of it have an event of their own.
++			target := *event.ID.TargetCompleted
 +			for _, group := range event.Completed.OutputGroup {
-+				c.fileSets = append(c.fileSets, group.FileSets...)
++				targets[target] = append(targets[target], group.FileSets...)
++				if group.Name == transitionedOutputGroup {
++					transitioned[target] = true
++				}
  			}
-+			completions = append(completions, c)
  		}
  	}
  
@@ -145,10 +204,9 @@ index 1642ad87..5ca67ac5 100644
 +			}
 +		}
 +	}
-+	for _, c := range completions {
-+		// Bazel marks the output directory of a transitioned configuration with "ST-<hash>".
-+		if !strings.Contains(mnemonics[c.configuration], "-ST-") {
-+			mark(c.fileSets)
++	for target, sets := range targets {
++		if !transitioned[target] {
++			mark(sets)
 +		}
 +	}
 +
@@ -165,7 +223,7 @@ index 1642ad87..5ca67ac5 100644
  
  var newlineRe = regexp.MustCompile(`\r?\n`)
 diff --git a/go/tools/gopackagesdriver/bazel_json_builder.go b/go/tools/gopackagesdriver/bazel_json_builder.go
-index 40ce433f..85d45e6b 100644
+index 40ce433f..928b00e7 100644
 --- a/go/tools/gopackagesdriver/bazel_json_builder.go
 +++ b/go/tools/gopackagesdriver/bazel_json_builder.go
 @@ -37,7 +37,7 @@ type BazelJSONBuilder struct {
@@ -209,12 +267,21 @@ index 40ce433f..85d45e6b 100644
  }
  
  func (b *BazelJSONBuilder) queryFromRequests(requests ...string) string {
+@@ -162,7 +168,7 @@ func NewBazelJSONBuilder(bazel *Bazel, includeTests bool) (*BazelJSONBuilder, er
+ }
+ 
+ func (b *BazelJSONBuilder) outputGroupsForMode(mode packages.LoadMode) string {
+-	og := "go_pkg_driver_json_file,go_pkg_driver_stdlib_json_file,go_pkg_driver_stdlib_cache_dir,go_pkg_driver_srcs"
++	og := "go_pkg_driver_json_file,go_pkg_driver_stdlib_json_file,go_pkg_driver_stdlib_cache_dir,go_pkg_driver_srcs," + transitionedOutputGroup
+ 	if mode&packages.NeedExportsFile != 0 {
+ 		og += ",go_pkg_driver_export_file"
+ 	}
 diff --git a/go/tools/gopackagesdriver/bazel_test.go b/go/tools/gopackagesdriver/bazel_test.go
 new file mode 100644
-index 00000000..67aec241
+index 00000000..8576b4da
 --- /dev/null
 +++ b/go/tools/gopackagesdriver/bazel_test.go
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,39 @@
 +package main
 +
 +import (
@@ -226,15 +293,13 @@ index 00000000..67aec241
 +
 +func TestOutputFilesOfTransitionedTargetsComeFirst(t *testing.T) {
 +	const host = `
-+{"id":{"configuration":{"id":"host"}},"configuration":{"mnemonic":"k8-fastbuild"}}
 +{"id":{"namedSet":{"id":"0"}},"namedSetOfFiles":{"files":[{"uri":"file:///host/dep.pkg.json"}]}}
 +{"id":{"namedSet":{"id":"1"}},"namedSetOfFiles":{"files":[{"uri":"file:///host/lib.pkg.json"}],"fileSets":[{"id":"0"}]}}
-+{"id":{"targetCompleted":{"label":"//:lib","configuration":{"id":"host"}}},"completed":{"outputGroup":[{"fileSets":[{"id":"1"}]}]}}
++{"id":{"targetCompleted":{"label":"//:lib","configuration":{"id":"host"}}},"completed":{"outputGroup":[{"name":"go_pkg_driver_json_file","fileSets":[{"id":"1"}]}]}}
 +`
 +	const transitioned = `
-+{"id":{"configuration":{"id":"windows"}},"configuration":{"mnemonic":"k8-fastbuild-ST-0123456789ab"}}
 +{"id":{"namedSet":{"id":"2"}},"namedSetOfFiles":{"files":[{"uri":"file:///windows/dep.pkg.json"}]}}
-+{"id":{"targetCompleted":{"label":"//:bin","configuration":{"id":"windows"}}},"completed":{"outputGroup":[{"fileSets":[{"id":"2"}]}]}}
++{"id":{"targetCompleted":{"label":"//:bin","configuration":{"id":"windows"}}},"completed":{"outputGroup":[{"name":"go_pkg_driver_json_file","fileSets":[{"id":"2"}]},{"name":"go_pkg_driver_transitioned","fileSets":[{"id":"2"}]}]}}
 +`
 +	want := []string{"/windows/dep.pkg.json", "/host/dep.pkg.json", "/host/lib.pkg.json"}
 +	for i, f := range want {
@@ -256,3 +321,125 @@ index 00000000..67aec241
 +		})
 +	}
 +}
+diff --git a/tests/core/starlark/packagedriver/fixtures/d/BUILD.bazel b/tests/core/starlark/packagedriver/fixtures/d/BUILD.bazel
+new file mode 100644
+index 00000000..80e749ab
+--- /dev/null
++++ b/tests/core/starlark/packagedriver/fixtures/d/BUILD.bazel
+@@ -0,0 +1,49 @@
++load("//go:def.bzl", "go_binary")
++
++go_binary(
++    name = "c_shared",
++    srcs = ["d.go"],
++    linkmode = "c-shared",
++    tags = ["manual"],
++    visibility = ["//tests/core/starlark/packagedriver:__subpackages__"],
++)
++
++go_binary(
++    name = "gotags",
++    srcs = ["d.go"],
++    gotags = ["d"],
++    tags = ["manual"],
++    visibility = ["//tests/core/starlark/packagedriver:__subpackages__"],
++)
++
++go_binary(
++    name = "pgoprofile",
++    srcs = ["d.go"],
++    pgoprofile = "d.pprof",
++    tags = ["manual"],
++    visibility = ["//tests/core/starlark/packagedriver:__subpackages__"],
++)
++
++go_binary(
++    name = "plain",
++    srcs = ["d.go"],
++    tags = ["manual"],
++    visibility = ["//tests/core/starlark/packagedriver:__subpackages__"],
++)
++
++go_binary(
++    name = "plan9",
++    srcs = ["d.go"],
++    goarch = "amd64",
++    goos = "plan9",
++    tags = ["manual"],
++    visibility = ["//tests/core/starlark/packagedriver:__subpackages__"],
++)
++
++go_binary(
++    name = "pure",
++    srcs = ["d.go"],
++    pure = "on",
++    tags = ["manual"],
++    visibility = ["//tests/core/starlark/packagedriver:__subpackages__"],
++)
+diff --git a/tests/core/starlark/packagedriver/fixtures/d/d.go b/tests/core/starlark/packagedriver/fixtures/d/d.go
+new file mode 100644
+index 00000000..38dd16da
+--- /dev/null
++++ b/tests/core/starlark/packagedriver/fixtures/d/d.go
+@@ -0,0 +1,3 @@
++package main
++
++func main() {}
+diff --git a/tests/core/starlark/packagedriver/fixtures/d/d.pprof b/tests/core/starlark/packagedriver/fixtures/d/d.pprof
+new file mode 100644
+index 00000000..e69de29b
+diff --git a/tests/core/starlark/packagedriver/go_pkg_info_aspect_test.bzl b/tests/core/starlark/packagedriver/go_pkg_info_aspect_test.bzl
+index 80b8d8b6..676c75af 100644
+--- a/tests/core/starlark/packagedriver/go_pkg_info_aspect_test.bzl
++++ b/tests/core/starlark/packagedriver/go_pkg_info_aspect_test.bzl
+@@ -15,11 +15,41 @@ package_driver_pkg_json_test = analysistest.make(
+     extra_target_under_test_aspects = [go_pkg_info_aspect],
+ )
+ 
++def _package_driver_transitioned_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    target_under_test = analysistest.target_under_test(env)
++    asserts.equals(env, ctx.attr.transitioned, "go_pkg_driver_transitioned" in target_under_test[OutputGroupInfo])
++
++    return analysistest.end(env)
++
++package_driver_transitioned_test = analysistest.make(
++    _package_driver_transitioned_test_impl,
++    attrs = {"transitioned": attr.bool()},
++    extra_target_under_test_aspects = [go_pkg_info_aspect],
++)
++
++# The binaries in fixtures/d, and whether they change their configuration.
++_BINARIES = {
++    "c_shared": True,
++    "gotags": True,
++    "pgoprofile": True,
++    "plain": False,
++    "plan9": True,
++    "pure": True,
++}
++
+ def _test_package_driver():
+     package_driver_pkg_json_test(
+         name = "package_driver_should_return_pkg_json_for_go_test",
+         target_under_test = "//tests/core/starlark/packagedriver/fixtures/c:go_default_test",
+     )
++    for binary, transitioned in _BINARIES.items():
++        package_driver_transitioned_test(
++            name = "package_driver_transitioned_{}_test".format(binary),
++            target_under_test = "//tests/core/starlark/packagedriver/fixtures/d:" + binary,
++            transitioned = transitioned,
++        )
+ 
+ def package_driver_suite(name):
+     _test_package_driver()
+@@ -28,5 +58,8 @@ def package_driver_suite(name):
+         name = name,
+         tests = [
+             ":package_driver_should_return_pkg_json_for_go_test",
++        ] + [
++            ":package_driver_transitioned_{}_test".format(binary)
++            for binary in _BINARIES
+         ],
+     )
