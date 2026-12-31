@@ -168,13 +168,30 @@ windows_exe() {
   firefox_exe=no
 }
 
-# Files of Firefox in the real home directory of the user, newer than the marker.
-real_home() { find "$HOME/Library" -newer "$temp/marker" -ipath '*firefox*' 2> /dev/null | head -n 5 || true; }
+# cfprefsd writes preferences late: make it write what it still holds.
+flush_preferences() {
+  killall cfprefsd 2> /dev/null || true
+  sleep 5
+}
+
+# start_home: files in the real home directory count from now on.
+start_home() {
+  flush_preferences
+  touch "$temp/marker"
+  sleep 2
+}
+
+# Files of Firefox in the real home directory of the user, newer than the marker. Bazel's own
+# cache is there too, with the Firefox it downloaded and the home directories of the tests.
+real_home() {
+  flush_preferences
+  find "$HOME/Library" -path "$HOME/Library/Caches/bazel" -prune -o \
+    -newer "$temp/marker" -ipath '*firefox*' -print 2> /dev/null | head -n 5 || true
+}
 
 macos() {
   use
-  touch "$temp/marker"
-  sleep 2
+  start_home
   browser_tests "base" firefox
   local files
   files=$(real_home)
@@ -183,8 +200,7 @@ macos() {
   local fixes
   for fixes in home "args home"; do
     use $fixes
-    touch "$temp/marker"
-    sleep 2
+    start_home
     passes "$fixes" firefox
     files=$(real_home)
     echo "RESULT $fixes: files of Firefox in the real home directory: ${files:-none}"

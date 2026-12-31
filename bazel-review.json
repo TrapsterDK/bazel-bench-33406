@@ -1,16 +1,16 @@
 [
   {
-    "name": "rules_ruby install isolation, two output bases, windows-2025",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2025"
+    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "macos-15"
   },
   {
-    "name": "rules_ruby install isolation, two output bases, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2022"
+    "name": "rules_rust wasm test Firefox, bb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "macos-15"
   }
 ]
