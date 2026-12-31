@@ -1,3 +1,4 @@
 [
- {"name": "fork, aquery and cquery shell tests, linux", "repo": "devhusdk/bazel", "base": "d66ca8f78628893cdc25193e1c4cff3eb6abc548", "script": "fork-shell-tests", "os": "ubuntu-22.04"}
+ {"name": "genquery scope, heap and time, synthetic, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-scope-synthetic", "os": "ubuntu-latest"},
+ {"name": "genquery scope, heap and time, intellij-community, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-scope-real", "os": "ubuntu-latest"}
 ]
