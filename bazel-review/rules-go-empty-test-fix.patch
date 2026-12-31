@@ -1,30 +1,58 @@
 diff --git a/go/tools/builders/generate_test_main.go b/go/tools/builders/generate_test_main.go
-index 4c652cd6..d13ebdea 100644
+index 4c652cd6..826dc84a 100644
 --- a/go/tools/builders/generate_test_main.go
 +++ b/go/tools/builders/generate_test_main.go
-@@ -72,6 +72,10 @@ type Cases struct {
+@@ -41,6 +41,8 @@ import (
+ 	"sort"
+ 	"strings"
+ 	"text/template"
++	"unicode"
++	"unicode/utf8"
+ )
+ 
+ type Import struct {
+@@ -72,6 +74,10 @@ type Cases struct {
  	Covered     string
  	CoverFormat string
  	Pkgname     string
 +
-+	// Empty is set if the test files contain no test, benchmark, fuzz target or
-+	// example.
++	// Empty is set if there are test files, but no test, benchmark, fuzz target
++	// or example.
 +	Empty bool
  }
  
  const testMainTpl = `
-@@ -185,6 +189,10 @@ func main() {
+@@ -185,6 +191,10 @@ func main() {
  		os.Exit(exitCode)
  	}
  
 +	{{if .Empty}}
-+	log.Fatal("no tests, benchmarks, fuzz targets or examples in the test files of this go_test")
++	log.Fatal("no tests, benchmarks, fuzz targets or examples in this go_test")
 +	{{end}}
 +
  	{{if ne .CoverMode ""}}
  		testdeps.CoverMode = "{{ .CoverMode }}"
  		testdeps.Covered = "{{ .Covered }}"
-@@ -308,6 +316,18 @@ func genTestMain(args []string) error {
+@@ -257,6 +267,18 @@ func main() {
+ }
+ `
+ 
++// isTestName returns whether 'go test' looks at a function with this name: the
++// prefix must not be followed by a lower-case letter.
++func isTestName(name string) bool {
++	for _, prefix := range []string{"Test", "Benchmark", "Fuzz"} {
++		if strings.HasPrefix(name, prefix) {
++			r, _ := utf8.DecodeRuneInString(name[len(prefix):])
++			return !unicode.IsLower(r)
++		}
++	}
++	return false
++}
++
+ func genTestMain(args []string) error {
+ 	// Prepare our flags
+ 	args, _, err := expandParamsFiles(args)
+@@ -308,6 +330,18 @@ func genTestMain(args []string) error {
  	}
  	goSrcs := filteredSrcs.goSrcs
  
@@ -43,24 +71,27 @@ index 4c652cd6..d13ebdea 100644
  	outFile := os.Stdout
  	if *out != "" {
  		var err error
-@@ -326,6 +346,7 @@ func genTestMain(args []string) error {
+@@ -326,6 +360,7 @@ func genTestMain(args []string) error {
  
  	testFileSet := token.NewFileSet()
  	pkgs := map[string]bool{}
-+	hasExample := false
++	hasCompiledExample := false
  	for _, f := range goSrcs {
  		parse, err := parser.ParseFile(testFileSet, f.filename, nil, parser.ParseComments)
  		if err != nil {
-@@ -336,6 +357,8 @@ func genTestMain(args []string) error {
+@@ -335,8 +370,11 @@ func genTestMain(args []string) error {
+ 		if strings.HasSuffix(parse.Name.String(), "_test") {
  			pkg += "_test"
  		}
++		isTestFile := strings.HasSuffix(f.filename, "_test.go")
  		for _, e := range doc.Examples(parse) {
-+			// Like 'go test', only compile an example without output.
-+			hasExample = true
  			if e.Output == "" && !e.EmptyOutput {
++				// Like 'go test', only compile an example without output.
++				hasCompiledExample = hasCompiledExample || isTestFile
  				continue
  			}
-@@ -369,20 +392,26 @@ func genTestMain(args []string) error {
+ 			cases.Examples = append(cases.Examples, Example{
+@@ -369,20 +407,31 @@ func genTestMain(args []string) error {
  			}
  
  			// 3. The only parameter should have a type identified as
@@ -77,6 +108,11 @@ index 4c652cd6..d13ebdea 100644
 +			case *ast.SelectorExpr:
 +				typeName = x.Sel.Name
 +			case *ast.Ident:
++				// 'go test' ignores other files and names such as Testify,
++				// so T can be any type there.
++				if !isTestFile || !isTestName(fn.Name.Name) {
++					continue
++				}
 +				typeName = x.Name
 +			default:
  				continue
@@ -92,7 +128,7 @@ index 4c652cd6..d13ebdea 100644
  
  			// `go test` decides whether a func named TestMain is the package
  			// entry point from its signature, not from its name: only
-@@ -391,7 +420,7 @@ func genTestMain(args []string) error {
+@@ -391,7 +440,7 @@ func genTestMain(args []string) error {
  			// happens to be named TestMain, so it falls through to the Test*
  			// case below. See $GOROOT/src/cmd/go/internal/load/test.go, the
  			// TestMain case of testFuncs.load.
@@ -101,7 +137,7 @@ index 4c652cd6..d13ebdea 100644
  				// TestMain is not, itself, a test
  				pkgs[pkg] = true
  				cases.TestMain = fmt.Sprintf("%s.%s", pkg, fn.Name.Name)
-@@ -399,7 +428,7 @@ func genTestMain(args []string) error {
+@@ -399,7 +448,7 @@ func genTestMain(args []string) error {
  			}
  
  			if strings.HasPrefix(fn.Name.Name, "Test") {
@@ -110,7 +146,7 @@ index 4c652cd6..d13ebdea 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -409,7 +438,7 @@ func genTestMain(args []string) error {
+@@ -409,7 +458,7 @@ func genTestMain(args []string) error {
  				})
  			}
  			if strings.HasPrefix(fn.Name.Name, "Benchmark") {
@@ -119,7 +155,7 @@ index 4c652cd6..d13ebdea 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -419,7 +448,7 @@ func genTestMain(args []string) error {
+@@ -419,7 +468,7 @@ func genTestMain(args []string) error {
  				})
  			}
  			if strings.HasPrefix(fn.Name.Name, "Fuzz") {
@@ -128,14 +164,14 @@ index 4c652cd6..d13ebdea 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -431,6 +460,11 @@ func genTestMain(args []string) error {
+@@ -431,6 +480,11 @@ func genTestMain(args []string) error {
  		}
  	}
  
 +	// A TestMain may do its own checks, and missing test files may be for another
 +	// platform.
 +	cases.Empty = testFiles > 0 && includedTestFiles == testFiles && cases.TestMain == "" &&
-+		!hasExample && len(cases.Tests)+len(cases.Benchmarks)+len(cases.FuzzTargets) == 0
++		!hasCompiledExample && len(cases.Tests)+len(cases.Benchmarks)+len(cases.FuzzTargets)+len(cases.Examples) == 0
 +
  	for name := range importMap {
  		// Set the names for all unused imports to "_"
@@ -207,10 +243,10 @@ index df64f213..269bb706 100644
 +
 +func TestExternal(t *testing.T) {}
 diff --git a/tests/core/go_test/README.rst b/tests/core/go_test/README.rst
-index bb88da69..aae34df4 100644
+index bb88da69..08d1e070 100644
 --- a/tests/core/go_test/README.rst
 +++ b/tests/core/go_test/README.rst
-@@ -50,6 +50,13 @@ only_testmain_test
+@@ -50,6 +50,14 @@ only_testmain_test
  Test that an `go_test`_ that contains a ``TestMain`` function but no tests
  still builds and passes.
  
@@ -219,7 +255,8 @@ index bb88da69..aae34df4 100644
 +Checks that a `go_test`_ without anything to run fails, and that an empty shard,
 +a filter without a match, a target with only benchmarks, one with only an
 +example without output, targets that dot-import ``testing`` or alias
-+``testing.T`` and targets whose test files are for another platform pass.
++``testing.T``, one whose library has its own types ``T`` and ``M`` and targets
++whose test files are for another platform pass.
 +
  external_importmap_test
  ----------------------

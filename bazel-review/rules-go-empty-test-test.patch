@@ -16,10 +16,10 @@ index 64f9bd27..8df238da 100644
      srcs = ["testmain_without_exit_test.go"],
 diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
 new file mode 100644
-index 00000000..9417a96a
+index 00000000..6a14aee6
 --- /dev/null
 +++ b/tests/core/go_test/empty_test.go
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,227 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -48,11 +48,14 @@ index 00000000..9417a96a
 +	bazel_testing.TestMain(m, bazel_testing.Args{
 +		Main: `
 +-- BUILD.bazel --
-+load("@io_bazel_rules_go//go:def.bzl", "go_test")
++load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 +
 +go_test(
 +    name = "no_function_test",
-+    srcs = ["no_function_test.go"],
++    srcs = [
++        "example.go",
++        "no_function_test.go",
++    ],
 +)
 +
 +go_test(
@@ -88,6 +91,18 @@ index 00000000..9417a96a
 +    srcs = ["dot_import_test.go"],
 +)
 +
++go_library(
++    name = "own_types",
++    srcs = ["own_types.go"],
++    importpath = "example.com/own_types",
++)
++
++go_test(
++    name = "own_types_test",
++    srcs = ["own_types_test.go"],
++    embed = [":own_types"],
++)
++
 +go_test(
 +    name = "example_test",
 +    srcs = ["example_test.go"],
@@ -106,6 +121,12 @@ index 00000000..9417a96a
 +
 +// Not a test, since the name doesn't start with "Test".
 +func testSomething(t *testing.T) {}
++
++-- example.go --
++package no_function
++
++// Not run and not in a test file.
++func Example() {}
 +
 +-- excluded_file_test.go --
 +//go:build never
@@ -168,6 +189,28 @@ index 00000000..9417a96a
 +	f.Skip()
 +}
 +
++-- own_types.go --
++package own_types
++
++type T struct{}
++
++type M struct{}
++
++// Not tests, since this is not a test file.
++func TestAll[T any](v *T) {}
++func TestNode(t *T)       {}
++func TestMain(m *M)       {}
++
++-- own_types_test.go --
++package own_types
++
++import "testing"
++
++func Test(t *testing.T) {}
++
++// Not a test, since a lower-case letter follows "Test".
++func Testify(t *T) {}
++
 +-- example_test.go --
 +package example
 +
@@ -197,7 +240,7 @@ index 00000000..9417a96a
 +
 +func TestNotEmptyPasses(t *testing.T) {
 +	// The second shard of one_test has nothing to run.
-+	if err := bazel_testing.RunBazel("test", "//:alias_test", "//:benchmark_test", "//:dot_import_benchmark_test", "//:dot_import_test", "//:example_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test"); err != nil {
++	if err := bazel_testing.RunBazel("test", "//:alias_test", "//:benchmark_test", "//:dot_import_benchmark_test", "//:dot_import_test", "//:example_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test", "//:own_types_test"); err != nil {
 +		t.Error(err)
 +	}
 +	if err := bazel_testing.RunBazel("test", "--test_filter=NoSuchTest", "//:one_test"); err != nil {

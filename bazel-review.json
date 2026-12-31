@@ -1,9 +1,23 @@
 [
-  {
-    "name": "dotnet-web-framework-assets Linux",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-web-framework-assets",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "rules_go empty go_test, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go empty go_test, macos-15",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_go empty go_test, windows-2022",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
+  "os": "windows-2022"
+ }
 ]
