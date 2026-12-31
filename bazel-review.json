@@ -2,7 +2,7 @@
   {
     "name": "rules_go SDK repository labels, two tests alone, ubuntu-24.04",
     "repo": "bazel-contrib/rules_go",
-    "base": "4c384df8f31eef6ac99e35379c84ea685c48647d",
+    "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
     "script": "rules-go-sdk-repos-alone",
     "os": "ubuntu-24.04"
   }
