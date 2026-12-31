@@ -11,7 +11,7 @@ index 52fc1f13..035359ee 100644
          "@bazel_tools//tools/java/runfiles",
      ],
 diff --git a/src/java/io/bazel/rulesscala/scala_test/Runner.java b/src/java/io/bazel/rulesscala/scala_test/Runner.java
-index 6232b9a4..45ba3066 100644
+index 6232b9a4..f392d8d4 100644
 --- a/src/java/io/bazel/rulesscala/scala_test/Runner.java
 +++ b/src/java/io/bazel/rulesscala/scala_test/Runner.java
 @@ -4,14 +4,26 @@ import com.google.devtools.build.runfiles.AutoBazelRepository;
@@ -70,13 +70,14 @@ index 6232b9a4..45ba3066 100644
  
      // Bazel 8 and newer fail a test that leaves this file behind.
      String prematureExitFile = System.getenv(TEST_PREMATURE_EXIT_FILE);
-@@ -52,12 +79,71 @@ public class Runner {
+@@ -52,12 +79,72 @@ public class Runner {
      // `Runner.main` would exit the JVM itself.
      boolean passed = org.scalatest.tools.Runner.run(runnerArgs.toArray(new String[0]));
  
 +    // A run without tests passes in ScalaTest. A filter that matches nothing may do that, so look
-+    // at the suites themselves before failing the target.
-+    if (passed && !sawTest && !containsTests()) {
++    // at the suites themselves before failing the target. A suite named with -s can be in another
++    // jar.
++    if (passed && !sawTest && !runnerArgs.contains("-s") && !containsTests()) {
 +      System.err.println("The target contains no tests. Add one, or remove the target.");
 +      passed = false;
 +    }
@@ -142,7 +143,7 @@ index 6232b9a4..45ba3066 100644
    private static String[] extendArgs(String[] args, Map<String, String> env) throws IOException {
      args = extendFromFileArgs(args);
      args = prependFromEnvVar(args, env, TESTBRIDGE_TEST_ONLY, "-s");
-@@ -114,6 +200,7 @@ public class Runner {
+@@ -114,6 +201,7 @@ public class Runner {
        for (int i = 0; i < runpathElements.length; i++) { 
          runpathElements[i] = runfiles.rlocation(runpathElements[i].toString());
        }

@@ -44,10 +44,10 @@ index 4245a26b..e5ae3bbc 100644
 +}
 diff --git a/test/scala_test_without_tests/BUILD b/test/scala_test_without_tests/BUILD
 new file mode 100644
-index 00000000..1347d0c7
+index 00000000..648001a2
 --- /dev/null
 +++ b/test/scala_test_without_tests/BUILD
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,52 @@
 +load("//scala:scala.bzl", "scala_test")
 +load("//test/expect_build_failure:expect_build_failure.bzl", "expect_test_failure_test", "expect_test_success_test")
 +
@@ -80,6 +80,26 @@ index 00000000..1347d0c7
 +    ],
 +    target = ":ignored_test",
 +)
++
++scala_test(
++    name = "named_suite_test",
++    srcs = ["NamedSuiteTest.scala"],
++    args = [
++        "-s",
++        "NamedSuiteTest",
++    ],
++)
++
++# The runner does not discover this suite, so it must not call the target empty.
++expect_test_success_test(
++    name = "named_suite_filter_without_match_test",
++    bazel_args = [
++        "--test_output=errors",
++        "--test_arg=-t",
++        "--test_arg=missing",
++    ],
++    target = ":named_suite_test",
++)
 diff --git a/test/scala_test_without_tests/IgnoredTest.scala b/test/scala_test_without_tests/IgnoredTest.scala
 new file mode 100644
 index 00000000..5af718c7
@@ -90,6 +110,19 @@ index 00000000..5af718c7
 +
 +class IgnoredTest extends AnyFunSuite {
 +  ignore("is ignored") {}
++}
+diff --git a/test/scala_test_without_tests/NamedSuiteTest.scala b/test/scala_test_without_tests/NamedSuiteTest.scala
+new file mode 100644
+index 00000000..d7a0a7d6
+--- /dev/null
++++ b/test/scala_test_without_tests/NamedSuiteTest.scala
+@@ -0,0 +1,7 @@
++import org.scalatest.DoNotDiscover
++import org.scalatest.funsuite.AnyFunSuite
++
++@DoNotDiscover
++class NamedSuiteTest extends AnyFunSuite {
++  test("runs only if it is named") {}
 +}
 diff --git a/test/scala_test_without_tests/NoTests.scala b/test/scala_test_without_tests/NoTests.scala
 new file mode 100644

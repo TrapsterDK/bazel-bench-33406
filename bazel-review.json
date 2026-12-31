@@ -1,5 +1,9 @@
 [
- {"name": "memory of unacknowledged build events, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "bes-ack-memory", "os": "ubuntu-24.04"},
- {"name": "memory of unacknowledged build events, macos", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "bes-ack-memory", "os": "macos-15"},
- {"name": "memory of unacknowledged build events, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "bes-ack-memory", "os": "windows-2022"}
+ {
+  "name": "rules_scala empty scala_test, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test",
+  "os": "ubuntu-24.04"
+ }
 ]
