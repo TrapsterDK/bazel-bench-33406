@@ -1,9 +1,9 @@
 [
-  {
-    "name": "rules_js launchers on Windows, windows-2022",
-    "repo": "aspect-build/rules_js",
-    "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-    "script": "nodraft-js-windows-launcher",
-    "os": "windows-2022"
-  }
+ {
+  "name": "gazelle cel-go embed, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-cel-go-embed",
+  "os": "ubuntu-24.04"
+ }
 ]
