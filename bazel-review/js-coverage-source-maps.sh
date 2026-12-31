@@ -6,6 +6,7 @@ set -euo pipefail
 patches=$(cd "$(dirname "$0")/js-source-maps" && pwd)
 root=$PWD
 log=$(mktemp)
+failed=0
 startup=()
 flags=(--noannounce_rc --lockfile_mode=off --nocache_test_results --test_output=errors)
 if [[ $RUNNER_OS == Windows ]]; then
@@ -30,13 +31,21 @@ use() {
   cd "$root"
   git reset -q --hard
   git clean -qfd
+  # The directory stays, since git ignores its bazel-* links. An old report must not be read as a new one.
+  rm -f e2e/ts_coverage/bazel-testlogs/*/coverage.dat
   for patch in "$@"; do git apply "$patches/$patch.patch"; done
   echo "=== ${*:-base}"
 }
 
+# A wrong result does not stop the script, so that one run shows all of them. It ends red.
+wrong() {
+  echo "WRONG: $*"
+  failed=1
+}
+
 must_pass() {
   echo "--- must pass: $*"
-  "$@" >"$log" 2>&1 || { tail -n 150 "$log"; echo "WRONG: failed"; exit 1; }
+  "$@" >"$log" 2>&1 || { tail -n 150 "$log"; wrong "failed: $*"; return 0; }
   tail -n 6 "$log"
   echo "RESULT passed as expected: $*"
 }
@@ -45,8 +54,8 @@ must_fail() {
   local pattern=$1
   shift
   echo "--- must fail with '$pattern': $*"
-  if "$@" >"$log" 2>&1; then tail -n 60 "$log"; echo "WRONG: passed"; exit 1; fi
-  grep -E -m 5 -e "$pattern" "$log" || { tail -n 150 "$log"; echo "WRONG: other failure"; exit 1; }
+  if "$@" >"$log" 2>&1; then tail -n 60 "$log"; wrong "passed: $*"; return 0; fi
+  grep -E -m 5 -e "$pattern" "$log" || { tail -n 150 "$log"; wrong "other failure: $*"; return 0; }
   echo "RESULT failed as expected: $*"
 }
 
@@ -130,7 +139,6 @@ js_test(
         ":lib",
         ":plain",
     ],
-    enable_runfiles = True,
     entry_point = "main.js",
 )
 
@@ -140,7 +148,6 @@ js_test(
         ":lib",
         ":plain",
     ],
-    enable_runfiles = True,
     entry_point = "main.js",
     patch_node_fs = False,
 )
@@ -176,23 +183,8 @@ pre_commit() {
   git diff --exit-code
 }
 
-# Reports have `\` in their paths on Windows, and the tests look for `/`.
-use_slashes() {
-  local file=$root/js/private/test/coverage/test.bzl
-  cat >"$log.slashes" <<'EOF'
-tr '\\134' / <"$COVERAGE_OUTPUT_FILE" >"$COVERAGE_OUTPUT_FILE.slashes"
-cat "$COVERAGE_OUTPUT_FILE.slashes" >"$COVERAGE_OUTPUT_FILE"
-EOF
-  sed -i "/^    assertions = /r $log.slashes" "$file"
-  grep -qF 'COVERAGE_OUTPUT_FILE.slashes' "$file"
-}
-
-package=//js/private/test/coverage
-# Without the fs patches only the entry point is mapped by the first change.
-entry_points=("$package":{source_map,sources_content,extra_lines,bundle,uncalled,multi_line,downleveled,shared_line,checked_in})
-imported=("$package":{brackets,no_line_lengths,bad_map,byte_order_mark,real_path_compiled,real_path_child})
-
-if [[ $RUNNER_OS != Windows ]]; then
+# Run 52980047922 has the results of this part for Linux, and those of the package tests for Windows.
+if [[ $RUNNER_OS == macOS ]]; then
   use coverage-source-maps.test
   must_fail "expected 'FN:3,sourceMapCovered'" coverage //js/private/test/coverage:source_map
   for test in sources_content extra_lines brackets no_line_lengths bad_map; do
@@ -206,30 +198,6 @@ if [[ $RUNNER_OS != Windows ]]; then
   for test in real_path_compiled real_path_child; do
     must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage "//js/private/test/coverage:$test"
   done
-fi
-
-if [[ $RUNNER_OS == Windows ]]; then
-  # Some tests of the package may fail here on the base, so those that pass have to keep passing.
-  use
-  coverage --keep_going "$package/..." >"$log" 2>&1 || true
-  grep -E '^//.* (PASSED|FAILED|NO STATUS)' "$log" || true
-  mapfile -t passing < <(tr -d '\r' <"$log" | sed -nE 's#^(//[^ ]+) .*PASSED.*#\1#p')
-  [[ ${#passing[@]} -gt 0 ]] || { tail -n 150 "$log"; echo "WRONG: no test passes on the base"; exit 1; }
-  echo "RESULT ${#passing[@]} tests pass on the base"
-
-  use coverage-source-maps.test
-  use_slashes
-  must_fail "expected 'FN:3,sourceMapCovered'" coverage "$package:source_map"
-
-  use coverage-source-maps
-  must_pass coverage --keep_going "${passing[@]}"
-  use_slashes
-  must_pass coverage --keep_going "${entry_points[@]}"
-
-  use coverage-real-paths-stacked
-  must_pass coverage --keep_going "${passing[@]}"
-  use_slashes
-  must_pass coverage --keep_going "${entry_points[@]}" "${imported[@]}"
 fi
 
 use
@@ -289,4 +257,5 @@ if [[ $RUNNER_OS == Linux ]]; then
     must_pass pre_commit
   done
 fi
+[[ $failed == 0 ]] || { echo "RESULT WRONG, see above"; exit 1; }
 echo "RESULT ALL OK"
