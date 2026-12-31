@@ -1,0 +1,131 @@
+diff --git a/prebuilt/llvm/llvm_release.bzl b/prebuilt/llvm/llvm_release.bzl
+index 325ca605..131dd52c 100644
+--- a/prebuilt/llvm/llvm_release.bzl
++++ b/prebuilt/llvm/llvm_release.bzl
+@@ -47,17 +47,24 @@ def _concat_mtrees(name, srcs):
+ def llvm_release(name, bin_suffix = "", target_compatible_with = []):
+     _builtin_headers_mtree(name = name + "_builtin_headers_mtree")
+ 
++    llvm = "llvm" + bin_suffix
+     bin_files = {
+-        "//toolchain/bootstrap/stage3:llvm": "bin/llvm" + bin_suffix,
++        "//toolchain/bootstrap/stage3:llvm": "bin/" + llvm,
+     } | _RESOURCE_DIR_FILES
++    tools = [
++        "bin/" + binary + bin_suffix
++        for binary in ["clang-{llvm_major}"] + TOOLCHAIN_BINARIES
++    ]
++
++    # Bazel on Windows extracts a symlink as a full copy of its target by
++    # default, but keeps hard links.
++    hard_links = bin_suffix == ".exe"
+ 
+     mtree(
+         name = name + "_bins_mtree",
+         files = bin_files,
+-        symlinks = {
+-            "bin/" + binary + bin_suffix: "llvm" + bin_suffix
+-            for binary in ["clang-{llvm_major}"] + TOOLCHAIN_BINARIES
+-        },
++        hard_links = {"bin/" + llvm: tools} if hard_links else {},
++        symlinks = {} if hard_links else {tool: llvm for tool in tools},
+         format = {
+             "llvm_major": LLVM_VERSION_MAJOR,
+         },
+diff --git a/prebuilt/mtree.bzl b/prebuilt/mtree.bzl
+index 23f7e2ed..cd0c4317 100644
+--- a/prebuilt/mtree.bzl
++++ b/prebuilt/mtree.bzl
+@@ -2,10 +2,14 @@ def _mtree_impl(ctx):
+     lines = []
+ 
+     for tgt, dst in ctx.attr.files.items():
+-        lines.append(
+-            "%s uid=0 gid=0 time=1672560000 mode=0755 type=file content=$(location %s)" %
+-            (dst, str(tgt.label)),
+-        )
++        # bsdtar packs entries with the same content and nlink > 1 as hard
++        # links to the first one, up to nlink entries.
++        paths = [dst] + ctx.attr.hard_links.get(dst, [])
++        for path in paths:
++            lines.append(
++                "%s uid=0 gid=0 time=1672560000 mode=0755 type=file nlink=%d content=$(location %s)" %
++                (path, len(paths), str(tgt.label)),
++            )
+ 
+     for link_path, target in ctx.attr.symlinks.items():
+         lines.append(
+@@ -35,6 +39,9 @@ mtree = rule(
+     attrs = {
+         "files": attr.label_keyed_string_dict(allow_files = True),
+         "format": attr.string_dict(),
++        "hard_links": attr.string_list_dict(
++            doc = "Maps a path from `files` to the paths of its hard links.",
++        ),
+         "symlinks": attr.string_dict(),
+     },
+ )
+diff --git a/tests/prebuilt/BUILD.bazel b/tests/prebuilt/BUILD.bazel
+new file mode 100644
+index 00000000..7c0c1f41
+--- /dev/null
++++ b/tests/prebuilt/BUILD.bazel
+@@ -0,0 +1,28 @@
++load("@llvm//:defs.bzl", "exec_test")
++load("@rules_shell//shell:sh_test.bzl", "sh_test")
++load("@tar.bzl", "tar")
++load("//prebuilt:mtree.bzl", "mtree")
++
++mtree(
++    name = "hard_links_mtree",
++    files = {"tool.txt": "bin/tool"},
++    hard_links = {"bin/tool": [
++        "bin/one",
++        "bin/two",
++    ]},
++    symlinks = {"bin/symlink": "tool"},
++)
++
++tar(
++    name = "hard_links",
++    srcs = ["tool.txt"],
++    mtree = "hard_links_mtree",
++)
++
++exec_test(
++    sh_test,
++    name = "hard_links_test",
++    srcs = ["hard_links_test.sh"],
++    args = ["$(rootpath hard_links)"],
++    data = ["hard_links"],
++)
+diff --git a/tests/prebuilt/hard_links_test.sh b/tests/prebuilt/hard_links_test.sh
+new file mode 100755
+index 00000000..0d53aa15
+--- /dev/null
++++ b/tests/prebuilt/hard_links_test.sh
+@@ -0,0 +1,17 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++tar -xf "$1" -C "$TEST_TMPDIR"
++cd "$TEST_TMPDIR/bin"
++
++for link in one two; do
++  if [[ -L "$link" || ! "$link" -ef tool ]]; then
++    echo "bin/$link is not a hard link to bin/tool" >&2
++    exit 1
++  fi
++done
++
++if [[ "$(readlink symlink)" != tool ]]; then
++  echo "bin/symlink is not a symlink to tool" >&2
++  exit 1
++fi
+diff --git a/tests/prebuilt/tool.txt b/tests/prebuilt/tool.txt
+new file mode 100644
+index 00000000..94027dac
+--- /dev/null
++++ b/tests/prebuilt/tool.txt
+@@ -0,0 +1 @@
++tool
