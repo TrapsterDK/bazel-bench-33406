@@ -14,10 +14,10 @@ index dd6a8fc0b0b702f68097055e0f345f78706d2e40..6f08170684b73ab82f1844acfcb8f71c
  
 diff --git a/examples/copied_blobs/BUILD.bazel b/examples/copied_blobs/BUILD.bazel
 new file mode 100644
-index 0000000000000000000000000000000000000000..937adf7f06799f0ed65526482079e6898b8203cd
+index 0000000000000000000000000000000000000000..33d84857e52073345f333ed49e1e4b36b54ab495
 --- /dev/null
 +++ b/examples/copied_blobs/BUILD.bazel
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,52 @@
 +load("@bazel_skylib//rules:write_file.bzl", "write_file")
 +load("@rules_oci//oci:defs.bzl", "oci_image")
 +load("@tar.bzl", "tar")
@@ -40,10 +40,6 @@ index 0000000000000000000000000000000000000000..937adf7f06799f0ed65526482079e689
 +    tars = [":layer"],
 +)
 +
-+# image.sh copies blobs on Windows, where cp keeps the read-only attribute of its
-+# Bazel input. It must not copy a layer twice, and the config and manifest of the
-+# base must stay writable for regctl. The test fakes that cp, and passes image.sh
-+# paths that do not work on Windows itself.
 +sh_test(
 +    name = "copied_blobs_test",
 +    srcs = ["copied_blobs_test.bash"],
@@ -63,6 +59,7 @@ index 0000000000000000000000000000000000000000..937adf7f06799f0ed65526482079e689
 +        "@jq_toolchains//:resolved_toolchain",
 +        "@oci_regctl_toolchains//:current_toolchain",
 +    ],
++    # The paths that the test passes to image.sh do not work on Windows.
 +    target_compatible_with = select({
 +        "@platforms//os:windows": ["@platforms//:incompatible"],
 +        "//conditions:default": [],

@@ -1,4 +1,4 @@
-# rules_oci #930 at 0142eb70aa5ec6ab3fbbcff4a42681ff89eb9830.
+# rules_oci #930 at 8bc7f21031d786148409d679670fcc37671e1fe1.
 # windows-exec-copy.stack.patch holds oci/private of #937, #917, #922 and #919, which
 # images without a base, layers, bases and indexes need on Windows.
 # On Windows the whole script runs without the privilege to create symlinks.
@@ -14,7 +14,9 @@ if [[ ${RUNNER_OS:-} == Windows ]]; then
   fi
   here=$(cygpath -m "$here")
 fi
+# The workflow turns path conversion off, and the native jq cannot open /d/a/...
 root=$PWD
+if [[ -n $windows ]]; then root=$(cygpath -m "$root"); fi
 log=$(mktemp)
 startup=()
 if [[ -n $windows ]]; then startup=(--output_base=D:/b); fi
@@ -28,7 +30,7 @@ b() {
 
 must_pass() {
   echo "--- must pass: $*"
-  "$@" >"$log" 2>&1 || { tail -n 150 "$log"; echo "WRONG: failed"; exit 1; }
+  "$@" >"$log" 2>&1 || { tail -n 150 "$log"; echo "RESULT: WRONG: failed"; exit 1; }
   tail -n 6 "$log"
 }
 
@@ -36,8 +38,8 @@ must_fail() {
   local pattern=$1
   shift
   echo "--- must fail with '$pattern': $*"
-  if "$@" >"$log" 2>&1; then tail -n 60 "$log"; echo "WRONG: passed"; exit 1; fi
-  grep -E -m 5 -e "$pattern" "$log" || { tail -n 150 "$log"; echo "WRONG: other failure"; exit 1; }
+  if "$@" >"$log" 2>&1; then tail -n 60 "$log"; echo "RESULT: WRONG: passed"; exit 1; fi
+  grep -E -m 5 -e "$pattern" "$log" || { tail -n 150 "$log"; echo "RESULT: WRONG: other failure"; exit 1; }
 }
 
 make_tar() {
@@ -162,16 +164,21 @@ must_pass check_image derived 2
 must_pass check_image unchanged 1
 must_pass check_image repeated 4
 must_pass check_index
-must_pass b test --build_tests_only --test_output=errors //oci/tests:windows_copy_test //examples/copied_blobs/...
-if [[ -n $windows ]]; then
-  grep -E 'copied_blobs_test +SKIPPED' "$log" || { cat "$log"; echo "WRONG: not skipped"; exit 1; }
-fi
 must_pass check_commands
+must_pass b test --build_tests_only --test_output=errors //oci/tests:windows_copy_test //examples/copied_blobs/...
+grep -E 'windows_copy_test +(\(cached\) +)?PASSED' "$log" || { cat "$log"; echo "RESULT: WRONG: not run"; exit 1; }
+if [[ -n $windows ]]; then
+  grep -E 'copied_blobs_test +SKIPPED' "$log" || { cat "$log"; echo "RESULT: WRONG: not skipped"; exit 1; }
+else
+  grep -E 'copied_blobs_test +(\(cached\) +)?PASSED' "$log" || { cat "$log"; echo "RESULT: WRONG: not run"; exit 1; }
+fi
 
 echo "=== image.sh with cp for every blob of the base"
 sed -i 's#coreutils cat "$blob" >"\(.*\)"$#coreutils cp --no-preserve=mode "$blob" "\1"#' oci/private/image.sh
-[[ $(grep -c 'coreutils cp --no-preserve=mode "$blob"' oci/private/image.sh) == 2 ]] || { echo "WRONG: not changed"; exit 1; }
+[[ $(grep -c 'coreutils cp --no-preserve=mode "$blob"' oci/private/image.sh) == 2 ]] || { echo "RESULT: WRONG: not changed"; exit 1; }
 if [[ -n $windows ]]; then
+  # image.sh hides the errors of regctl.
+  sed -i 's# 2>/dev/null##g' oci/private/image.sh
   must_fail 'failed to write blob' b build //copied:unchanged
 else
   must_fail 'regctl cannot replace this copy' b test --test_output=errors //examples/copied_blobs:copied_blobs_test
@@ -180,5 +187,5 @@ fi
 use windows-exec-copy.stack windows-exec-copy
 git apply -R --include=oci/private/image.bzl "$here/oci/windows-exec-copy.patch"
 echo "=== image.bzl without the change"
-must_fail 'windows_copy_test +FAILED' b test --test_output=errors //oci/tests:windows_copy_test
-echo "=== done"
+must_fail 'windows_copy_test +FAILED in' b test --test_output=errors //oci/tests:windows_copy_test
+echo "RESULT: ok"
