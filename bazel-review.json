@@ -1,4 +1,3 @@
 [
- {"name": "contents cache read-only and shared entries, windows", "repo": "TrapsterDK/bazel", "base": "45b6880a447f1714c23db3fb3e225472958373c8", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
- {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "988890fdba57040bc801f125d8dac83f5ba052f9", "script": "contents-cache-macos-vendor", "os": "macos-15"}
+ {"name": "bazel 33892, inputs of sandboxed workers, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33892", "os": "windows-2022"}
 ]
