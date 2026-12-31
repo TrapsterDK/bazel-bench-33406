@@ -1,0 +1,89 @@
+diff --git a/examples/gem/Gemfile b/examples/gem/Gemfile
+index aceb945c..974e7dbd 100644
+--- a/examples/gem/Gemfile
++++ b/examples/gem/Gemfile
+@@ -7,6 +7,6 @@ gem 'debug', '>= 1.0.0', platforms: %i[mri mswin64]
+ gem 'psych', '~> 5.3' # native extensions
+ gem 'rspec', '~> 3.0'
+ gem 'rubocop', '~> 1.64'
+-gem 'simplecov', '~> 0.22'
++gem 'simplecov', '~> 1.4'
+ gem 'simplecov-lcov', '~> 0.8'
+ gem 'testcontainers', '~> 0.2' # empty gem
+diff --git a/examples/gem/Gemfile.lock b/examples/gem/Gemfile.lock
+index aa552324..8e95f56d 100644
+--- a/examples/gem/Gemfile.lock
++++ b/examples/gem/Gemfile.lock
+@@ -16,7 +16,6 @@ GEM
+       irb (~> 1.10)
+       reline (>= 0.3.8)
+     diff-lcs (1.5.1)
+-    docile (1.4.1)
+     docker-api (2.4.0)
+       excon (>= 0.64.0)
+       multi_json
+@@ -43,6 +42,7 @@ GEM
+     pp (0.6.2)
+       prettyprint
+     prettyprint (0.2.0)
++    prism (2.3.0)
+     psych (5.3.1)
+       date
+       stringio
+@@ -84,13 +84,9 @@ GEM
+     rubocop-ast (1.37.0)
+       parser (>= 3.3.1.0)
+     ruby-progressbar (1.13.0)
+-    simplecov (0.22.0)
+-      docile (~> 1.1)
+-      simplecov-html (~> 0.11)
+-      simplecov_json_formatter (~> 0.1)
+-    simplecov-html (0.13.2)
++    simplecov (1.4.0)
++      prism (>= 1.5, < 3)
+     simplecov-lcov (0.9.0)
+-    simplecov_json_formatter (0.1.4)
+     stringio (3.2.0)
+     testcontainers (0.2.0)
+       testcontainers-core (= 0.2.0)
+@@ -114,7 +110,7 @@ DEPENDENCIES
+   psych (~> 5.3)
+   rspec (~> 3.0)
+   rubocop (~> 1.64)
+-  simplecov (~> 0.22)
++  simplecov (~> 1.4)
+   simplecov-lcov (~> 0.8)
+   testcontainers (~> 0.2)
+ 
+diff --git a/examples/gem/MODULE.bazel b/examples/gem/MODULE.bazel
+index c067ae9c..c63091c5 100644
+--- a/examples/gem/MODULE.bazel
++++ b/examples/gem/MODULE.bazel
+@@ -42,7 +42,6 @@ ruby.bundle_fetch(
+         "date-3.5.1-java": "12e09477dc932afe45bf768cd362bf73026804e0db1e6c314186d6cd0bee3344",
+         "debug-1.10.0": "11e28ca74875979e612444104f3972bd5ffb9e79179907d7ad46dba44bd2e7a4",
+         "diff-lcs-1.5.1": "273223dfb40685548436d32b4733aa67351769c7dea621da7d9dd4813e63ddfe",
+-        "docile-1.4.1": "96159be799bfa73cdb721b840e9802126e4e03dfc26863db73647204c727f21e",
+         "docker-api-2.4.0": "824be734f4cc8718189be9c8e795b6414acbbf7e8b082a06f959a27dd8dd63e6",
+         "excon-1.3.2": "a089babe98638e58042a7d542b2bbd183304527e33d612b6dde22fa491a544a5",
+         "i18n-1.14.7": "ceba573f8138ff2c0915427f1fc5bdf4aa3ab8ae88c8ce255eb3ecf0a11a5d0f",
+@@ -59,6 +58,7 @@ ruby.bundle_fetch(
+         "parser-3.3.7.0": "7449011771e3e7881297859b849de26a6f4fccd515bece9520a87e7d2116119b",
+         "pp-0.6.2": "947ec3120c6f92195f8ee8aa25a7b2c5297bb106d83b41baa02983686577b6ff",
+         "prettyprint-0.2.0": "2bc9e15581a94742064a3cc8b0fb9d45aae3d03a1baa6ef80922627a0766f193",
++        "prism-2.3.0": "1a12f07cfc8627ae13036759d3b02347752badaadd596a2e98b88d12f38d3ad3",
+         "psych-5.3.1": "eb7a57cef10c9d70173ff74e739d843ac3b2c019a003de48447b2963d81b1974",
+         "psych-5.3.1-java": "20a4a81ad01479ef060f604ed75ba42fe673169e67d923b1bae5aa4e13cc5820",
+         "racc-1.8.1": "4a7f6929691dbec8b5209a0b373bc2614882b55fc5d2e447a21aaa691303d62f",
+@@ -76,10 +76,8 @@ ruby.bundle_fetch(
+         "rubocop-1.71.0": "e19679efd447346ac476122313d3788ae23c38214790bcf660e984c747608bf0",
+         "rubocop-ast-1.37.0": "9513ac88aaf113d04b52912533ffe46475de1362d4aa41141b51b2455827c080",
+         "ruby-progressbar-1.13.0": "80fc9c47a9b640d6834e0dc7b3c94c9df37f08cb072b7761e4a71e22cff29b33",
+-        "simplecov-0.22.0": "fe2622c7834ff23b98066bb0a854284b2729a569ac659f82621fc22ef36213a5",
+-        "simplecov-html-0.13.2": "bd0b8e54e7c2d7685927e8d6286466359b6f16b18cb0df47b508e8d73c777246",
++        "simplecov-1.4.0": "117ba07643c5f3a26faa127ef622740c0f07c07c11c132d53fc9c26512376bf4",
+         "simplecov-lcov-0.9.0": "7a77a31e200a595ed4b0249493056efd0c920601f53d2ef135ca34ee796346cd",
+-        "simplecov_json_formatter-0.1.4": "529418fbe8de1713ac2b2d612aa3daa56d316975d307244399fa4838c601b428",
+         "stringio-3.2.0": "c37cb2e58b4ffbd33fe5cd948c05934af997b36e0b6ca6fdf43afa234cf222e1",
+         "testcontainers-0.2.0": "b8fb466cfbba02eef9120fa0f4e1ebce6c7220b65c5b025ce003d8c6a6b68c67",
+         "testcontainers-core-0.2.0": "94f316f08f388a8afb75a4fec6ff9ed4289cf60ca7a77522d4ca26688f4c4da4",

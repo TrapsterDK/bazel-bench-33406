@@ -49,10 +49,10 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..5bd1611c
+index 00000000..79d8ac57
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,164 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
@@ -77,7 +77,8 @@ index 00000000..5bd1611c
 +  # Returns the exit status and the hits of the counted method in the report.
 +  def coverage(files)
 +    Dir.mktmpdir do |dir|
-+      files = { 'counted.rb' => "def counted\n  1\nend\ndef forked\n  counted\nend\ncounted\n" }.merge(files)
++      files = { 'counted.rb' => "def counted\n  1\nend\ndef forked\n  counted\nend\ncounted\n",
++                'child.rb' => "require_relative 'counted'\n" }.merge(files)
 +      files.each { |name, content| File.write(File.join(dir, name), content) }
 +      system(env(dir), RbConfig.ruby, 'parent.rb', chdir: dir)
 +      [$CHILD_STATUS.exitstatus, File.read(File.join(dir, 'ruby.dat')).scan(/^DA:2,(\d+)/).flatten]
@@ -96,7 +97,7 @@ index 00000000..5bd1611c
 +  include CoverageHelper
 +
 +  it 'counts processes that run at the same time' do
-+    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[4]])
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[4]])
 +      require_relative 'counted'
 +      Array.new(3) { spawn(RbConfig.ruby, 'child.rb') }
 +      Process.waitall
@@ -104,7 +105,7 @@ index 00000000..5bd1611c
 +  end
 +
 +  it 'counts a process that ends while another one makes its report' do
-+    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[2]])
 +      require_relative 'counted'
 +      SimpleCov.at_exit { SimpleCov.result.tap { system(RbConfig.ruby, 'child.rb') }.format! }
 +    RUBY
@@ -122,7 +123,7 @@ index 00000000..5bd1611c
 +  include CoverageHelper
 +
 +  it 'keeps the results of all processes when a child has another directory' do
-+    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[2]])
 +      require_relative 'counted'
 +      system(RbConfig.ruby, 'child.rb')
 +      system(RbConfig.ruby, '-e', '', chdir: Dir.mkdir('other') && 'other')
@@ -130,7 +131,7 @@ index 00000000..5bd1611c
 +  end
 +
 +  it 'keeps the results of all processes when a child has other filters' do
-+    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[2]])
 +      require_relative 'counted'
 +      system(RbConfig.ruby, 'child.rb')
 +      system({ 'COVERAGE_FILTERS' => 'counted' }, RbConfig.ruby, '-e', '')
@@ -142,6 +143,56 @@ index 00000000..5bd1611c
 +      SimpleCov.use_merging false
 +      require_relative 'counted'
 +      system(RbConfig.ruby, '-e', '')
++    RUBY
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb with stored results' do
++  include CoverageHelper
++
++  { 900 => 800, 60 => 500 }.each do |timeout, age|
++    it "counts a process that ended #{age} seconds ago with a test timeout of #{timeout} seconds" do
++      expect(coverage('.simplecov' => "ENV['TEST_TIMEOUT'] = '#{timeout}'\n", 'parent.rb' => <<~RUBY)).to eq([0, %w[2]])
++        require_relative 'counted'
++        system(RbConfig.ruby, 'child.rb')
++        results = File.read('.resultset.json')
++        File.write('.resultset.json', results.gsub(/"timestamp": ?\\K\\d+/) { |time| time.to_i - #{age} })
++      RUBY
++    end
++  end
++
++  # Without a sandbox, they are still in the working directory.
++  it 'leaves out the results of an earlier run' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
++      system({ 'COVERAGE_DIR' => Dir.mkdir('earlier') && 'earlier' }, RbConfig.ruby, 'child.rb')
++      require_relative 'counted'
++    RUBY
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb with parallel processes' do
++  include CoverageHelper
++
++  it 'makes the report in the first of several parallel workers' do
++    workers = "ENV.update('PARALLEL_TEST_GROUPS' => '2', 'SIMPLECOV_RUN_ID' => '1')\nENV['TEST_ENV_NUMBER'] ||= ''\n"
++    expect(coverage('.simplecov' => workers, 'parent.rb' => <<~RUBY)).to eq([0, %w[2]])
++      system({ 'TEST_ENV_NUMBER' => '2' }, RbConfig.ruby, 'child.rb')
++      require_relative 'counted'
++    RUBY
++  end
++
++  # The child ends during the sleep if it does not wait for the report.
++  it 'does not replace a newer report' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[2]])
++      require_relative 'counted'
++      SimpleCov.at_exit do
++        result = SimpleCov.result
++        SimpleCov::ResultMerger.singleton_class.prepend(Module.new do
++          def merged_result = super.tap { spawn(RbConfig.ruby, 'child.rb') && sleep(3) }
++        end)
++        result.format!
++        Process.waitall
++      end
 +    RUBY
 +  end
 +end
