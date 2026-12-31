@@ -1,3 +1,4 @@
 [
- {"name": "genquery scope, heap and time, intellij-community, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-scope-real", "os": "ubuntu-latest"}
+ {"name": "server garbage collector settings, intellij-community, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "server-gc-real", "os": "ubuntu-latest"},
+ {"name": "server garbage collector settings, synthetic, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "server-gc-synthetic", "os": "ubuntu-latest"}
 ]
