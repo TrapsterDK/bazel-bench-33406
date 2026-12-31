@@ -82,11 +82,11 @@ java_library(
         def sample():
             while not done.is_set():
                 memory.append(tree_memory_mb(pid))
-                disk.append(psutil.disk_usage(self.bench.out).used)
+                disk.append(psutil.disk_usage(str(self.bench.out)).used)
                 done.wait(0.5)
 
         sampler = threading.Thread(target=sample)
-        disk_before = psutil.disk_usage(self.bench.out).used
+        disk_before = psutil.disk_usage(str(self.bench.out)).used
         server = psutil.Process(pid)
         written = server.io_counters().write_bytes
         cpu = psutil.cpu_times()

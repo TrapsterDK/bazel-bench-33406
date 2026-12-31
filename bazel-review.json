@@ -1,5 +1,4 @@
 [
- {"name": "bazel 33642, workers behind a shared launcher, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "perf-33642", "os": "ubuntu-24.04"},
- {"name": "bazel 33254, analysis tests that expect failures, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "perf-33254", "os": "ubuntu-24.04"},
- {"name": "bazel 33858, compile actions next to large ones, linux", "repo": "bazelbuild/bazel", "base": "f358d6cd889f4efba70f37f5173cfa63b5b91116", "script": "perf-33858", "os": "ubuntu-24.04"}
+ {"name": "bazel 33722, Java workers after edits, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33722", "os": "windows-2022"},
+ {"name": "bazel 33892, inputs of sandboxed workers, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33892", "os": "windows-2022"}
 ]
