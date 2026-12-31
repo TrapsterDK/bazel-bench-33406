@@ -1,9 +1,9 @@
 [
   {
-    "name": "aquery param files on the older base, windows",
+    "name": "aquery shell test over IPv4, macos",
     "repo": "TrapsterDK/bazel",
-    "base": "be52ca3a540f4aeeb1c7d97eea88c995c7422c53",
-    "script": "aquery-param-files-windows",
-    "os": "windows-2022"
+    "base": "4fc9b9b5ea29271f22273b0dfb3ae67e2378ef98",
+    "script": "aquery-shell-macos",
+    "os": "macos-15"
   }
 ]
