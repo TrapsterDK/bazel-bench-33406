@@ -1,8 +1,8 @@
 diff --git a/docs/uv.md b/docs/uv.md
-index a7fa6b1b..6637d702 100644
+index a7fa6b1b..2da3cba9 100644
 --- a/docs/uv.md
 +++ b/docs/uv.md
-@@ -112,6 +112,13 @@ group adds its own requirements to that shared base. Set
+@@ -112,6 +112,18 @@ group adds its own requirements to that shared base. Set
  should expose only their own requirements. If no dependency groups are listed,
  an implicit default group with the name of the project itself is created.
  
@@ -12,6 +12,11 @@ index a7fa6b1b..6637d702 100644
 +only on request. For an extra, name the package itself, as in `@pypi//pytest`.
 +Extras listed under `conflicts` in `[tool.uv]` are left out. A named group
 +offers an extra when it lists `project[extra]`.
++
++If an extra asks for `requests[socks]`, `@pypi//requests` also brings in what
++`socks` needs, for every target of the hub. If one of those packages has no
++wheel or sdist for a platform, targets that need `requests`, also through
++`group_deps()`, are incompatible there.
 +
  ```
  # .bazelrc
@@ -29,7 +34,7 @@ index 5aabd64c..9e034e39 100644
      ],
  )
 diff --git a/uv/private/extension/defs.bzl b/uv/private/extension/defs.bzl
-index 89b4c06a..a2b23a1b 100644
+index 89b4c06a..d7c8967e 100644
 --- a/uv/private/extension/defs.bzl
 +++ b/uv/private/extension/defs.bzl
 @@ -70,7 +70,7 @@ load("//uv/private/whl_install:repository.bzl", "whl_install")
@@ -41,7 +46,7 @@ index 89b4c06a..a2b23a1b 100644
  
  # attr.string_dict cannot distinguish omission from an explicitly empty map.
  # The empty script name is invalid, so this sentinel cannot collide with a
-@@ -550,7 +550,25 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -550,7 +550,26 @@ def _parse_projects(module_ctx, hub_specs):
                  marker_graph,
                  package_versions,
                  include_project_dependencies = project.include_project_dependencies,
@@ -51,7 +56,8 @@ index 89b4c06a..a2b23a1b 100644
 +            # `uv sync` installs extras only on request. The hub offers their
 +            # packages, but `group_deps()` lists only what is needed without them:
 +            # one without a wheel for a platform would make every target that uses
-+            # it incompatible.
++            # it incompatible. An extra of a listed package, as in `requests[socks]`,
++            # still adds to that package.
 +            extra_packages = {}
 +            if "dependency-groups" not in project_data:
 +                _, synced = collect_activated_extras(
@@ -67,7 +73,7 @@ index 89b4c06a..a2b23a1b 100644
              version_activations = collate_versions_by_name(activated_extras)
  
              # SCC graph shapes:
-@@ -873,8 +891,11 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -873,8 +892,11 @@ def _parse_projects(module_ctx, hub_specs):
              hub_cfg = hub_cfgs.setdefault(project.hub_name, struct(
                  configurations = {},
                  packages = {},
@@ -79,7 +85,7 @@ index 89b4c06a..a2b23a1b 100644
              hub_cfg.testonly_packages.update(testonly_packages)
  
              for cfg in configuration_names:
-@@ -1104,6 +1125,7 @@ def _uv_impl(module_ctx):
+@@ -1104,6 +1126,7 @@ def _uv_impl(module_ctx):
              name = hub_id,
              configurations = hub_cfg.configurations,
              packages = json.encode(hub_cfg.packages),

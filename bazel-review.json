@@ -1,51 +1,23 @@
 [
-  {
-    "name": "apple_support crosstool files once, macos-26",
-    "repo": "bazelbuild/apple_support",
-    "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
-    "script": "apple-host-actions",
-    "os": "macos-26"
-  },
-  {
-    "name": "rules_rust wasm test Firefox, bb runner, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test Firefox, bb runner, macos-15",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_rust wasm test Firefox, bb runner, ubuntu-24.04",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_rust wasm test Firefox, hb runner, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_rust wasm test Firefox, hb runner, ubuntu-24.04",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "rules_py extras without dependency groups, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "macos-15"
+ }
 ]

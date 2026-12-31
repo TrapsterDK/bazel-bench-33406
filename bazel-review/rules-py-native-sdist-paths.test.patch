@@ -1,5 +1,5 @@
 diff --git a/uv/private/pep517_whl/tests/build_helper_test.py b/uv/private/pep517_whl/tests/build_helper_test.py
-index 70e70016..d8a474bc 100644
+index 70e70016..e93eee21 100644
 --- a/uv/private/pep517_whl/tests/build_helper_test.py
 +++ b/uv/private/pep517_whl/tests/build_helper_test.py
 @@ -31,6 +31,9 @@ def _make_executable(directory: str, name: str, content: str = "#!/bin/sh\n") ->
@@ -12,7 +12,7 @@ index 70e70016..d8a474bc 100644
  class ImportSafetyTest(unittest.TestCase):
      def test_main_is_exposed_not_executed(self) -> None:
          self.assertTrue(callable(build_helper.main))
-@@ -241,6 +244,63 @@ class MakeCompilerWrapperTest(unittest.TestCase):
+@@ -241,6 +244,65 @@ class MakeCompilerWrapperTest(unittest.TestCase):
              self.assertIn(build_helper._DEBUG_FLAG, content)
  
  
@@ -31,9 +31,11 @@ index 70e70016..d8a474bc 100644
 +        ):
 +            return build_helper._compiler_env(tmp, toolchain_flags=toolchain_flags)
 +
-+    def test_machine_paths_are_mapped_before_the_callers_flags(self) -> None:
++    def test_machine_paths_are_mapped(self) -> None:
 +        cases = [
 +            (["-c", "x.c"], self.MAPS + ["-c", "x.c"] + self.INCLUDE),
++            # Of two maps for one prefix, GCC uses the last. clang uses the first
++            # for __FILE__ and the last for debug info. Neither leaves the prefix.
 +            (["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"], self.MAPS + ["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"] + self.INCLUDE),
 +            (["-c", "--", "x.c"], self.MAPS + ["-c"] + self.INCLUDE + ["--", "x.c"]),
 +            (["-c", "@sources"], self.MAPS + ["-c", "@sources"] + self.INCLUDE),
