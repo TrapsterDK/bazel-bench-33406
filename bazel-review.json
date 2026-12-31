@@ -1,3 +1,5 @@
 [
- {"name": "CPU load scheduling benchmark, linux", "repo": "bazelbuild/bazel", "base": "d748002913640f4c7b46db0e52b2931acb008be5", "script": "cpu-load", "os": "ubuntu-24.04"}
+ {"name": "bazel 33995, programs of repo rules, linux", "repo": "bazelbuild/bazel", "base": "3ca8c7446edf3cc14461321c979713208ebc91d3", "script": "perf-33995", "os": "ubuntu-24.04"},
+ {"name": "bazel 34114, coverage post-processing, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "perf-34114", "os": "ubuntu-24.04"},
+ {"name": "bazel 33999, sandbox trash at shutdown, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "perf-33999", "os": "ubuntu-24.04"}
 ]
