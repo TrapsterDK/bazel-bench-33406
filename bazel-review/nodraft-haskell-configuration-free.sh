@@ -41,9 +41,17 @@ measure() {
     (( total > 0 )) || { echo "WRONG: no files"; exit 1; }
     result "$1, $package" "$differ of $total files differ between two configurations, and $interfaces interface files"
   done
-  paths=$(named_by_ghc "$(bin)/tests/binary-with-lib/binary-with-lib" || true)
+  file=$(bin)/tests/binary-with-lib/binary-with-lib
+  [[ -f $file || -f $file.exe ]] || { echo "WRONG: no binary $file"; exit 1; }
+  paths=$(named_by_ghc "$file" || true)
   if [[ $os == windows ]]; then package=manifest; else package=.debug-ghc-link-info; fi
   result "$1, $package of binary-with-lib" "${paths:-does not name the output directory}"
+  if [[ $2 == base ]]; then
+    [[ -n $paths ]] || { echo "WRONG: the $package does not name the output directory"; exit 1; }
+  elif [[ $os == windows && -n $paths ]]; then
+    # On Linux the change discards the section only for LLD, so there it is only printed.
+    echo "WRONG: the manifest still names the output directory"; exit 1
+  fi
   if [[ $os == linux ]]; then
     paths=$( (grep -rlE --include='*.conf' -e '-L[^ ]*bazel-out/' "$(bin)/tests/indirect-link" || true) | wc -l | tr -d ' ')
     result "$1, package configurations with -L<output directory>" "$paths"

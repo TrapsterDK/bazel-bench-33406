@@ -1,6 +1,18 @@
 # The docs of ri are not inputs of Ruby actions, and `bazel run @ruby//:ri` still shows them.
 source "$(dirname "$0")/nodraft/common.sh"
 if [[ $RUNNER_OS == Windows ]]; then
+  # JRuby has one archive for all platforms, with ri docs.
+  use ruby-ri-docs-test
+  cd examples/gem
+  echo jruby-10.1.2.0 >.ruby-version
+  must_fail 'files with ri docs' b test --test_output=errors //:ruby_files_check_test
+  use ruby-ri-docs-test ruby-ri-docs-fix
+  cd examples/gem
+  echo jruby-10.1.2.0 >.ruby-version
+  must_pass b test --test_output=errors //:ruby_files_check_test
+  must_pass b run @ruby//:ri -- -T 'Array#pack'
+  must_pass b test --test_output=errors ...
+  result "JRuby" "ri docs left out, all tests of examples/gem passed"
   # rules_ruby installs RubyInstaller without its component "rdoc", so there are no docs to leave out.
   use ruby-ri-docs-test ruby-ri-docs-fix
   cd examples/gem
@@ -53,7 +65,7 @@ for side in without with; do
   must_pass on $side test //spec:add
 done
 
-rounds=7
+rounds=9 faster=0
 times_without='' times_with=''
 timed() {
   local begin
@@ -61,21 +73,26 @@ timed() {
   must_pass on "$1" test --nocache_test_results --runs_per_test=20 --local_test_jobs=1 //spec:add
   local took=$(( $(now) - begin ))
   if [[ $1 == with ]]; then times_with+=" $took"; else times_without+=" $took"; fi
+  printf -v "last_$1" %s "$took"
 }
 for (( round = 0; round < rounds; round++ )); do
   if (( round % 2 )); then timed with; timed without; else timed without; timed with; fi
+  result "round $((round + 1)), 20 runs of //spec:add" "${last_without} ms without the change, ${last_with} ms with it"
+  if (( last_with < last_without )); then faster=$((faster + 1)); fi
 done
 result "20 runs of //spec:add without the change" "median $(median "$times_without") ms, all:$times_without"
 result "20 runs of //spec:add with the change" "median $(median "$times_with") ms, all:$times_with"
 
-(( $(median "$times_with") < $(median "$times_without") )) || { echo "WRONG: no gain in time"; exit 1; }
+# By chance alone, 8 of 9 rounds are faster in 2% of the runs.
+result "rounds that were faster with the change" "$faster of $rounds"
+(( faster >= rounds - 1 )) || { echo "WRONG: no clear gain in time"; exit 1; }
 
 must_pass on with test --test_output=errors ...
 result "all tests of examples/gem" "passed"
 must_pass copied_ri
 grep -q 'pack(template' "$log" || { cat "$log"; echo "WRONG: no docs"; exit 1; }
 template=$root/ruby/private/download/BUILD.tpl
-perl -pi -e 's|if file in \["dist/bin/ri", "dist/bin/irb"\]|if False|' "$template"
+perl -pi -e 's|if file in \["dist/bin/ri", "dist/bin/irb", "dist/bin/jirb"\]|if False|' "$template"
 grep -q 'if False' "$template"
 must_fail 'Nothing known about' copied_ri
 result "docs of a copied ri" "shown, and gone without the new data"
