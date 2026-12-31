@@ -1,13 +1,13 @@
 diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
-index 27abdf379..9eefe5463 100644
+index 27abdf379..9f7882634 100644
 --- a/cargo/private/cargo_build_script.bzl
 +++ b/cargo/private/cargo_build_script.bzl
 @@ -598,6 +598,12 @@ def _cargo_build_script_impl(ctx):
          # that doing so is more likely to hurt than help. If you need to change
          # ARFLAGS, make changes to cc-rs.
  
-+        # cc-rs links libstdc++ by default on Linux and MinGW, whichever library
-+        # the toolchain provides.
++        # On Linux and MinGW, cc-rs before 1.7.0 links libstdc++ whichever library
++        # the toolchain provides. Later versions still do with `-nostdinc++`.
 +        static_runtime_libs = cc_toolchain.static_runtime_lib(feature_configuration = feature_configuration).to_list()
 +        if "libc++.a" in [lib.basename for lib in static_runtime_libs]:
 +            env.setdefault("CXXSTDLIB", "c++")
