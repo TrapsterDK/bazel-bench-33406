@@ -1,0 +1,26 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+load(":read_dir.bzl", "read_dir")
+
+rust_binary(
+    name = "tool",
+    srcs = ["tool.rs"],
+    edition = "2021",
+)
+
+read_dir(
+    name = "prepare",
+    dir = "small",
+)
+
+[
+    read_dir(
+        name = "read%d" % i,
+        dir = "big%d" % (i % 4),
+    )
+    for i in range(64)
+]
+
+filegroup(
+    name = "reads",
+    srcs = ["read%d" % i for i in range(64)],
+)

@@ -1,4 +1,4 @@
 [
- {"name": "delete a hard link of a running program, windows-2022", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "running-exe-links-probe", "os": "windows-2022"},
- {"name": "delete a hard link of a running program, windows-2025", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "running-exe-links-probe", "os": "windows-2025"}
+ {"name": "file_test, hard link of a running program, old and new, windows-2022", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "running-exe-links-test", "os": "windows-2022"},
+ {"name": "sandboxes left behind by a Rust build, without and with the change, windows-2022", "repo": "bazelbuild/bazel", "base": "220b36d59e63de2472a7eb56fc42f5385eac6642", "script": "running-exe-links-rust", "os": "windows-2022"}
 ]
