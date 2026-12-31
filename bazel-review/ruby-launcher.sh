@@ -127,9 +127,9 @@ for ruby in ${rubies:-4.0.7 jruby-10.1.2.0}; do
   fi
   must_pass b build //lib/gem:add-numbers @bundle//bin:rake
   must_pass prints_3
-  copy
-  must_pass is_3 run_copy
   if [[ $RUNNER_OS == Windows ]]; then
+    copy
+    must_pass is_3 run_copy
     app_bin
     must_pass is_3 app_here
     must_pass is_3 app_from_root

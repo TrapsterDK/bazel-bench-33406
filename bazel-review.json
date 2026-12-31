@@ -1,9 +1,9 @@
 [
  {
-  "name": "rules_py extras without dependency groups, fourth round, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
+  "name": "rules_ruby launcher in moved and spaced paths, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_ruby",
+  "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+  "script": "ruby-launcher",
   "os": "ubuntu-24.04"
  }
 ]
