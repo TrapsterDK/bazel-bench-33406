@@ -4,12 +4,13 @@ set -euo pipefail
 out=$PWD/../pairs-out
 mkdir -p "$out"
 
+# usage: fetch_fix FIX [COMMITS], with the commit that is COMMITS before FIX checked out
 fetch_fix() {
-  local base
+  local base commits=${2:-1}
   base=$(git rev-parse HEAD)
-  git fetch -q --depth=1 origin "$1"
-  if [ "$(git cat-file commit "$1" | sed -n 's/^parent //p')" != "$base" ]; then
-    echo "$1 is not the commit after $base"
+  git fetch -q --depth=$((commits + 1)) origin "$1"
+  if [ "$(git rev-parse "$1~$commits")" != "$base" ]; then
+    echo "$1 is not $commits commits after $base"
     exit 1
   fi
 }
