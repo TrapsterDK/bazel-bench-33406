@@ -1,0 +1,21 @@
+diff --git a/tests/integration/go_bin_runner/go_bin_runner_test.go b/tests/integration/go_bin_runner/go_bin_runner_test.go
+index 15a99050..75681e72 100644
+--- a/tests/integration/go_bin_runner/go_bin_runner_test.go
++++ b/tests/integration/go_bin_runner/go_bin_runner_test.go
+@@ -104,6 +104,16 @@ func TestGoVersionFromScript(t *testing.T) {
+ 	}
+ }
+ 
++func TestNoCgo(t *testing.T) {
++	out, err := bazel_testing.BazelOutput("aquery", `mnemonic("^GoStdlib$", deps(@io_bazel_rules_go//go))`)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !strings.Contains(string(out), "CGO_ENABLED=0") || strings.Contains(string(out), "CGO_ENABLED=1") {
++		t.Fatal("expected the standard library of //go to be built without cgo")
++	}
++}
++
+ func TestNoGoInExec(t *testing.T) {
+ 	_, err := bazel_testing.BazelOutput("build", "//:foo")
+ 	if err == nil {

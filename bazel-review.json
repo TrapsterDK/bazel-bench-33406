@@ -1,4 +1,177 @@
 [
- {"name": "hermetic-llvm Windows tools as hard links, linux", "repo": "hermeticbuild/hermetic-llvm", "base": "72eba5e3b1af772695117b6ed048f83cfec28741", "script": "llvm-tool-hard-links-linux", "os": "ubuntu-24.04"},
- {"name": "hermetic-llvm Windows tools as hard links, windows", "repo": "hermeticbuild/hermetic-llvm", "base": "72eba5e3b1af772695117b6ed048f83cfec28741", "script": "llvm-tool-hard-links-windows", "os": "windows-2022"}
+  {
+    "name": "dotnet-referenced-program Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-referenced-program",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "dotnet-referenced-program Windows",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-referenced-program",
+    "os": "windows-2022"
+  },
+  {
+    "name": "dotnet-launcher-runfiles Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-runfiles",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "dotnet-launcher-runfiles Windows",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-runfiles",
+    "os": "windows-2022"
+  },
+  {
+    "name": "dotnet-web-framework-assets Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-web-framework-assets",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "swift-module-map Linux",
+    "repo": "bazelbuild/rules_swift",
+    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+    "script": "swift-module-map",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "swift-module-map macOS",
+    "repo": "bazelbuild/rules_swift",
+    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+    "script": "swift-module-map",
+    "os": "macos-15"
+  },
+  {
+    "name": "swift-response-file Linux",
+    "repo": "bazelbuild/rules_swift",
+    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+    "script": "swift-response-file",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "swift-response-file Windows",
+    "repo": "bazelbuild/rules_swift",
+    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+    "script": "swift-response-file",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_julia source directory, ubuntu-24.04",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-source-directory",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_julia source directory, macos-15",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-source-directory",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_julia source directory, windows-2022",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-source-directory",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_julia launcher links, ubuntu-24.04",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-launcher-links",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_julia overwritten methods, ubuntu-24.04",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-overwritten-methods",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_julia overwritten methods, macos-15",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-overwritten-methods",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_julia overwritten methods, windows-2022",
+    "repo": "periareon/rules_julia",
+    "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091",
+    "script": "julia-overwritten-methods",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_foreign_cc bzl_library deps, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_foreign_cc",
+    "base": "aa554e6002e686a95ef08d93f2f205c4d299c8e0",
+    "script": "foreign-cc-bzl-library",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_flutter go_router lock, ubuntu-24.04",
+    "repo": "aran/rules_flutter",
+    "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+    "script": "flutter-go-router-lock",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_zig package host attrs, ubuntu-24.04",
+    "repo": "hermeticbuild/rules_zig",
+    "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
+    "script": "zig-package-host-attrs",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_apple legacy_create_init, macos-26",
+    "repo": "bazelbuild/rules_apple",
+    "base": "e391b00680ea3b32bc67dea6f2a521480c8e7e30",
+    "script": "apple-python-init",
+    "os": "macos-26"
+  },
+  {
+    "name": "rules_cc covering tests, ubuntu-24.04",
+    "repo": "bazelbuild/rules_cc",
+    "base": "cda37247c8626c2d5156aeb6eb29e39d26697a16",
+    "script": "cc-toolchain-tests",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_cc analysis benchmark, hermetic-llvm",
+    "repo": "hermeticbuild/hermetic-llvm",
+    "base": "71e6ba420f85012770d633222f787c7273d80b16",
+    "script": "cc-analysis-bench-llvm",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_cc analysis benchmark, abseil-cpp",
+    "repo": "abseil/abseil-cpp",
+    "base": "2065f4ded0558c6f89fee67c8e5228feb4eb960e",
+    "script": "cc-analysis-bench-abseil",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "scalac path mapping, sandboxed workers on Windows, base and patch",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+    "script": "scalac-path-mapping-windows-cases",
+    "os": "windows-2022"
+  },
+  {
+    "name": "idle worker memory, worker tests, macos-15",
+    "repo": "bazelbuild/bazel",
+    "base": "fdd85c86597d252bae5d231324971832508ed6db",
+    "script": "idle-worker-memory-macos",
+    "os": "macos-15"
+  }
 ]

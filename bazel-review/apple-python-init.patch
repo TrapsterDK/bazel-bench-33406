@@ -1,0 +1,232 @@
+diff --git a/apple/testing/default_runner/BUILD b/apple/testing/default_runner/BUILD
+index f5eeac7c..a3f902a8 100644
+--- a/apple/testing/default_runner/BUILD
++++ b/apple/testing/default_runner/BUILD
+@@ -99,6 +99,7 @@ exports_files([
+ py_binary(
+     name = "simulator_creator",
+     srcs = ["simulator_creator.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     # Used by the rule implementations, so it needs to be public; but
+diff --git a/tools/alticonstool/BUILD b/tools/alticonstool/BUILD
+index 21cb901e..832bfb82 100644
+--- a/tools/alticonstool/BUILD
++++ b/tools/alticonstool/BUILD
+@@ -5,6 +5,7 @@ licenses(["notice"])
+ py_binary(
+     name = "alticonstool",
+     srcs = ["alticonstool.py"],
++    legacy_create_init = False,
+     srcs_version = "PY3",
+     # Used by the rule implementations, so it needs to be public; but
+     # should be considered an implementation detail of the rules and
+diff --git a/tools/app_intents_nl_training_tool/BUILD b/tools/app_intents_nl_training_tool/BUILD
+index b85080ef..699dee9e 100644
+--- a/tools/app_intents_nl_training_tool/BUILD
++++ b/tools/app_intents_nl_training_tool/BUILD
+@@ -8,6 +8,7 @@ py_binary(
+     name = "app_intents_nl_training_tool",
+     srcs = ["app_intents_nl_training_tool.py"],
+     env = binary_env.common_python_utf8_env(),
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/bundletool/BUILD b/tools/bundletool/BUILD
+index e1587812..dcc07440 100644
+--- a/tools/bundletool/BUILD
++++ b/tools/bundletool/BUILD
+@@ -7,6 +7,7 @@ licenses(["notice"])
+ py_binary(
+     name = "bundletool",
+     srcs = ["bundletool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+@@ -28,6 +29,7 @@ py_library(
+ py_binary(
+     name = "bundletool_experimental",
+     srcs = ["bundletool_experimental.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/clangrttool/BUILD b/tools/clangrttool/BUILD
+index 32b1c2c2..844cc4b4 100644
+--- a/tools/clangrttool/BUILD
++++ b/tools/clangrttool/BUILD
+@@ -9,6 +9,7 @@ py_binary(
+         "__init__.py",
+         "clangrttool.py",
+     ],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/codesigningtool/BUILD b/tools/codesigningtool/BUILD
+index 00429d8e..6d701476 100644
+--- a/tools/codesigningtool/BUILD
++++ b/tools/codesigningtool/BUILD
+@@ -7,6 +7,7 @@ licenses(["notice"])
+ py_binary(
+     name = "codesigningtool",
+     srcs = ["codesigningtool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/dossier_codesigningtool/BUILD b/tools/dossier_codesigningtool/BUILD
+index 30cb26b6..5c708c05 100644
+--- a/tools/dossier_codesigningtool/BUILD
++++ b/tools/dossier_codesigningtool/BUILD
+@@ -7,6 +7,7 @@ licenses(["notice"])
+ py_binary(
+     name = "dossier_codesigningtool",
+     srcs = ["dossier_codesigningtool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+@@ -41,6 +42,7 @@ py_test(
+ py_binary(
+     name = "dossier_codesigning_reader",
+     srcs = ["dossier_codesigning_reader.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = ["//visibility:public"],
+diff --git a/tools/imported_dynamic_framework_processor/BUILD b/tools/imported_dynamic_framework_processor/BUILD
+index 59de21a7..9d61b9b7 100644
+--- a/tools/imported_dynamic_framework_processor/BUILD
++++ b/tools/imported_dynamic_framework_processor/BUILD
+@@ -7,6 +7,7 @@ licenses(["notice"])
+ py_binary(
+     name = "imported_dynamic_framework_processor",
+     srcs = ["imported_dynamic_framework_processor.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/json_tool/BUILD b/tools/json_tool/BUILD
+index 550a193c..7e8c6522 100644
+--- a/tools/json_tool/BUILD
++++ b/tools/json_tool/BUILD
+@@ -5,6 +5,7 @@ licenses(["notice"])
+ py_binary(
+     name = "json_tool",
+     srcs = ["json_tool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/local_provisioning_profile_finder/BUILD b/tools/local_provisioning_profile_finder/BUILD
+index b6767d70..6842675b 100644
+--- a/tools/local_provisioning_profile_finder/BUILD
++++ b/tools/local_provisioning_profile_finder/BUILD
+@@ -3,6 +3,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
+ py_binary(
+     name = "local_provisioning_profile_finder",
+     srcs = ["local_provisioning_profile_finder.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     # Used by the rule implementations, so it needs to be public; but
+diff --git a/tools/plisttool/BUILD b/tools/plisttool/BUILD
+index 2bf30d30..b4153142 100644
+--- a/tools/plisttool/BUILD
++++ b/tools/plisttool/BUILD
+@@ -7,6 +7,7 @@ licenses(["notice"])
+ py_binary(
+     name = "plisttool",
+     srcs = ["plisttool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/provisioning_profile_tool/BUILD b/tools/provisioning_profile_tool/BUILD
+index ca9293b4..62b43c1c 100644
+--- a/tools/provisioning_profile_tool/BUILD
++++ b/tools/provisioning_profile_tool/BUILD
+@@ -5,6 +5,7 @@ licenses(["notice"])
+ py_binary(
+     name = "provisioning_profile_tool",
+     srcs = ["provisioning_profile_tool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/swift_stdlib_tool/BUILD b/tools/swift_stdlib_tool/BUILD
+index 8ac2c714..32052808 100644
+--- a/tools/swift_stdlib_tool/BUILD
++++ b/tools/swift_stdlib_tool/BUILD
+@@ -5,6 +5,7 @@ licenses(["notice"])
+ py_binary(
+     name = "swift_stdlib_tool",
+     srcs = ["swift_stdlib_tool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/versiontool/BUILD b/tools/versiontool/BUILD
+index f0aec083..27c1b6c1 100644
+--- a/tools/versiontool/BUILD
++++ b/tools/versiontool/BUILD
+@@ -10,6 +10,7 @@ py_binary(
+         "__init__.py",
+         "versiontool.py",
+     ],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/xcarchivetool/BUILD b/tools/xcarchivetool/BUILD
+index 19135053..06bf9b78 100644
+--- a/tools/xcarchivetool/BUILD
++++ b/tools/xcarchivetool/BUILD
+@@ -3,6 +3,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
+ py_binary(
+     name = "make_xcarchive",
+     srcs = ["make_xcarchive.py"],
++    legacy_create_init = False,
+     srcs_version = "PY3",
+     visibility = ["//visibility:public"],
+     deps = ["//tools/wrapper_common:execute"],
+diff --git a/tools/xcframework_processor_tool/BUILD b/tools/xcframework_processor_tool/BUILD
+index 79b6bfeb..a8682755 100644
+--- a/tools/xcframework_processor_tool/BUILD
++++ b/tools/xcframework_processor_tool/BUILD
+@@ -7,6 +7,7 @@ licenses(["notice"])
+ py_binary(
+     name = "xcframework_processor_tool",
+     srcs = ["xcframework_processor_tool.py"],
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/xctoolrunner/BUILD b/tools/xctoolrunner/BUILD
+index 21d140b2..c4fc9d37 100644
+--- a/tools/xctoolrunner/BUILD
++++ b/tools/xctoolrunner/BUILD
+@@ -9,6 +9,7 @@ py_binary(
+     name = "xctoolrunner",
+     srcs = ["xctoolrunner.py"],
+     env = binary_env.common_python_utf8_env(),
++    legacy_create_init = False,
+     python_version = "PY3",
+     srcs_version = "PY3",
+     visibility = [
+diff --git a/tools/xctrunnertool/BUILD.bazel b/tools/xctrunnertool/BUILD.bazel
+index 33785497..483f8433 100644
+--- a/tools/xctrunnertool/BUILD.bazel
++++ b/tools/xctrunnertool/BUILD.bazel
+@@ -12,6 +12,7 @@ py_binary(
+     name = "run",
+     srcs = ["run.py"],
+     imports = ["."],
++    legacy_create_init = False,
+     visibility = ["//visibility:public"],
+     deps = [":lib"],
+ )

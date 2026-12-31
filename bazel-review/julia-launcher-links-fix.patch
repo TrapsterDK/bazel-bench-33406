@@ -1,0 +1,38 @@
+diff --git a/julia/private/rules_julia_common.jl b/julia/private/rules_julia_common.jl
+index a45e20d..a7ca005 100644
+--- a/julia/private/rules_julia_common.jl
++++ b/julia/private/rules_julia_common.jl
+@@ -200,9 +200,10 @@ end
+ Make a directory at `launcher_path(key)` holding `julia/`, a Julia installation
+ that runs the one at `root`, and `cwd/`, a working directory that mirrors `cwd`.
+ 
+-Julia derives `Sys.BINDIR` from the real path of `libjulia`, so the
+-installation holds copies of `bin/julia` and `lib/libjulia.*`. Everything else,
+-in the installation and in the working directory, is a symbolic link.
++Julia derives `Sys.BINDIR` from the real path of `libjulia` and opens the system
++image by its real path, so the installation holds copies of `bin/julia`,
++`lib/libjulia.*` and `lib/julia/sys.so`. Everything else, in the installation
++and in the working directory, is a symbolic link.
+ 
+ A directory left by a killed run is replaced. One in use, by the same action
+ in another build that shares the temporary directory, leaves this run a random
+@@ -230,12 +231,15 @@ function make_launcher(key::UInt64, root::String, cwd::String)
+         for name in readdir(root)
+             name in ("bin", "lib") || symlink(joinpath(root, name), joinpath(julia, name))
+         end
+-        for dir in ("bin", "lib")
++        for dir in ("bin", "lib", "lib/julia")
+             mkdir(joinpath(julia, dir))
+             for name in readdir(joinpath(root, dir))
+-                src = joinpath(root, dir, name)
+-                dst = joinpath(julia, dir, name)
+-                if name == "julia" || startswith(name, "libjulia.")
++                path = joinpath(dir, name)
++                path == "lib/julia" && continue
++                src = joinpath(root, path)
++                dst = joinpath(julia, path)
++                if path in ("bin/julia", "lib/julia/sys.so") ||
++                   startswith(path, "lib/libjulia.")
+                     cp(src, dst; follow_symlinks = true)
+                 else
+                     symlink(src, dst)

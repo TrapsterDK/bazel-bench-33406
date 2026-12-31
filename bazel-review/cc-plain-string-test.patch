@@ -1,0 +1,46 @@
+diff --git a/tests/cc/common/cc_library_configured_target_tests.bzl b/tests/cc/common/cc_library_configured_target_tests.bzl
+index 6ae1ffa..2be2434 100644
+--- a/tests/cc/common/cc_library_configured_target_tests.bzl
++++ b/tests/cc/common/cc_library_configured_target_tests.bzl
+@@ -244,6 +244,34 @@ def _test_coverage_module_action_has_no_gcno_file_impl(env, target):
+         "{package}/_objs/{test_name}/instrumented/instrumented.pcm",
+     ])
+ 
++def _test_defines_are_tokenized(name, **kwargs):
++    util.helper_target(
++        cc_library,
++        name = name + "/lib",
++        defines = [
++            "PLAIN=100%",
++            "ESCAPED=a\\ b",
++            "DOUBLE_QUOTED=\"a b\"",
++            "'SINGLE_QUOTED=\\'",
++        ],
++    )
++    cc_analysis_test(
++        name = name,
++        impl = _test_defines_are_tokenized_impl,
++        target = name + "/lib",
++        **kwargs
++    )
++
++def _test_defines_are_tokenized_impl(env, target):
++    env.expect.that_collection(
++        target[CcInfo].compilation_context.defines.to_list(),
++    ).contains_exactly([
++        "PLAIN=100%",
++        "ESCAPED=a b",
++        "DOUBLE_QUOTED=a b",
++        "SINGLE_QUOTED=\\",
++    ]).in_order()
++
+ def cc_library_configured_target_tests(name):
+     test_suite(
+         name = name,
+@@ -256,5 +284,6 @@ def cc_library_configured_target_tests(name):
+             _test_coverage_implementation_dep_makes_target_instrumented,
+             _test_coverage_unmatched_target_is_not_instrumented,
+             _test_coverage_module_action_has_no_gcno_file,
++            _test_defines_are_tokenized,
+         ] if bazel_features.cc.cc_common_is_in_rules_cc else [],
+     )

@@ -1,0 +1,257 @@
+diff --git a/dotnet/private/BUILD.bazel b/dotnet/private/BUILD.bazel
+index 57136ae..6146a21 100644
+--- a/dotnet/private/BUILD.bazel
++++ b/dotnet/private/BUILD.bazel
+@@ -216,6 +216,20 @@ filegroup(
+     }.items()
+ ]
+ 
++# The Blazor scripts of a web application. Before .NET 10 the ASP.NET Core
++# runtime serves them itself.
++alias(
++    name = "web_framework_assets",
++    actual = select(
++        {
++            "//dotnet:tfm_" + tfm: ":internal_assets"
++            for tfm in wasm_pack_tfms()
++        } | {"//conditions:default": ":no_pack"},
++    ),
++    tags = ["manual"],
++    visibility = ["//dotnet:__subpackages__"],
++)
++
+ # The tools that run on the SDK's runtime, whatever the framework, so from its
+ # own band, as the SDK bundles them.
+ [
+diff --git a/dotnet/private/rules/common/attrs.bzl b/dotnet/private/rules/common/attrs.bzl
+index b7a4cbf..3deff80 100644
+--- a/dotnet/private/rules/common/attrs.bzl
++++ b/dotnet/private/rules/common/attrs.bzl
+@@ -4,7 +4,7 @@ load("@bazel_skylib//lib:dicts.bzl", "dicts")
+ load("//dotnet/private:providers.bzl", "DotnetAssemblyCompileInfo", "DotnetAssemblyRuntimeInfo")
+ load("//dotnet/private/rules/common:static_web_assets.bzl", "STATIC_WEB_ASSETS_ATTRS")
+ load("//dotnet/private/rules/ready_to_run:ready_to_run.bzl", "READY_TO_RUN_ATTRS")
+-load("//dotnet/private/sdk:packs.bzl", "USER_PACKS", "USER_PROJECT_SDKS")
++load("//dotnet/private/sdk:packs.bzl", "USER_PACKS", "USER_PROJECT_SDKS", "WEB_SDK")
+ load("//dotnet/private/sdk/apphost_packs:apphost_pack_transition.bzl", "apphost_pack_transition")
+ load("//dotnet/private/sdk/runtime_packs:runtime_pack_transition.bzl", "runtime_pack_transition")
+ load("//dotnet/private/sdk/targeting_packs:targeting_pack_transition.bzl", "targeting_pack_transition")
+@@ -527,10 +527,19 @@ CSHARP_LIBRARY_COMMON_ATTRS = dicts.add(
+     },
+ )
+ 
++def _web_framework_assets(project_sdk):
++    return Label("//dotnet/private:web_framework_assets") if project_sdk == WEB_SDK else None
++
+ # These are attributes that are common across all the binary C# rules
+ CSHARP_BINARY_COMMON_ATTRS = dicts.add(
+     CSHARP_COMMON_ATTRS,
+     BINARY_COMMON_ATTRS,
++    {
++        "_web_framework_assets": attr.label(
++            default = _web_framework_assets,
++            allow_files = True,
++        ),
++    },
+ )
+ 
+ # These are attributes that are common across all the binary/library/test F# rules
+diff --git a/dotnet/private/rules/common/binary.bzl b/dotnet/private/rules/common/binary.bzl
+index c5a5735..23df97e 100644
+--- a/dotnet/private/rules/common/binary.bzl
++++ b/dotnet/private/rules/common/binary.bzl
+@@ -251,6 +251,17 @@ def _stage_native_libraries(ctx, out_dir, runtime_provider, transitive_runtime_d
+             staged.append(link)
+     return staged
+ 
++def _web_framework_scripts(ctx):
++    """The Blazor scripts, which MSBuild serves from a web application that has `.razor` files of its own."""
++    if not [src for src in ctx.files.srcs if src.extension == "razor"]:
++        return []
++
++    return [
++        struct(file = file, subpath = "_framework/" + file.basename, scoped_css_bundle = False)
++        for file in ctx.files._web_framework_assets
++        if file.basename in ["blazor.server.js", "blazor.web.js"]
++    ]
++
+ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
+     """Lays out the servable tree next to the binary, so `bazel run` serves what a publish would.
+ 
+@@ -264,7 +275,7 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
+         files = ctx.files.static_web_assets,
+         deps = ctx.attr.deps,
+         is_application = True,
+-        generated = generated_assets,
++        generated = generated_assets + _web_framework_scripts(ctx),
+     )
+     static_web_assets = plan_static_web_assets(
+         ctx.actions,
+diff --git a/dotnet/private/sdk/README.md b/dotnet/private/sdk/README.md
+index 136400a..44bdf03 100644
+--- a/dotnet/private/sdk/README.md
++++ b/dotnet/private/sdk/README.md
+@@ -59,9 +59,8 @@ assemblies from the registered SDK.
+ 
+ Only these need a release of rules_dotnet:
+ 
+-1. A release that ships a kind of pack the earlier ones did not, or stops
+-   needing one: `_PACKS_SINCE` and `_PACKS_DROPPED` in `pack_bands.bzl`, and the
+-   tests under `dotnet/private/tests/packs`.
++1. A release that ships a kind of pack the earlier ones did not: `_PACKS_SINCE`
++   in `pack_bands.bzl`, and the tests under `dotnet/private/tests/packs`.
+ 2. A release that changes what a feature reads out of a pack. .NET 11, for one,
+    moved `blazor.webassembly.js` from `Microsoft.AspNetCore.App.Internal.Assets`
+    into the application's own `Microsoft.AspNetCore.Components.WebAssembly`, and
+diff --git a/dotnet/private/sdk/pack_bands.bzl b/dotnet/private/sdk/pack_bands.bzl
+index 68d4898..1e03a18 100644
+--- a/dotnet/private/sdk/pack_bands.bzl
++++ b/dotnet/private/sdk/pack_bands.bzl
+@@ -11,9 +11,8 @@ patch a band is at is left to the SDK in use, the way the SDK picks the packs it
+ bundles. See `pack_bands`.
+ 
+ That includes the releases declared ahead of time, which are taken to need what
+-the newest release in `_PACKS_SINCE` and `_PACKS_DROPPED` does. An SDK only knows
+-the bands up to its own, so the others have no version until an SDK that knows
+-them is registered.
++the newest release in `_PACKS_SINCE` does. An SDK only knows the bands up to its
++own, so the others have no version until an SDK that knows them is registered.
+ """
+ 
+ load("//dotnet/private/sdk:frameworks.bzl", "SDK_NETCOREAPP_FRAMEWORKS")
+@@ -85,14 +84,6 @@ _PACKS_SINCE = [
+     (10, ["wasm", "wasm_sdk", "illink", "internal_assets", "devserver"]),
+ ]
+ 
+-# The packs a band from .NET 6 onwards no longer needs, by the major release
+-# that stopped needing them.
+-_PACKS_DROPPED = [
+-    # .NET 11 serves `blazor.webassembly.js` from the application's own
+-    # Microsoft.AspNetCore.Components.WebAssembly package.
+-    (11, ["internal_assets"]),
+-]
+-
+ def _major(tfm):
+     return int(tfm[len("net"):].split(".")[0])
+ 
+@@ -125,11 +116,6 @@ def _sdk_band(tfm, version):
+             for pack in packs:
+                 band[pack] = version
+ 
+-    for (major, packs) in _PACKS_DROPPED:
+-        if _major(tfm) >= major:
+-            for pack in packs:
+-                band.pop(pack)
+-
+     return band
+ 
+ def pack_bands(versions = {}):
+diff --git a/dotnet/private/tests/packs/packs_test.bzl b/dotnet/private/tests/packs/packs_test.bzl
+index ec00e08..ada0a43 100644
+--- a/dotnet/private/tests/packs/packs_test.bzl
++++ b/dotnet/private/tests/packs/packs_test.bzl
+@@ -27,7 +27,6 @@ load(
+     "targeting_packs",
+     "wasm_pack_tfms",
+     "wasm_runtime_pack",
+-    "wasm_tool_pack_names",
+     "wasm_tool_packs",
+ )
+ 
+@@ -397,9 +396,6 @@ def _wasm_test_impl(ctx):
+         wasm_tool_packs("net10.0", bands = _BANDS),
+     )
+ 
+-    # .NET 11 serves the starter script from the application's own package.
+-    asserts.equals(env, ["wasm_sdk", "illink", "devserver"], wasm_tool_pack_names("net11.0"))
+-
+     for tfm in ["netcoreapp3.1", "net5.0", "net9.0"]:
+         asserts.equals(
+             env,
+@@ -432,12 +428,11 @@ def _sdk_bands_test_impl(ctx):
+     asserts.equals(env, "net11.0", sdk_band_tfms("net11.0")[-1])
+     asserts.equals(env, SDK_BAND_TFMS, sdk_band_tfms(SDK_BAND_TFMS[-1]))
+ 
+-    # A release declared ahead ships the packs the newest spelled out does:
+-    # .NET 10's, less the internal assets .NET 11 no longer needs.
++    # A release declared ahead ships the packs the newest spelled out does.
+     for tfm in _DECLARED_AHEAD:
+         asserts.equals(
+             env,
+-            sorted([field for field in PACK_BANDS["net10.0"] if field != "internal_assets"]),
++            sorted(PACK_BANDS["net10.0"].keys()),
+             sorted(PACK_BANDS[tfm].keys()),
+             tfm,
+         )
+diff --git a/dotnet/private/tests/publish/static_web_assets/BUILD.bazel b/dotnet/private/tests/publish/static_web_assets/BUILD.bazel
+index ede4f0d..4703d84 100644
+--- a/dotnet/private/tests/publish/static_web_assets/BUILD.bazel
++++ b/dotnet/private/tests/publish/static_web_assets/BUILD.bazel
+@@ -8,7 +8,10 @@ load(
+ 
+ csharp_binary(
+     name = "app_to_publish",
+-    srcs = ["Program.cs"],
++    srcs = [
++        "Page.razor",
++        "Program.cs",
++    ],
+     project_sdk = "web",
+     static_web_assets = glob(["wwwroot/**"]),
+     target_frameworks = ["net10.0"],
+diff --git a/dotnet/private/tests/publish/static_web_assets/Page.razor b/dotnet/private/tests/publish/static_web_assets/Page.razor
+new file mode 100644
+index 0000000..738b08a
+--- /dev/null
++++ b/dotnet/private/tests/publish/static_web_assets/Page.razor
+@@ -0,0 +1 @@
++<h1>a page</h1>
+diff --git a/dotnet/private/tests/publish/static_web_assets/Program.cs b/dotnet/private/tests/publish/static_web_assets/Program.cs
+index 222f249..0bf5778 100644
+--- a/dotnet/private/tests/publish/static_web_assets/Program.cs
++++ b/dotnet/private/tests/publish/static_web_assets/Program.cs
+@@ -28,6 +28,7 @@ public static class Program
+             "wwwroot/app.css.gz",
+             "wwwroot/app.css.br",
+             "wwwroot/_content/lib/css/site.css",
++            "wwwroot/_framework/blazor.web.js",
+             "app_to_publish.staticwebassets.endpoints.json",
+         })
+         {
+diff --git a/dotnet/private/tests/static_web_assets/app/BUILD.bazel b/dotnet/private/tests/static_web_assets/app/BUILD.bazel
+index 006ef64..5504df4 100644
+--- a/dotnet/private/tests/static_web_assets/app/BUILD.bazel
++++ b/dotnet/private/tests/static_web_assets/app/BUILD.bazel
+@@ -2,7 +2,10 @@ load("//dotnet:defs.bzl", "csharp_test")
+ 
+ csharp_test(
+     name = "app",
+-    srcs = ["Program.cs"],
++    srcs = [
++        "Page.razor",
++        "Program.cs",
++    ],
+     project_sdk = "web",
+     static_web_assets = glob(["wwwroot/**"]),
+     target_frameworks = ["net10.0"],
+diff --git a/dotnet/private/tests/static_web_assets/app/Page.razor b/dotnet/private/tests/static_web_assets/app/Page.razor
+new file mode 100644
+index 0000000..738b08a
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/app/Page.razor
+@@ -0,0 +1 @@
++<h1>a page</h1>
+diff --git a/dotnet/private/tests/static_web_assets/app/Program.cs b/dotnet/private/tests/static_web_assets/app/Program.cs
+index e67a603..b5670f3 100644
+--- a/dotnet/private/tests/static_web_assets/app/Program.cs
++++ b/dotnet/private/tests/static_web_assets/app/Program.cs
+@@ -65,6 +65,9 @@ public static class Program
+             var compressed = await Get(client, "app.css", acceptEncoding: "br");
+             Expect(compressed.ContentEncoding == "br", $"negotiated encoding: {compressed.ContentEncoding}");
+ 
++            // Since .NET 10 the Blazor script is a static asset as well.
++            await Get(client, "_framework/blazor.web.js");
++
+             // An ETag is content derived, so an unchanged asset is not resent.
+             var conditional = await GetIfNoneMatch(client, "app.css", site.ETag is null ? "" : (await Get(client, "app.css")).ETag!);
+             Expect(conditional == HttpStatusCode.NotModified, $"conditional request: {conditional}");

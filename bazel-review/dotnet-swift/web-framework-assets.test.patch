@@ -1,0 +1,72 @@
+diff --git a/dotnet/private/tests/publish/static_web_assets/BUILD.bazel b/dotnet/private/tests/publish/static_web_assets/BUILD.bazel
+index ede4f0d..4703d84 100644
+--- a/dotnet/private/tests/publish/static_web_assets/BUILD.bazel
++++ b/dotnet/private/tests/publish/static_web_assets/BUILD.bazel
+@@ -8,7 +8,10 @@ load(
+ 
+ csharp_binary(
+     name = "app_to_publish",
+-    srcs = ["Program.cs"],
++    srcs = [
++        "Page.razor",
++        "Program.cs",
++    ],
+     project_sdk = "web",
+     static_web_assets = glob(["wwwroot/**"]),
+     target_frameworks = ["net10.0"],
+diff --git a/dotnet/private/tests/publish/static_web_assets/Page.razor b/dotnet/private/tests/publish/static_web_assets/Page.razor
+new file mode 100644
+index 0000000..738b08a
+--- /dev/null
++++ b/dotnet/private/tests/publish/static_web_assets/Page.razor
+@@ -0,0 +1 @@
++<h1>a page</h1>
+diff --git a/dotnet/private/tests/publish/static_web_assets/Program.cs b/dotnet/private/tests/publish/static_web_assets/Program.cs
+index 222f249..0bf5778 100644
+--- a/dotnet/private/tests/publish/static_web_assets/Program.cs
++++ b/dotnet/private/tests/publish/static_web_assets/Program.cs
+@@ -28,6 +28,7 @@ public static class Program
+             "wwwroot/app.css.gz",
+             "wwwroot/app.css.br",
+             "wwwroot/_content/lib/css/site.css",
++            "wwwroot/_framework/blazor.web.js",
+             "app_to_publish.staticwebassets.endpoints.json",
+         })
+         {
+diff --git a/dotnet/private/tests/static_web_assets/app/BUILD.bazel b/dotnet/private/tests/static_web_assets/app/BUILD.bazel
+index 006ef64..5504df4 100644
+--- a/dotnet/private/tests/static_web_assets/app/BUILD.bazel
++++ b/dotnet/private/tests/static_web_assets/app/BUILD.bazel
+@@ -2,7 +2,10 @@ load("//dotnet:defs.bzl", "csharp_test")
+ 
+ csharp_test(
+     name = "app",
+-    srcs = ["Program.cs"],
++    srcs = [
++        "Page.razor",
++        "Program.cs",
++    ],
+     project_sdk = "web",
+     static_web_assets = glob(["wwwroot/**"]),
+     target_frameworks = ["net10.0"],
+diff --git a/dotnet/private/tests/static_web_assets/app/Page.razor b/dotnet/private/tests/static_web_assets/app/Page.razor
+new file mode 100644
+index 0000000..738b08a
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/app/Page.razor
+@@ -0,0 +1 @@
++<h1>a page</h1>
+diff --git a/dotnet/private/tests/static_web_assets/app/Program.cs b/dotnet/private/tests/static_web_assets/app/Program.cs
+index e67a603..b5670f3 100644
+--- a/dotnet/private/tests/static_web_assets/app/Program.cs
++++ b/dotnet/private/tests/static_web_assets/app/Program.cs
+@@ -65,6 +65,9 @@ public static class Program
+             var compressed = await Get(client, "app.css", acceptEncoding: "br");
+             Expect(compressed.ContentEncoding == "br", $"negotiated encoding: {compressed.ContentEncoding}");
+ 
++            // Since .NET 10 the Blazor script is a static asset as well.
++            await Get(client, "_framework/blazor.web.js");
++
+             // An ETag is content derived, so an unchanged asset is not resent.
+             var conditional = await GetIfNoneMatch(client, "app.css", site.ETag is null ? "" : (await Get(client, "app.css")).ETag!);
+             Expect(conditional == HttpStatusCode.NotModified, $"conditional request: {conditional}");

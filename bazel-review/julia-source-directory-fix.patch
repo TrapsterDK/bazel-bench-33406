@@ -1,0 +1,84 @@
+diff --git a/docs/src/index.md b/docs/src/index.md
+index afd6076..554dc91 100644
+--- a/docs/src/index.md
++++ b/docs/src/index.md
+@@ -67,6 +67,12 @@ julia_library(
+ 
+ Packages installed by the `pkg` extension are always set up this way.
+ 
++Julia stores `@__DIR__` and `@__FILE__` in precompiled packages and system
++images as the paths of the build. On Linux these paths also work at run time. On
++macOS and Windows they do not, so a `julia_library` that reads files next to its
++sources there has to look them up at run time, with
++`dirname(pathof(@__MODULE__))` inside a function.
++
+ ## System images
+ 
+ A system image is Julia's own ahead-of-time format: the shared library
+diff --git a/julia/private/entrypoint.jl b/julia/private/entrypoint.jl
+index 255d1c5..171ddf7 100644
+--- a/julia/private/entrypoint.jl
++++ b/julia/private/entrypoint.jl
+@@ -193,6 +193,7 @@ function compute_includes(config_path)
+         runfiles_dir = abspath(runfiles_dir)
+     end
+     ENV["RUNFILES_DIR"] = runfiles_dir
++    open_tree(runfiles_dir)
+ 
+     # Expose build-time precompile caches and add the include paths to LOAD_PATH.
+     configure_depots!(runfiles_dir, depots)
+diff --git a/julia/private/precompile.jl b/julia/private/precompile.jl
+index d5a3b17..5cb0043 100644
+--- a/julia/private/precompile.jl
++++ b/julia/private/precompile.jl
+@@ -28,6 +28,7 @@ function main()
+     rm(tree; force = true, recursive = true)
+     mkpath(tree)
+     install_tree(manifest, tree)
++    tree = open_tree(tree)
+ 
+     # Julia writes new caches to the first depot. The tree and dependency
+     # depots follow, then the bundled depots for stdlib caches.
+diff --git a/julia/private/rules_julia_common.jl b/julia/private/rules_julia_common.jl
+index a45e20d..13be065 100644
+--- a/julia/private/rules_julia_common.jl
++++ b/julia/private/rules_julia_common.jl
+@@ -105,6 +105,26 @@ function stable_path(path)
+     return abspath(path)
+ end
+ 
++const TREE_FD = 199
++
++"""
++    open_tree(tree) -> String
++
++Return a path of the runfiles-shaped directory `tree` that is the same in the
++build and in the program that runs.
++
++Julia stores `@__DIR__` and `@__FILE__` in caches and images as they were in the
++build. On Linux the directory is kept open on a fixed descriptor, which child
++processes inherit, so that these paths also exist at run time.
++"""
++function open_tree(tree)
++    Sys.islinux() || return tree
++    directory = Base.Filesystem.open(tree, Base.Filesystem.JL_O_RDONLY)
++    Libc.dup(fd(directory), RawFD(TREE_FD))
++    close(directory)
++    return "/proc/self/fd/$TREE_FD"
++end
++
+ """
+     fixed_slug!(compiled)
+ 
+diff --git a/julia/private/sysimage.jl b/julia/private/sysimage.jl
+index e6b310b..b556925 100644
+--- a/julia/private/sysimage.jl
++++ b/julia/private/sysimage.jl
+@@ -78,6 +78,7 @@ function main()
+     rm(tree; force = true, recursive = true)
+     mkpath(tree)
+     install_tree(manifest, tree)
++    tree = open_tree(tree)
+ 
+     empty!(DEPOT_PATH)
+     configure_depots!(tree, depots)

@@ -1,0 +1,12 @@
+diff --git a/go/tools/go_bin_runner/BUILD.bazel b/go/tools/go_bin_runner/BUILD.bazel
+index 7eaedbc9..46afac16 100644
+--- a/go/tools/go_bin_runner/BUILD.bazel
++++ b/go/tools/go_bin_runner/BUILD.bazel
+@@ -32,6 +32,7 @@ go_binary(
+         ["@bazel_gazelle_go_repository_config//:config.json"] if RULES_GO_IS_BZLMOD_REPO else []
+     ),
+     embed = [":go_bin_runner_lib"],
++    pure = "on",
+     visibility = ["//go:__pkg__"],
+     x_defs = {
+         "GoBinRlocationPath": "$(rlocationpath :go_bin_for_host)",

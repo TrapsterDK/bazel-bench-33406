@@ -1,0 +1,43 @@
+diff --git a/julia/private/tests/heap/fixed_heap_addresses_test.jl b/julia/private/tests/heap/fixed_heap_addresses_test.jl
+index 3e5bea6..d1044ce 100644
+--- a/julia/private/tests/heap/fixed_heap_addresses_test.jl
++++ b/julia/private/tests/heap/fixed_heap_addresses_test.jl
+@@ -48,7 +48,7 @@ end
+                 @test code_b == 0
+                 @test out_a == out_b
+ 
+-                libjulia, base, id, bindir, cwd, collector =
++                libjulia, base, id, bindir, cwd, collector, image, linked =
+                     split(out_a, '\n'; keepempty = false)
+                 @test parse(UInt, libjulia) != 0
+                 @test parse(UInt, base) != 0
+@@ -56,6 +56,8 @@ end
+                 launchers = joinpath(realpath(tempdir()), "rules_julia_")
+                 @test startswith(bindir, launchers)
+                 @test startswith(cwd, launchers)
++                @test startswith(image, launchers)
++                @test linked == "true"
+                 # The collector is off for the run.
+                 @test collector == "false"
+             end
+diff --git a/julia/private/tests/heap/heap_addresses.jl b/julia/private/tests/heap/heap_addresses.jl
+index 74db425..6c7e755 100644
+--- a/julia/private/tests/heap/heap_addresses.jl
++++ b/julia/private/tests/heap/heap_addresses.jl
+@@ -1,6 +1,6 @@
+ # Prints what the run depends on after `fixed_heap_addresses!`: where Julia is
+-# mapped, the id of a new object, the paths it sees and whether the collector
+-# is on.
++# mapped, the id of a new object, the paths it sees, whether the collector is
++# on, the system image and whether the other libraries are links.
+ 
+ include(ENV["RULES_JULIA_COMMON"])
+ 
+@@ -12,5 +12,7 @@ println(objectid(Ref(1)))
+ println(Sys.BINDIR)
+ println(pwd())
+ println(GC.enable(true))
++println(unsafe_string(Base.JLOptions().image_file))
++println(islink(joinpath(dirname(Sys.BINDIR), "lib", "julia", "libjulia-internal.so")))
+ 
+ exit(parse(Int, get(ENV, "HEAP_PROBE_EXIT", "0")))

@@ -1,0 +1,110 @@
+diff --git a/dotnet/private/rules/common/attrs.bzl b/dotnet/private/rules/common/attrs.bzl
+index b7a4cbf..87c67df 100644
+--- a/dotnet/private/rules/common/attrs.bzl
++++ b/dotnet/private/rules/common/attrs.bzl
+@@ -279,7 +279,9 @@ Has no effect on .NET.""",
+     ),
+     "appsetting_files": attr.label_list(
+         doc = "Files, such as `appsettings.json`, copied next to the assembly under their file name. " +
+-              "Unlike `content_files`, directories are not kept.",
++              "Unlike `content_files`, directories are not kept. `bazel run` and `bazel test` set " +
++              "`DOTNET_CONTENTROOT` to that directory, so that ASP.NET Core and the generic host " +
++              "find them; a value in `envs` wins.",
+         allow_files = True,
+         default = [],
+         allow_empty = True,
+diff --git a/dotnet/private/rules/common/binary.bzl b/dotnet/private/rules/common/binary.bzl
+index c5a5735..7ce43db 100644
+--- a/dotnet/private/rules/common/binary.bzl
++++ b/dotnet/private/rules/common/binary.bzl
+@@ -368,6 +368,13 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
+     (static_web_assets_info, static_web_files) = _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets)
+     served = [entry.file for entry in static_web_files]
+ 
++    # A host reads `appsettings.json`, content files and `wwwroot` from its
++    # content root, by default the working directory, which `bazel run` and
++    # `bazel test` set to the root of the runfiles. A relative content root is
++    # resolved against the directory of the assembly, where they are staged.
++    has_content = appsetting_files or runtime_provider.content_files or inherited_content_files or served
++    content_root = {"DOTNET_CONTENTROOT": "."} if has_content and not is_netfx else {}
++
+     # Assemblies a tool of ours compiles against from the toolchain rather than
+     # from `deps` (`include_host_model_dll`, `include_msbuild_dlls`) are loaded
+     # at run time as well.
+@@ -420,7 +427,7 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
+         runtime_provider,
+         static_web_assets_info,
+         RunEnvironmentInfo(
+-            environment = {
++            environment = content_root | {
+                 key: expand_variables(ctx, expand_locations(ctx, value, ctx.attr.data))
+                 for key, value in ctx.attr.envs.items()
+             },
+diff --git a/dotnet/private/tests/content_root/BUILD.bazel b/dotnet/private/tests/content_root/BUILD.bazel
+new file mode 100644
+index 0000000..1f7b31e
+--- /dev/null
++++ b/dotnet/private/tests/content_root/BUILD.bazel
+@@ -0,0 +1,21 @@
++load("//dotnet:defs.bzl", "csharp_test")
++
++csharp_test(
++    name = "beside_assembly",
++    srcs = ["Program.cs"],
++    appsetting_files = ["appsettings.json"],
++    args = ["assembly"],
++    project_sdk = "web",
++    target_frameworks = ["net10.0"],
++)
++
++csharp_test(
++    name = "envs_win",
++    srcs = ["Program.cs"],
++    appsetting_files = ["appsettings.json"],
++    args = ["config"],
++    content_files = ["config/appsettings.json"],
++    envs = {"DOTNET_CONTENTROOT": "config"},
++    project_sdk = "web",
++    target_frameworks = ["net10.0"],
++)
+diff --git a/dotnet/private/tests/content_root/Program.cs b/dotnet/private/tests/content_root/Program.cs
+new file mode 100644
+index 0000000..f4f201b
+--- /dev/null
++++ b/dotnet/private/tests/content_root/Program.cs
+@@ -0,0 +1,21 @@
++using System;
++using Microsoft.AspNetCore.Builder;
++
++// Exits with zero when the `appsettings.json` that the web host reads from its
++// content root is the expected one.
++public static class Program
++{
++    public static int Main(string[] args)
++    {
++        var builder = WebApplication.CreateBuilder();
++        var source = builder.Configuration["Source"];
++        if (source == args[0])
++        {
++            return 0;
++        }
++
++        Console.Error.WriteLine(
++            $"expected Source '{args[0]}', got '{source}' with the content root {builder.Environment.ContentRootPath}");
++        return 1;
++    }
++}
+diff --git a/dotnet/private/tests/content_root/appsettings.json b/dotnet/private/tests/content_root/appsettings.json
+new file mode 100644
+index 0000000..ce46774
+--- /dev/null
++++ b/dotnet/private/tests/content_root/appsettings.json
+@@ -0,0 +1 @@
++{ "Source": "assembly" }
+diff --git a/dotnet/private/tests/content_root/config/appsettings.json b/dotnet/private/tests/content_root/config/appsettings.json
+new file mode 100644
+index 0000000..4b91cf9
+--- /dev/null
++++ b/dotnet/private/tests/content_root/config/appsettings.json
+@@ -0,0 +1 @@
++{ "Source": "config" }

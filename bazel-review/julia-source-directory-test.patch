@@ -1,0 +1,78 @@
+diff --git a/julia/private/tests/precompile/BUILD.bazel b/julia/private/tests/precompile/BUILD.bazel
+index bf64556..7da32e3 100644
+--- a/julia/private/tests/precompile/BUILD.bazel
++++ b/julia/private/tests/precompile/BUILD.bazel
+@@ -1,5 +1,19 @@
++load("//julia:julia_library.bzl", "julia_library")
+ load("//julia:julia_test.bzl", "julia_test")
+ 
++julia_library(
++    name = "source_directory",
++    srcs = ["source_directory.jl"],
++    data = ["source_directory.txt"],
++)
++
++julia_test(
++    name = "source_directory_test",
++    srcs = ["source_directory_test.jl"],
++    target_compatible_with = ["@platforms//os:linux"],
++    deps = [":source_directory"],
++)
++
+ julia_test(
+     name = "precompile_paths_test",
+     srcs = ["precompile_paths_test.jl"],
+diff --git a/julia/private/tests/precompile/source_directory.jl b/julia/private/tests/precompile/source_directory.jl
+new file mode 100644
+index 0000000..be974c9
+--- /dev/null
++++ b/julia/private/tests/precompile/source_directory.jl
+@@ -0,0 +1,10 @@
++"""
++A package that reads a file next to its source.
++"""
++module source_directory
++
++const DIRECTORY = @__DIR__
++
++content() = read(joinpath(@__DIR__, "source_directory.txt"), String)
++
++end
+diff --git a/julia/private/tests/precompile/source_directory.txt b/julia/private/tests/precompile/source_directory.txt
+new file mode 100644
+index 0000000..b86a34e
+--- /dev/null
++++ b/julia/private/tests/precompile/source_directory.txt
+@@ -0,0 +1 @@
++La-Li-Lu-Le-Lo.
+diff --git a/julia/private/tests/precompile/source_directory_test.jl b/julia/private/tests/precompile/source_directory_test.jl
+new file mode 100644
+index 0000000..4573d14
+--- /dev/null
++++ b/julia/private/tests/precompile/source_directory_test.jl
+@@ -0,0 +1,12 @@
++"""
++Tests that the `@__DIR__` of a precompiled package names its directory at run time.
++"""
++
++using source_directory
++using Test
++
++@testset "source directory" begin
++    @test isdir(source_directory.DIRECTORY)
++    @test source_directory.content() == "La-Li-Lu-Le-Lo.\n"
++    @test success(`ls $(source_directory.DIRECTORY)`)
++end
+diff --git a/julia/private/tests/sysimage/sysimage_paths_test.jl b/julia/private/tests/sysimage/sysimage_paths_test.jl
+index f9b76ef..e1e9dcd 100644
+--- a/julia/private/tests/sysimage/sysimage_paths_test.jl
++++ b/julia/private/tests/sysimage/sysimage_paths_test.jl
+@@ -47,7 +47,7 @@ const DRIVER = rlocation(ENV["RULES_JULIA_SYSIMAGE_DRIVER"])
+             @test isdir(joinpath(exec, "out", "image.sysimage.a.tree"))
+             image = read(archive, String)
+             @test !occursin(root, image)
+-            @test occursin("/proc/self/cwd/out/image.sysimage.a.tree", image)
++            @test occursin("/proc/self/fd/199/_main/pkg/src/pathpkg.jl", image)
+         end
+     finally
+         rm(root; force = true, recursive = true)

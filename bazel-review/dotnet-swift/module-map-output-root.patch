@@ -1,0 +1,158 @@
+diff --git a/swift/internal/module_maps.bzl b/swift/internal/module_maps.bzl
+index 9e0aeb6d..c247125a 100644
+--- a/swift/internal/module_maps.bzl
++++ b/swift/internal/module_maps.bzl
+@@ -83,6 +83,7 @@ def write_module_map(
+             header_file = file,
+             relative_to_dir = relative_to_dir,
+             back_to_root_path = back_to_root_path,
++            output_root_path = module_map_file.root.path,
+         )
+ 
+     def _relativized_header_paths_with_exclusion(
+@@ -150,7 +151,7 @@ def write_module_map(
+         output = module_map_file,
+     )
+ 
+-def _header_path(header_file, relative_to_dir, back_to_root_path):
++def _header_path(header_file, relative_to_dir, back_to_root_path, output_root_path):
+     """Returns the path to a header file to be written in the module map.
+ 
+     Args:
+@@ -164,6 +165,8 @@ def _header_path(header_file, relative_to_dir, back_to_root_path):
+             that should be used to return from the module map's directory to the
+             workspace root. This should be `None` if `relative_to_dir` is
+             `None`.
++        output_root_path: The path of the output root that contains the module
++            map.
+ 
+     Returns:
+         The path to the header file, relative to either the workspace or the
+@@ -182,6 +185,14 @@ def _header_path(header_file, relative_to_dir, back_to_root_path):
+     if header_file.dirname == relative_to_dir:
+         return header_file.basename
+ 
++    # Don't name the output root that a generated header shares with the module
++    # map, so that the module map is also valid for a path mapped action.
++    if header_file.root.path == output_root_path:
++        return (
++            back_to_root_path.removeprefix("../" * len(output_root_path.split("/"))) +
++            header_file.path.removeprefix(output_root_path + "/")
++        )
++
+     # Otherwise, since the module map is generated, we need to get the full path
+     # to it rather than just its short path (that is, the path starting with
+     # bazel-out/). Then, we can simply walk up the same number of parent
+diff --git a/test/BUILD b/test/BUILD
+index 0eb854c4..ae55b29e 100644
+--- a/test/BUILD
++++ b/test/BUILD
+@@ -27,6 +27,7 @@ load(":mainattr_tests.bzl", "mainattr_test_suite")
+ load(":mixed_language_tests.bzl", "mixed_language_test_suite")
+ load(":module_cache_settings_tests.bzl", "module_cache_settings_test_suite")
+ load(":module_interface_tests.bzl", "module_interface_test_suite")
++load(":module_map_tests.bzl", "module_map_test_suite")
+ load(":module_mapping_tests.bzl", "module_mapping_test_suite")
+ load(":output_file_map_tests.bzl", "output_file_map_test_suite")
+ load(":package_interface_tests.bzl", "package_interface_test_suite")
+@@ -119,6 +120,8 @@ module_cache_settings_test_suite(name = "module_cache_settings")
+ 
+ module_interface_test_suite(name = "module_interface")
+ 
++module_map_test_suite(name = "module_map")
++
+ module_mapping_test_suite(name = "module_mapping")
+ 
+ output_file_map_test_suite(name = "output_file_map")
+diff --git a/test/module_map_tests.bzl b/test/module_map_tests.bzl
+new file mode 100644
+index 00000000..5d3aa9c1
+--- /dev/null
++++ b/test/module_map_tests.bzl
+@@ -0,0 +1,86 @@
++# Copyright 2026 The Bazel Authors. All rights reserved.
++#
++# Licensed under the Apache License, Version 2.0 (the "License");
++# you may not use this file except in compliance with the License.
++# You may obtain a copy of the License at
++#
++#    http://www.apache.org/licenses/LICENSE-2.0
++#
++# Unless required by applicable law or agreed to in writing, software
++# distributed under the License is distributed on an "AS IS" BASIS,
++# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++# See the License for the specific language governing permissions and
++# limitations under the License.
++
++"""Tests for the paths in the module maps that the rules write."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++# buildifier: disable=bzl-visibility
++load("//swift/internal:module_maps.bzl", "write_module_map")
++
++def _module_map_impl(ctx):
++    header = ctx.actions.declare_file(ctx.label.name + "/headers/generated.h")
++    ctx.actions.write(header, "")
++    module_map = ctx.actions.declare_file(ctx.label.name + "/maps/module.modulemap")
++    write_module_map(
++        actions = ctx.actions,
++        module_map_file = module_map,
++        module_name = "GeneratedHeader",
++        public_headers = [header],
++    )
++    return [DefaultInfo(files = depset([header, module_map]))]
++
++_module_map = rule(
++    implementation = _module_map_impl,
++)
++
++def _generated_header_path_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    target = analysistest.target_under_test(env)
++    [content] = [
++        action.content
++        for action in analysistest.target_actions(env)
++        if action.outputs.to_list()[0].extension == "modulemap"
++    ]
++
++    # The path climbs from `<package>/<name>/maps` to the output root, and never
++    # names that root.
++    expected = "\"{}{}/{}/headers/generated.h\"".format(
++        "../" * (len(target.label.package.split("/")) + 2),
++        target.label.package,
++        target.label.name,
++    )
++    asserts.true(
++        env,
++        expected in content,
++        "Expected {} in the module map: {}".format(expected, content),
++    )
++    return analysistest.end(env)
++
++_generated_header_path_test = analysistest.make(_generated_header_path_test_impl)
++
++def module_map_test_suite(name, tags = []):
++    """Test suite for module maps.
++
++    Args:
++        name: The base name to be used in targets created by this macro.
++        tags: Additional tags to apply to each test.
++    """
++    all_tags = [name] + tags
++
++    _module_map(
++        name = "{}_generated_header_subject".format(name),
++        tags = ["manual"],
++    )
++
++    _generated_header_path_test(
++        name = "{}_generated_header_path".format(name),
++        tags = all_tags,
++        target_under_test = ":{}_generated_header_subject".format(name),
++    )
++
++    native.test_suite(
++        name = name,
++        tags = all_tags,
++    )
