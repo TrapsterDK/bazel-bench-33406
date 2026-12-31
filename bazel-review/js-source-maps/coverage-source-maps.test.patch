@@ -55,7 +55,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..b060e7fd4c07061a5502099bf1f21ef40c4e5820 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b31e490af 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -78,7 +78,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..b060e7fd4c07061a5502099bf1f21ef4
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,479 @@ coverage_transpiled_test(
+@@ -180,6 +182,488 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -116,6 +116,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..b060e7fd4c07061a5502099bf1f21ef4
 +            "}",
 +            "",
 +            "sourceMapCovered('source map')",
++            "function notInTheSourceMap() {}",
 +            "//# sourceMappingURL={}.js.map".format(name),
 +        ],
 +    )
@@ -233,15 +234,16 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..b060e7fd4c07061a5502099bf1f21ef4
 +    entry_point = "no_line_lengths.js",
 +)
 +
-+# A source map without mappings must not fail the test. Node drops it in the root process, but
-+# not in a child.
++# A missing source map or one without mappings must not fail the test. Node drops them in the
++# root process, but not in a child.
 +write_file(
 +    name = "bad_map_js",
 +    out = "bad_map.js",
 +    content = [
-+        "require('node:child_process').execFileSync(process.execPath, [",
-+        "    require.resolve('./bad_map_lib.js'),",
-+        "])",
++        "const { execFileSync } = require('node:child_process')",
++        "for (const lib of ['./bad_map_lib.js', './missing_map_lib.js']) {",
++        "    execFileSync(process.execPath, [require.resolve(lib)])",
++        "}",
 +        "require('./source_map.js')",
 +    ],
 +)
@@ -250,6 +252,12 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..b060e7fd4c07061a5502099bf1f21ef4
 +    name = "bad_map_lib_js",
 +    out = "bad_map_lib.js",
 +    content = ["//# sourceMappingURL=bad_map_lib.js.map"],
++)
++
++write_file(
++    name = "missing_map_lib_js",
++    out = "missing_map_lib.js",
++    content = ["//# sourceMappingURL=missing_map_lib.js.map"],
 +)
 +
 +write_file(
@@ -267,6 +275,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..b060e7fd4c07061a5502099bf1f21ef4
 +        "bad_map.js",
 +        "bad_map_lib.js",
 +        "bad_map_lib.js.map",
++        "missing_map_lib.js",
 +        ":source_map_compiled",
 +    ],
 +    enable_runfiles = _ENABLE_RUNFILES,

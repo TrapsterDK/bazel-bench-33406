@@ -190,7 +190,7 @@ EOF
 package=//js/private/test/coverage
 # Without the fs patches only the entry point is mapped by the first change.
 entry_points=("$package":{source_map,sources_content,bundle,uncalled,multi_line,downleveled,shared_line,checked_in})
-imported=("$package":{brackets,no_line_lengths,bad_map,byte_order_mark,real_path_compiled})
+imported=("$package":{brackets,no_line_lengths,bad_map,byte_order_mark,real_path_compiled,real_path_child})
 
 if [[ $RUNNER_OS != Windows ]]; then
   use coverage-source-maps.test
@@ -203,7 +203,9 @@ if [[ $RUNNER_OS != Windows ]]; then
   done
   use coverage-source-maps coverage-real-paths-stacked.test
   must_fail "expected 'FN:1,transpiledCovered'" coverage //js/private/test/coverage:real_path
-  must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:real_path_compiled
+  for test in real_path_compiled real_path_child; do
+    must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage "//js/private/test/coverage:$test"
+  done
 fi
 
 if [[ $RUNNER_OS == Windows ]]; then
@@ -270,6 +272,9 @@ for change in coverage-source-maps coverage-real-paths-stacked; do
   use "$change"
   cd e2e/coverage
   if [[ $RUNNER_OS == Windows ]]; then
+    # Before 1.43.0 bazel_features says that only Bazel 9 can make directory links, so with Bazel 8
+    # rules_js makes file links to packages that are created later.
+    printf '\nbazel_dep(name = "bazel_features", version = "1.43.0")\n' >>MODULE.bazel
     must_pass coverage //:test //:first_party_jslib_test
     if [[ $change == coverage-real-paths-stacked ]]; then
       must_pass ts_report test "FNDA:1,covered" "FNDA:0,uncovered"

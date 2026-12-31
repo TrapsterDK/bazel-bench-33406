@@ -31,7 +31,7 @@ index c1ee42588e4a2042fd0ac9ede97ef9c40583ff64..747812ab2c445e9c7126cf1b4eae4e2a
  js/private/watch/aspect_watch_protocol.mjs
  js/private/watch/aspect_watch_protocol.d.mts
 diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
-index 1e9873c1a3c63b69436c15e6394fd3a2cd1143d5..348c96d5c303d2fd5f6e516352ffa657f6ce4a8a 100644
+index 1e9873c1a3c63b69436c15e6394fd3a2cd1143d5..ebc94542a97e9a726a307f1ad1e2d4d7b6523763 100644
 --- a/docs/troubleshooting.md
 +++ b/docs/troubleshooting.md
 @@ -306,11 +306,24 @@ by another kind of test, such as an `sh_test`, and a custom test rule built on
@@ -47,8 +47,8 @@ index 1e9873c1a3c63b69436c15e6394fd3a2cd1143d5..348c96d5c303d2fd5f6e516352ffa657
 +by swc. A line that did not run can count as covered in minified code, before an `else`
 +without braces compiled by esbuild, after a rejected `await` compiled to ES5, and when the
 +compiler adds code for newer syntax, such as a private class field. Branches are those of the
-+compiled code. `/* c8 ignore */` comments have no effect there. Bundles are not mapped to
-+their sources.
++compiled code, and functions that Babel adds for older targets are counted.
++`/* c8 ignore */` comments have no effect there. Bundles are not mapped to their sources.
 +
  ### Coverage runs count against the test's timeout
  
@@ -74,7 +74,7 @@ index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a2682
      ],
      outs = ["bundle.js"],
 diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
-index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7bc9a68804 100644
+index 397dd0b3054f81fe4e226fe02060b59c5df04553..e12ef89b8749254fcc98c86e995f23a26cb23617 100644
 --- a/js/private/coverage/bundle/c8.js
 +++ b/js/private/coverage/bundle/c8.js
 @@ -1,6 +1,8 @@
@@ -120,7 +120,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7b
      }
  
      globSync(cwd = this.root) {
-@@ -98,6 +112,108 @@ class ManifestExclude {
+@@ -98,6 +112,105 @@ class ManifestExclude {
      }
  }
  
@@ -141,29 +141,27 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7b
 +    if (text.startsWith('\uFEFF') && allRanges[0].endOffset < text.length) {
 +        text = text.slice(1)
 +    }
-+    const code = text.split(/\n|\u2028|\u2029/)
++    const code = text.split('\n')
 +
 +    const offsets = []
 +    const segments = []
 +    const hasCode = []
 +    let lineStart = 0
-+    decode(data.mappings)
-+        .slice(0, code.length)
-+        .forEach((line, i) => {
-+            line.forEach((segment, j) => {
-+                if (segment.length === 1) return
-+                const [column] = segment
-+                offsets.push(lineStart + column)
-+                segments.push(segment)
-+                // A `}` or an operator can be mapped to the code before it.
-+                hasCode.push(
-+                    /[\w$'"`]|[^\0-\x7f]/.test(
-+                        code[i].slice(column, line[j + 1]?.[0])
-+                    )
++    decode(data.mappings).forEach((line, i) => {
++        line.forEach((segment, j) => {
++            if (segment.length === 1) return
++            const [column] = segment
++            offsets.push(lineStart + column)
++            segments.push(segment)
++            // A `}` or an operator can be mapped to the code before it.
++            hasCode.push(
++                /[\w$'"`]|[^\0-\x7f]/.test(
++                    code[i].slice(column, line[j + 1]?.[0])
 +                )
-+            })
-+            lineStart += code[i].length + 1
++            )
 +        })
++        lineStart += code[i].length + 1
++    })
 +
 +    const firstAt = (offset) => {
 +        let low = 0
@@ -191,7 +189,6 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7b
 +        branchMap: [],
 +        b: [],
 +    }
-+    // Compilers add functions of their own, which the map has no start for.
 +    const inSource = (start) => {
 +        const before = text.slice(offsets[firstAt(start + 1) - 1], start)
 +        return /^(static)? *$/.test(before)
@@ -229,7 +226,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7b
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -110,7 +226,115 @@ const report = new Report({
+@@ -110,7 +223,115 @@ const report = new Report({
      reporter: ['lcovonly'],
  })
  
@@ -265,7 +262,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7b
 +        if (!runfile) continue
 +
 +        const url = pathToFileURL(runfile).href
-+        const map = profile['source-map-cache']?.[script.url]
++        const map = sourceMaps.get(file)
 +        if (Array.isArray(map?.data?.sources)) {
 +            const sources = map.data.sources.map((source) =>
 +                moveSource(source, file, runfile)
@@ -335,7 +332,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7b
 +                url,
 +                manifest.sourceOf(url)
 +            )
-+            if (Object.keys(file.s).length > 0) map.addFileCoverage(file)
++            map.addFileCoverage(file)
 +        } catch (e) {
 +            // A bad source map must not fail the test.
 +            logDebug(`no coverage for ${url}: ${e.message}`)
@@ -359,7 +356,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
-index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598e7928805 100644
+index 222aa88557d332455b466ca48e0ad5a818763e1d..0ea48fdd072b792ec1542faa684226aca7d50382 100644
 --- a/js/private/coverage/coverage.js
 +++ b/js/private/coverage/coverage.js
 @@ -16,6 +16,105 @@ var require$$1$3 = require('url');
@@ -502,7 +499,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598
      }
  
      globSync(cwd = this.root) {
-@@ -16163,6 +16274,108 @@ class ManifestExclude {
+@@ -16163,6 +16274,105 @@ class ManifestExclude {
      }
  }
  
@@ -523,29 +520,27 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598
 +    if (text.startsWith('\uFEFF') && allRanges[0].endOffset < text.length) {
 +        text = text.slice(1);
 +    }
-+    const code = text.split(/\n|\u2028|\u2029/);
++    const code = text.split('\n');
 +
 +    const offsets = [];
 +    const segments = [];
 +    const hasCode = [];
 +    let lineStart = 0;
-+    decode(data.mappings)
-+        .slice(0, code.length)
-+        .forEach((line, i) => {
-+            line.forEach((segment, j) => {
-+                if (segment.length === 1) return
-+                const [column] = segment;
-+                offsets.push(lineStart + column);
-+                segments.push(segment);
-+                // A `}` or an operator can be mapped to the code before it.
-+                hasCode.push(
-+                    /[\w$'"`]|[^\0-\x7f]/.test(
-+                        code[i].slice(column, line[j + 1]?.[0])
-+                    )
-+                );
-+            });
-+            lineStart += code[i].length + 1;
++    decode(data.mappings).forEach((line, i) => {
++        line.forEach((segment, j) => {
++            if (segment.length === 1) return
++            const [column] = segment;
++            offsets.push(lineStart + column);
++            segments.push(segment);
++            // A `}` or an operator can be mapped to the code before it.
++            hasCode.push(
++                /[\w$'"`]|[^\0-\x7f]/.test(
++                    code[i].slice(column, line[j + 1]?.[0])
++                )
++            );
 +        });
++        lineStart += code[i].length + 1;
++    });
 +
 +    const firstAt = (offset) => {
 +        let low = 0;
@@ -573,7 +568,6 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598
 +        branchMap: [],
 +        b: [],
 +    };
-+    // Compilers add functions of their own, which the map has no start for.
 +    const inSource = (start) => {
 +        const before = text.slice(offsets[firstAt(start + 1) - 1], start);
 +        return /^(static)? *$/.test(before)
@@ -611,7 +605,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -16175,7 +16388,115 @@ const report = new c8Exports.Report({
+@@ -16175,7 +16385,115 @@ const report = new c8Exports.Report({
      reporter: ['lcovonly'],
  });
  
@@ -647,7 +641,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598
 +        if (!runfile) continue
 +
 +        const url = require$$1$3.pathToFileURL(runfile).href;
-+        const map = profile['source-map-cache']?.[script.url];
++        const map = sourceMaps.get(file);
 +        if (Array.isArray(map?.data?.sources)) {
 +            const sources = map.data.sources.map((source) =>
 +                moveSource(source, file, runfile)
@@ -717,7 +711,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598
 +                url,
 +                manifest.sourceOf(url)
 +            );
-+            if (Object.keys(file.s).length > 0) map.addFileCoverage(file);
++            map.addFileCoverage(file);
 +        } catch (e) {
 +            // A bad source map must not fail the test.
 +            logDebug(`no coverage for ${url}: ${e.message}`);
@@ -752,7 +746,7 @@ index 46ba328dcf7eca144973a2c16ccfce3d3a532959..00c1f4e7afd93113f06cd3a83deab64c
                  cache[url] = { data: map.payload, lineLengths: map.lineLengths }
              }
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041d1dd2526 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..98c6ca8e869446675f1495480eb3baefbaf6aa95 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -784,7 +778,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041
  """,
      visibility = ["//visibility:public"],
  )
-@@ -180,6 +186,508 @@ coverage_transpiled_test(
+@@ -180,6 +186,533 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -822,6 +816,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041
 +            "}",
 +            "",
 +            "sourceMapCovered('source map')",
++            "function notInTheSourceMap() {}",
 +            "//# sourceMappingURL={}.js.map".format(name),
 +        ],
 +    )
@@ -939,15 +934,16 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041
 +    entry_point = "no_line_lengths.js",
 +)
 +
-+# A source map without mappings must not fail the test. Node drops it in the root process, but
-+# not in a child.
++# A missing source map or one without mappings must not fail the test. Node drops them in the
++# root process, but not in a child.
 +write_file(
 +    name = "bad_map_js",
 +    out = "bad_map.js",
 +    content = [
-+        "require('node:child_process').execFileSync(process.execPath, [",
-+        "    require.resolve('./bad_map_lib.js'),",
-+        "])",
++        "const { execFileSync } = require('node:child_process')",
++        "for (const lib of ['./bad_map_lib.js', './missing_map_lib.js']) {",
++        "    execFileSync(process.execPath, [require.resolve(lib)])",
++        "}",
 +        "require('./source_map.js')",
 +    ],
 +)
@@ -956,6 +952,12 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041
 +    name = "bad_map_lib_js",
 +    out = "bad_map_lib.js",
 +    content = ["//# sourceMappingURL=bad_map_lib.js.map"],
++)
++
++write_file(
++    name = "missing_map_lib_js",
++    out = "missing_map_lib.js",
++    content = ["//# sourceMappingURL=missing_map_lib.js.map"],
 +)
 +
 +write_file(
@@ -973,6 +975,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041
 +        "bad_map.js",
 +        "bad_map_lib.js",
 +        "bad_map_lib.js.map",
++        "missing_map_lib.js",
 +        ":source_map_compiled",
 +    ],
 +    enable_runfiles = _ENABLE_RUNFILES,
@@ -1279,16 +1282,32 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041
 +    content = ["require('./source_map.js')"],
 +)
 +
-+coverage_source_map_test(
-+    name = "real_path_compiled",
-+    data = [
-+        "real_path_compiled.js",
-+        ":source_map_compiled",
++write_file(
++    name = "real_path_child_js",
++    out = "real_path_child.js",
++    content = [
++        "require('node:child_process').execFileSync(process.execPath, [",
++        "    require.resolve('./[id].js'),",
++        "])",
 +    ],
-+    enable_runfiles = _ENABLE_RUNFILES,
-+    entry_point = "real_path_compiled.js",
-+    patch_node_fs = False,
 +)
++
++[
++    coverage_source_map_test(
++        name = name,
++        data = [
++            name + ".js",
++            ":{}_compiled".format(compiled),
++        ],
++        enable_runfiles = _ENABLE_RUNFILES,
++        entry_point = name + ".js",
++        patch_node_fs = False,
++    )
++    for name, compiled in {
++        "real_path_compiled": "source_map",
++        "real_path_child": "[id]",
++    }.items()
++]
 +
  # Only the root node process generates the report; a child that re-enters bootstrap.cjs
  # must not generate a second one (child_lib.js asserts that), and the child's own V8
