@@ -1,3 +1,50 @@
+diff --git a/test/cargo_build_script/target_cfg/BUILD.bazel b/test/cargo_build_script/target_cfg/BUILD.bazel
+index 747a03dbf..57ae96350 100644
+--- a/test/cargo_build_script/target_cfg/BUILD.bazel
++++ b/test/cargo_build_script/target_cfg/BUILD.bazel
+@@ -83,6 +83,7 @@ rust_library(
+         name = name + "_toolchain_impl",
+         explicit_sysroot = explicit_sysroot,
+         extra_rustc_flags = flags,
++        pipelined_compilation = name == "pipelined_compilation",
+         windows = False,
+     )
+     for name, explicit_sysroot, flags in [
+@@ -106,6 +107,11 @@ rust_library(
+                 "diagnostic-short",
+             ],
+         ),
++        (
++            "pipelined_compilation",
++            False,
++            ["-Zshare-generics=y"],
++        ),
+     ]
+ ]
+ 
+@@ -121,6 +127,7 @@ rust_library(
+         "allow_features",
+         "json_diagnostics",
+         "split_json_diagnostics",
++        "pipelined_compilation",
+     ]
+ ]
+ 
+@@ -139,6 +146,7 @@ rust_library(
+         "allow_features",
+         "json_diagnostics",
+         "split_json_diagnostics",
++        "pipelined_compilation",
+     ]
+     for kind in [
+         "build_script",
+@@ -159,5 +167,6 @@ rust_library(
+         "allow_features",
+         "json_diagnostics",
+         "split_json_diagnostics",
++        "pipelined_compilation",
+     ]
+ ]
 diff --git a/test/cargo_build_script/target_cfg/build.rs b/test/cargo_build_script/target_cfg/build.rs
 index 8627241ef..65c0af4ba 100644
 --- a/test/cargo_build_script/target_cfg/build.rs
@@ -15,10 +62,30 @@ index 8627241ef..65c0af4ba 100644
      assert!(!features.contains(&"avx512f"), "{features:?}");
      assert!(!features.contains(&"build_script_only"), "{features:?}");
 diff --git a/test/cargo_build_script/target_cfg/target_cfg_test.bzl b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
-index 48c33cd50..d59a20fac 100644
+index 48c33cd50..cb7a4881f 100644
 --- a/test/cargo_build_script/target_cfg/target_cfg_test.bzl
 +++ b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
-@@ -52,6 +52,9 @@ def _query_configuration_impl(settings, attr):
+@@ -12,7 +12,10 @@ def _query_toolchain_impl(ctx):
+         if ctx.attr.explicit_sysroot:
+             # The expanded value of --sysroot=$(RUST_SYSROOT).
+             flags.append("--sysroot=" + base.sysroot)
+-        fields.update(extra_rustc_flags = flags)
++        fields.update(
++            extra_rustc_flags = flags,
++            _pipelined_compilation = ctx.attr.pipelined_compilation,
++        )
+         return [platform_common.ToolchainInfo(**fields)]
+ 
+     fields.update(
+@@ -39,6 +42,7 @@ query_toolchain = rule(
+         "windows": attr.bool(default = True),
+         "extra_rustc_flags": attr.string_list(),
+         "explicit_sysroot": attr.bool(),
++        "pipelined_compilation": attr.bool(),
+         "base": attr.label(
+             default = "//rust/toolchain:current_rust_toolchain",
+             cfg = "exec",
+@@ -52,6 +56,9 @@ def _query_configuration_impl(settings, attr):
          "//command_line_option:extra_toolchains": [str(attr.toolchain)] + settings["//command_line_option:extra_toolchains"],
          "//rust/settings:toolchain_generated_sysroot": attr.generated_sysroot,
          "//rust/settings:error_format": attr.error_format,
@@ -28,7 +95,7 @@ index 48c33cd50..d59a20fac 100644
          "//rust/settings:rustc_output_diagnostics": attr.capture_diagnostics,
      }
  
-@@ -63,6 +66,9 @@ _query_configuration = transition(
+@@ -63,6 +70,9 @@ _query_configuration = transition(
          "//command_line_option:extra_toolchains",
          "//rust/settings:toolchain_generated_sysroot",
          "//rust/settings:error_format",

@@ -1,27 +1,40 @@
 diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
-index 43495a138..ec4ae0e3a 100644
+index 43495a138..2841a050a 100644
 --- a/cargo/private/cargo_build_script.bzl
 +++ b/cargo/private/cargo_build_script.bzl
-@@ -14,6 +14,7 @@ load("//rust:rust_common.bzl", "BuildInfo", "DepInfo")
+@@ -13,6 +13,7 @@ load("//rust:rust_common.bzl", "BuildInfo", "DepInfo")
+ # buildifier: disable=bzl-visibility
  load(
      "//rust/private:rustc.bzl",
++    "collect_cfg_query_rustc_env",
      "collect_cfg_query_rustc_flags",
-+    "collect_configuration_rustc_env",
      "get_compilation_mode_opts",
      "get_linker_and_args",
- )
-@@ -741,6 +742,10 @@ def _cargo_build_script_impl(ctx):
+@@ -740,7 +741,12 @@ def _cargo_build_script_impl(ctx):
+             map_each = _get_dirname,
              format_each = "--target_rustc_flag=--sysroot=%s",
          )
-     args.add_all(collect_cfg_query_rustc_flags(ctx, toolchain), format_each = "--target_rustc_flag=%s")
+-    args.add_all(collect_cfg_query_rustc_flags(ctx, toolchain), format_each = "--target_rustc_flag=%s")
++    cfg_query_flags = collect_cfg_query_rustc_flags(ctx, toolchain)
++    args.add_all(cfg_query_flags, format_each = "--target_rustc_flag=%s")
 +    args.add_all(
-+        ["{}={}".format(key, value) for key, value in collect_configuration_rustc_env(ctx).items()],
++        ["{}={}".format(key, value) for key, value in collect_cfg_query_rustc_env(ctx, toolchain, cfg_query_flags).items()],
 +        format_each = "--target_rustc_env=%s",
 +    )
      args.add(script, format = "--script=%s")
      args.add(links, format = "--links=%s")
      args.add_all([out_dir], format_each = "--out_dir=%s", expand_directories = False)
-@@ -1029,12 +1034,18 @@ cargo_build_script = rule(
+@@ -1005,6 +1011,9 @@ cargo_build_script = rule(
+         "version": attr.string(
+             doc = "The semantic version (semver) of the crate",
+         ),
++        "_always_enable_metadata_output_groups": attr.label(
++            default = Label("//rust/settings:always_enable_metadata_output_groups"),
++        ),
+         "_cargo_build_script_runner": attr.label(
+             executable = True,
+             allow_files = True,
+@@ -1029,12 +1038,18 @@ cargo_build_script = rule(
          "_experimental_symlink_execroot": attr.label(
              default = Label("//cargo/settings:experimental_symlink_execroot"),
          ),
@@ -118,10 +131,18 @@ index 8d1980d68..a1a4d5dca 100644
          .map_err(|err| format!("Error running rustc to get target information: {err}"))?;
      if !output.status.success() {
 diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
-index aa6c0ce4f..3a7a1e76d 100644
+index aa6c0ce4f..27010361f 100644
 --- a/rust/private/rustc.bzl
 +++ b/rust/private/rustc.bzl
-@@ -1838,12 +1838,7 @@ def construct_arguments(
+@@ -50,6 +50,7 @@ load(":rustc_resource_set.bzl", "get_rustc_resource_set", "is_codegen_units_enab
+ load(":stamp.bzl", "is_stamping_enabled")
+ load(
+     ":utils.bzl",
++    "can_build_metadata",
+     "expand_dict_value_locations",
+     "expand_list_element_locations",
+     "find_cc_toolchain",
+@@ -1838,12 +1839,7 @@ def construct_arguments(
      if toolchain._rename_first_party_crates:
          env["RULES_RUST_THIRD_PARTY_DIR"] = toolchain._third_party_dir
  
@@ -135,7 +156,7 @@ index aa6c0ce4f..3a7a1e76d 100644
  
      if toolchain._bootstrapping and remap_path_prefix != None:
          # -Zremap-cwd-prefix is unstable. Respect explicit RUSTC_BOOTSTRAP values;
-@@ -2052,6 +2047,23 @@ def collect_configuration_rustc_flags(ctx, toolchain):
+@@ -2052,6 +2048,23 @@ def collect_configuration_rustc_flags(ctx, toolchain):
  
      return flags
  
@@ -158,4 +179,42 @@ index aa6c0ce4f..3a7a1e76d 100644
 +
  def collect_cfg_query_rustc_flags(ctx, toolchain):
      """Prepare configuration-wide flags for rustc's source-free cfg query.
+ 
+@@ -2083,6 +2096,37 @@ def collect_cfg_query_rustc_flags(ctx, toolchain):
+             query_flags.append(flag)
+     return query_flags
+ 
++def collect_cfg_query_rustc_env(ctx, toolchain, rustc_flags):
++    """Prepare the environment variables for rustc's source-free cfg query.
++
++    Args:
++        ctx (ctx): The current rule's context object.
++        toolchain (rust_toolchain): The current Rust toolchain.
++        rustc_flags (List[str]): The flags of the query.
++
++    Returns:
++        Dict[str, str]: The variables that the query needs in addition to the action's.
++    """
++    env = collect_configuration_rustc_env(ctx)
++
++    # `rustc_compile_action` sets RUSTC_BOOTSTRAP for libraries with metadata, so
++    # they accept `-Z` flags on stable. The query needs it only for such flags;
++    # otherwise it would just add unstable cfgs to the output.
++    if (
++        any([flag.startswith("-Z") for flag in rustc_flags]) and
++        toolchain.channel != "nightly" and
++        can_build_metadata(toolchain, ctx, "rlib") and
++        not _user_manages_bootstrap(
++            ctx,
++            None,
++            ctx.configuration.default_shell_env | env,
++            collect_configuration_rustc_flags(ctx, toolchain),
++        )
++    ):
++        return env | {"RUSTC_BOOTSTRAP": "1"}
++
++    return env
++
+ def setup_zself_profile(ctx, crate_info):
+     """Sets up rustc self-profiling if enabled by zself_profile_events.
  

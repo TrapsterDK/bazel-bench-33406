@@ -1,23 +1,6 @@
 [
- {
-  "name": "rules_js coverage of compiled files, ubuntu-24.04",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-coverage-source-maps",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_js coverage of compiled files, macos-15",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-coverage-source-maps",
-  "os": "macos-15"
- },
- {
-  "name": "rules_js coverage of compiled files, windows-2022",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-coverage-source-maps",
-  "os": "windows-2022"
- }
+ {"name": "bazelbuild/rules_rust extra env in build script cfg query, linux", "repo": "bazelbuild/rules_rust", "base": "34ccc8c0b70a03809023300de686aa3ea70bcf5c", "script": "rules-rust-cfg-env-bb", "os": "ubuntu-24.04"},
+ {"name": "bazelbuild/rules_rust extra env in build script cfg query, covering tests, linux", "repo": "bazelbuild/rules_rust", "base": "34ccc8c0b70a03809023300de686aa3ea70bcf5c", "script": "rules-rust-cfg-env-bb-cover", "os": "ubuntu-24.04"},
+ {"name": "hermeticbuild/rules_rust extra env in build script cfg query, linux", "repo": "hermeticbuild/rules_rust", "base": "83e8bfef9ffd352c050b376a3c06d85e66e6b89a", "script": "rules-rust-cfg-env-hb", "os": "ubuntu-24.04"},
+ {"name": "hermeticbuild/rules_rust extra env in build script cfg query, covering tests, linux", "repo": "hermeticbuild/rules_rust", "base": "83e8bfef9ffd352c050b376a3c06d85e66e6b89a", "script": "rules-rust-cfg-env-hb-cover", "os": "ubuntu-24.04"}
 ]
