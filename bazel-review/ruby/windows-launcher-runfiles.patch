@@ -77,7 +77,7 @@ index 1fe59255..bbe62fa1 100644
    call :rlocation {coverage_helper} _coverage_helper_path
    for %%a in ("!_coverage_helper_path!\..") do set "RUBYLIB=%%~fa;!RUBYLIB!"
 diff --git a/ruby/private/utils.bzl b/ruby/private/utils.bzl
-index 0d03ad08..7ff882f0 100644
+index 0d03ad08..34085b12 100644
 --- a/ruby/private/utils.bzl
 +++ b/ruby/private/utils.bzl
 @@ -17,11 +17,11 @@ source "$(grep -sm1 "^$f " "$0.exe.runfiles_manifest" | cut -f2- -d' ')" 2>/dev/
@@ -107,7 +107,7 @@ index 0d03ad08..7ff882f0 100644
  set runfile_path=%~1
  set abs_path=
  for /F "tokens=2* usebackq" %%i in (`%SYSTEMROOT%\system32\findstr.exe /l /c:"!runfile_path! " "%MF%"`) do (
-@@ -60,12 +57,25 @@ if "!abs_path!" equ "" (
+@@ -60,12 +57,30 @@ if "!abs_path!" equ "" (
    set "rlocation_rest="
    call :rlocation_parent
  )
@@ -118,16 +118,21 @@ index 0d03ad08..7ff882f0 100644
  )
  set %~2=!abs_path!
  exit /b 0
-+:: Without a manifest, look in the runfiles tree.
++:: Without a manifest, look in the runfiles tree. Use the target of a symlink,
++:: because Windows can't start ruby.exe through one.
 +:rlocation_tree
 +set RUNFILES_MANIFEST_FILE=
 +if not defined RUNFILES_DIR set "RUNFILES_DIR=%~f0.runfiles"
 +set "abs_path=%~3"
-+for %%i in ("!RUNFILES_DIR!\%~1") do if exist "%%~fi" set "abs_path=%%~fi"
++for %%i in ("!RUNFILES_DIR!\%~1") do if exist "%%~fi" (
++  set "abs_path=%%~fi"
++  if not exist "%%~fi\" for /F "tokens=2 delims=[]" %%j in ('dir /a:l "%%~fi" 2^>nul') do set "abs_path=%%j"
++)
 +if "!abs_path!" equ "" (
 +  echo>&2 ERROR: %~1 not found in !RUNFILES_DIR!
 +  exit 1
 +)
++set "abs_path=!abs_path:\\?\=!"
 +set "%~2=!abs_path:\=/!"
 +exit /b 0
  :rlocation_parent

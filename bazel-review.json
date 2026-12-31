@@ -1,44 +1,7 @@
 [
- {
-  "name": "rules_haskell GHC libdir in the execroot, second round, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-relative-ghc-libdir",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_haskell GHC libdir in the execroot, second round, windows",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-relative-ghc-libdir-windows",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_haskell GHC libdir in the execroot, second round, macos",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-relative-ghc-libdir",
-  "os": "macos-15"
- },
- {
-  "name": "rules_haskell library directories for Template Haskell, second round, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-th-cc-linker-flags",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_haskell library directories for Template Haskell, second round, macos",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-th-cc-linker-flags-macos",
-  "os": "macos-15"
- },
- {
-  "name": "rules_haskell library directories for Template Haskell, second round, windows",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-th-cc-linker-flags-windows",
-  "os": "windows-2022"
- }
+  {"name": "rules_ruby launcher without a manifest, Ruby 4.0.7, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-mri", "os": "windows-2022"},
+  {"name": "rules_ruby launcher without a manifest, JRuby 10.1.2.0, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-jruby", "os": "windows-2022"},
+  {"name": "rules_ruby launcher without a manifest, Ruby 4.0.7, windows-2025", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-mri", "os": "windows-2025"},
+  {"name": "rules_ruby launcher without a manifest, JRuby 10.1.2.0, windows-2025", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-jruby", "os": "windows-2025"},
+  {"name": "rules_ruby launcher without a manifest, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher", "os": "ubuntu-24.04"}
 ]
