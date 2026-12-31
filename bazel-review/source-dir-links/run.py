@@ -78,6 +78,9 @@ class Bazel:
                 time.sleep(20)
         raise BuildFailed(f"{self.name}: bazel {command} failed with {result.returncode}")
 
+    def server_log(self):
+        return pathlib.Path(self("info", "server_log").stdout.strip())
+
 
 def machine_cpu():
     """Returns the seconds that all processors were busy since the machine started."""
@@ -158,14 +161,58 @@ class DiskUse:
         return (self.start - self.least) / 1e9
 
 
-def wait_for_deletion(output_base):
+def pending(output_base):
     trash = output_base / "sandbox" / "_moved_trash_dir"
+    return sorted(path.name for path in trash.iterdir()) if trash.exists() else []
+
+
+def given_up(server_log):
+    """Maps the trees that this server failed to delete, which it doesn't try again, to its warnings."""
+    lines = server_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    warnings = {}
+    for i, line in enumerate(lines):
+        if match := re.search(r"Failed to delete tree (\S+) \(originally", line):
+            warnings[re.split(r"[/\\]", match[1])[-1]] = " | ".join(lines[i:i + 3])
+    return warnings
+
+
+def wait_for_deletion(bazel, output_base, server_log, moment):
+    """Waits until the running server emptied its trash or gave up on all that is left in it.
+
+    Returns the seconds that took and the trees left behind.
+    """
     start = time.monotonic()
-    while trash.exists() and any(trash.iterdir()):
-        if time.monotonic() - start > 1800:
-            raise Invalid(f"{trash} was not emptied")
+    while left := pending(output_base):
+        warnings = given_up(server_log)
+        stuck = time.monotonic() - start > 1800
+        if stuck or warnings.keys() >= set(left):
+            took = time.monotonic() - start
+            print(f"{bazel.name}, {moment}: {len(left)} trees left behind", flush=True)
+            for name in left[:10]:
+                tree = output_base / "sandbox" / "_moved_trash_dir" / name
+                files = [os.path.join(folder, file) for folder, _, files in os.walk(tree) for file in files]
+                print(f"  {name}: {warnings.get(name, 'no warning')}\n  {len(files)} files: {files[:20]}", flush=True)
+            if stuck:
+                raise Invalid(f"{bazel.name}, {moment}: the trash was not emptied and Bazel didn't say why")
+            return took, len(left)
         time.sleep(0.1)
-    return time.monotonic() - start
+    return time.monotonic() - start, 0
+
+
+def stop(bazel, output_base, moment):
+    """Stops the server after its deletions, returns the number of trees left behind."""
+    _, left = wait_for_deletion(bazel, output_base, bazel.server_log(), moment)
+    bazel("shutdown")
+    return left
+
+
+def empty_trash(bazel, output_base):
+    """Lets the first build of a new server delete what an earlier one left behind."""
+    if pending(output_base):
+        bazel("shutdown")
+        bazel("build", *CASES["synthetic"]["prepare"])
+        if stop(bazel, output_base, "second try"):
+            raise Invalid(f"{bazel.name}: a new server can't empty the trash either")
 
 
 def write_sources(workspace, directories=4, files=3000):
@@ -196,10 +243,10 @@ def check_staging(bazel, output_base, linked):
     if not kept or any(is_link(path) != linked for path in kept):
         raise Invalid(f"{bazel.name}: expected {'a link' if linked else 'a directory'}, "
                       f"found {[(str(path), is_link(path)) for path in kept]}")
-    bazel("shutdown")
+    stop(bazel, output_base, "check of the staging")
 
 
-def check_cases(bazel, cases):
+def check_cases(bazel, output_base, cases):
     """Builds every case with the unpatched binary, so that a broken setup isn't blamed on the change."""
     for case in cases:
         bazel("clean")
@@ -207,22 +254,22 @@ def check_cases(bazel, cases):
             bazel("build", CASES[case]["target"])
         except BuildFailed as error:
             raise Invalid(f"benchmark error, the {case} case is broken without the change: {error}") from error
-    bazel("shutdown")
+    stop(bazel, output_base, "first builds")
 
 
 def measure(bazel, case, output_base, profile):
+    empty_trash(bazel, output_base)
     bazel("clean")
     if CASES[case]["prepare"]:
         bazel("build", *CASES[case]["prepare"])
-    wait_for_deletion(output_base)
-    bazel("shutdown")
-    server_log = pathlib.Path(bazel("info", "server_log").stdout.strip())
+    left_before = stop(bazel, output_base, f"{case}, before the measured build")
+    server_log = bazel.server_log()
     with DiskUse(output_base) as disk:
         cpu = machine_cpu()
         start = time.monotonic()
         log = bazel("build", "--noslim_profile", f"--profile={profile}", CASES[case]["target"]).stderr
         wall = time.monotonic() - start
-        drain = wait_for_deletion(output_base)
+        drain, left = wait_for_deletion(bazel, output_base, server_log, f"{case}, after the measured build")
         cpu = machine_cpu() - cpu
     outputs = {
         name: digest
@@ -236,6 +283,7 @@ def measure(bazel, case, output_base, profile):
         "drain_s": drain,
         "cpu_s": cpu,
         "disk_gb": disk.gigabytes(),
+        "left": left_before + left,
         "sandboxed": sandboxed(log),
         "copied": server_log.read_text(encoding="utf-8", errors="replace").count("could not be hardlinked"),
         "outputs": outputs,
@@ -293,6 +341,9 @@ def report(case, runs, touched):
     unstable, different = compare_outputs(
         [run["outputs"] for run in base], [run["outputs"] for run in fix])
     figures, reasons = judge(base, fix, different, touched)
+    left = [sum(run["left"] for run in side) for side in (base, fix)]
+    if any(left):
+        reasons.append(f"sandboxes that were not deleted: {left[0]} without the change, {left[1]} with it")
     lines = [f"## {case}: {'FAIL' if reasons else 'PASS'}", "", figures, ""]
     lines += [f"- {reason}" for reason in reasons]
     lines += ["", "| median | base | fix |", "|---|---|---|"]
@@ -324,7 +375,7 @@ def main():
         side("build", "--nobuild", "//...", tries=5)
         side("shutdown")
     sources = source_state(workspace, output_base)
-    check_cases(sides[0], args.cases)
+    check_cases(sides[0], output_base, args.cases)
     for side in sides:
         check_staging(side, output_base, linked=side.name == "fix")
 

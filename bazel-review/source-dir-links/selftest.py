@@ -3,6 +3,7 @@
 import contextlib
 import functools
 import io
+import itertools
 import os
 import pathlib
 import sys
@@ -25,7 +26,8 @@ crate = base / "external/+http_archive+some-sys"
 if args[0] == "clean":
     shutil.rmtree(out, ignore_errors=True)
 elif args[0] == "info":
-    (base / "server.log").write_text("x could not be hardlinked" if fault == "copies" else "")
+    with open(base / "server.log", "a") as log:
+        log.write("x could not be hardlinked\\n" if fault == "copies" else "")
     print(base / "server.log")
 elif args[0] == "build" and "--nobuild" in args:
     crate.mkdir(parents=True, exist_ok=True)
@@ -49,6 +51,15 @@ elif args[0] == "build":
             with gzip.open(arg.split("=", 1)[1], "wt") as file:
                 json.dump(dict(traceEvents=events), file)
             time.sleep(0.02 if fix and fault != "slow" else 0.3)
+    trash = base / "sandbox/_moved_trash_dir"
+    shutil.rmtree(trash, ignore_errors=True)
+    if fault in ("left", "stuck") and fix or fault == "left by base" and not fix:
+        if any(arg.startswith("--profile=") for arg in args):
+            (trash / "7").mkdir(parents=True)
+            (trash / "7/in.txt").write_text("")
+            if fault != "stuck":
+                with open(base / "server.log", "a") as log:
+                    log.write(f"Failed to delete tree {{trash}}/7 (originally x) asynchronously\\nAccess is denied.\\n")
     out.mkdir(parents=True, exist_ok=True)
     (out / "stable").write_text("changed" if fix and fault == "output" else "same")
     (out / "time").write_text(str(time.time_ns()))
@@ -110,6 +121,16 @@ class SelfTest(unittest.TestCase):
 
     def test_extra_output(self):
         self.fails("extra", "1 outputs differ: extra")
+
+    def test_sandboxes_left_behind(self):
+        self.fails("left", "sandboxes that were not deleted: 0 without the change, 2 with it")
+        self.fails("left by base", "sandboxes that were not deleted: 2 without the change, 0 with it")
+
+    def test_deletion_that_never_ends(self):
+        clock = itertools.count(0, 100)
+        with (mock.patch.object(run.time, "monotonic", lambda: next(clock)),
+              self.assertRaisesRegex(run.Invalid, "fix, synthetic, after the measured build: the trash was not")):
+            self.drive("stuck")
 
     def test_changed_source(self):
         self.fails("source", "builds changed sources: fix: +http_archive+some-sys/generated.h")
