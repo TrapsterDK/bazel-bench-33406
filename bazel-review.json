@@ -1,9 +1,7 @@
 [
-  {
-    "name": "dotnet-launcher-runfiles-serve Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-runfiles-serve",
-    "os": "windows-2022"
-  }
+ {"name": "fork downloads, remote repo contents cache tests, linux", "repo": "devhusdk/bazel", "base": "b2234c788947fd513a6252fcd4e5b4d8d0d1b25d", "script": "fork-downloads-python", "os": "ubuntu-22.04"},
+ {"name": "fork downloads, build_without_the_bytes_test, linux", "repo": "devhusdk/bazel", "base": "b2234c788947fd513a6252fcd4e5b4d8d0d1b25d", "script": "fork-downloads-shell", "os": "ubuntu-22.04"},
+ {"name": "fork downloads, rewinding and disk cache tests, linux", "repo": "devhusdk/bazel", "base": "b2234c788947fd513a6252fcd4e5b4d8d0d1b25d", "script": "fork-downloads-java", "os": "ubuntu-22.04"},
+ {"name": "fork downloads base, build_without_the_bytes_test, linux", "repo": "devhusdk/bazel", "base": "ca737f2b9a44c3219956db92667470fd546a56a1", "script": "fork-downloads-shell", "os": "ubuntu-22.04"},
+ {"name": "fork downloads base, rewinding and disk cache tests, linux", "repo": "devhusdk/bazel", "base": "ca737f2b9a44c3219956db92667470fd546a56a1", "script": "fork-downloads-java", "os": "ubuntu-22.04"}
 ]
