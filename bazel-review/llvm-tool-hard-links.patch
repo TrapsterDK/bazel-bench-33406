@@ -67,10 +67,10 @@ index 23f7e2ed..cd0c4317 100644
  )
 diff --git a/tests/prebuilt/BUILD.bazel b/tests/prebuilt/BUILD.bazel
 new file mode 100644
-index 00000000..7c0c1f41
+index 00000000..7f7b9c0b
 --- /dev/null
 +++ b/tests/prebuilt/BUILD.bazel
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,29 @@
 +load("@llvm//:defs.bzl", "exec_test")
 +load("@rules_shell//shell:sh_test.bzl", "sh_test")
 +load("@tar.bzl", "tar")
@@ -89,6 +89,7 @@ index 00000000..7c0c1f41
 +tar(
 +    name = "hard_links",
 +    srcs = ["tool.txt"],
++    compress = "gzip",
 +    mtree = "hard_links_mtree",
 +)
 +
