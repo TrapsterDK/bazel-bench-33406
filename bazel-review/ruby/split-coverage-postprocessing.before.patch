@@ -229,7 +229,7 @@ index 849b04ac..c2c82cd1 100644
 +])
 diff --git a/ruby/private/coverage/merge_reports.sh b/ruby/private/coverage/merge_reports.sh
 new file mode 100755
-index 00000000..d480861b
+index 00000000..40582ff1
 --- /dev/null
 +++ b/ruby/private/coverage/merge_reports.sh
 @@ -0,0 +1,15 @@
@@ -246,8 +246,8 @@ index 00000000..d480861b
 +done
 +
 +if [[ -f "$coverage_dir/ruby.dat" ]]; then
-+  cat "$coverage_dir/ruby.dat"
-+fi >"$output_file"
++  cat "$coverage_dir/ruby.dat" >"$output_file"
++fi
 diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
 index c9cc8087..1e31e714 100644
 --- a/ruby/private/coverage/rules_ruby_coverage.rb

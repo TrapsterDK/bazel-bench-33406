@@ -27,6 +27,11 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   must_pass b coverage --noexperimental_split_coverage_postprocessing --noexperimental_fetch_all_coverage_outputs //spec:add //spec:plain
   must_pass report
   must_pass b test --nocache_test_results --test_output=errors ...
+
+  # A test that writes to Bazel's file itself keeps its report.
+  echo "SimpleCov::Formatter::LcovFormatter.config.single_report_path = ENV['COVERAGE_OUTPUT_FILE'] if ENV['COVERAGE_OUTPUT_FILE']" >>spec/add_spec.rb
+  must_pass b coverage --noexperimental_split_coverage_postprocessing --noexperimental_fetch_all_coverage_outputs //spec:add
+  must_pass report
 done
 
 echo "=== Bazel 10 with its own defaults"
