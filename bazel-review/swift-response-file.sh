@@ -14,7 +14,8 @@ fi
 # Swift from swift.org, and the C headers and libraries of the image's own
 # Visual Studio, as in upstream's Windows job.
 version=6.3.2
-setup=$(mktemp -d)
+# curl.exe can't write to a path of the shell's own /tmp.
+setup=$(cygpath -m "$(mktemp -d)")
 curl -fsSL -o "$setup/swift.exe" \
   "https://download.swift.org/swift-$version-release/windows10/swift-$version-RELEASE/swift-$version-RELEASE-windows10.exe"
 "$setup/swift.exe" -q -log "$(cygpath -w "$setup/swift.log")" || { tail -n 50 "$setup/swift.log"; exit 1; }

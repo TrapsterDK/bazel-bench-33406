@@ -1,7 +1,16 @@
 [
- {"name": "hermeticbuild/rules_rust libc++ for build scripts, linux", "repo": "hermeticbuild/rules_rust", "base": "83e8bfef9ffd352c050b376a3c06d85e66e6b89a", "script": "rules-rust-libcxx-hb", "os": "ubuntu-24.04"},
- {"name": "bazelbuild/rules_rust libc++ for build scripts, linux", "repo": "bazelbuild/rules_rust", "base": "34ccc8c0b70a03809023300de686aa3ea70bcf5c", "script": "rules-rust-libcxx-bb", "os": "ubuntu-24.04"},
- {"name": "hermeticbuild/rules_rust pkg-config in build scripts, linux", "repo": "hermeticbuild/rules_rust", "base": "83e8bfef9ffd352c050b376a3c06d85e66e6b89a", "script": "rules-rust-pkg-config-hb", "os": "ubuntu-24.04"},
- {"name": "hermeticbuild/rules_rust profiler runtime of static libraries, linux", "repo": "hermeticbuild/rules_rust", "base": "c9fee9b77b1e63a96b00b1aa4913aee78d8c0c02", "script": "rules-rust-profiler-linux-hb", "os": "ubuntu-24.04"},
- {"name": "bazelbuild/rules_rust profiler runtime of static libraries, linux", "repo": "bazelbuild/rules_rust", "base": "1fdd3a2538339684cb18a4cb45ac3758c6f213f2", "script": "rules-rust-profiler-linux-bb", "os": "ubuntu-24.04"}
+  {
+    "name": "dotnet-referenced-program Windows",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-referenced-program",
+    "os": "windows-2022"
+  },
+  {
+    "name": "swift-response-file Windows",
+    "repo": "bazelbuild/rules_swift",
+    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+    "script": "swift-response-file",
+    "os": "windows-2022"
+  }
 ]

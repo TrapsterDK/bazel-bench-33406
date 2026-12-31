@@ -10,10 +10,10 @@ index 0000000..600fd63
 +}
 diff --git a/dotnet/private/tests/referenced_program/BUILD.bazel b/dotnet/private/tests/referenced_program/BUILD.bazel
 new file mode 100644
-index 0000000..4b3e9de
+index 0000000..1113e61
 --- /dev/null
 +++ b/dotnet/private/tests/referenced_program/BUILD.bazel
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,67 @@
 +load("//dotnet:defs.bzl", "csharp_binary", "csharp_library", "csharp_test", "dotnet_content_files")
 +
 +csharp_binary(
@@ -23,8 +23,10 @@ index 0000000..4b3e9de
 +    target_frameworks = ["net8.0"],
 +)
 +
++# The names of the tests are short because the path of a launcher in its runfiles
++# has them four times, and Windows limits that path to 259 characters.
 +csharp_test(
-+    name = "referenced_program",
++    name = "adds_files",
 +    srcs = ["Test.cs"],
 +    target_frameworks = ["net8.0"],
 +    deps = [":app"],
@@ -39,7 +41,7 @@ index 0000000..4b3e9de
 +)
 +
 +csharp_test(
-+    name = "deps_json_in_appsetting_files",
++    name = "in_settings",
 +    srcs = ["Test.cs"],
 +    appsetting_files = [":app_deps_json"],
 +    envs = {"ASPNETCORE_TEST_CONTENTROOT_REFERENCED_APP": "."},
@@ -54,7 +56,7 @@ index 0000000..4b3e9de
 +)
 +
 +csharp_test(
-+    name = "deps_json_in_content_files",
++    name = "in_content",
 +    srcs = ["Test.cs"],
 +    content_files = [":app_deps_json_content"],
 +    envs = {"ASPNETCORE_TEST_CONTENTROOT_REFERENCED_APP": "."},
@@ -70,7 +72,7 @@ index 0000000..4b3e9de
 +)
 +
 +csharp_test(
-+    name = "deps_json_in_inherited_content_files",
++    name = "in_library",
 +    srcs = ["Test.cs"],
 +    envs = {"ASPNETCORE_TEST_CONTENTROOT_REFERENCED_APP": "."},
 +    target_frameworks = ["net8.0"],
