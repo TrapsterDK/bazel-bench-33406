@@ -1,5 +1,5 @@
 diff --git a/go/tools/builders/generate_test_main.go b/go/tools/builders/generate_test_main.go
-index 4c652cd6..f1285ff5 100644
+index 4c652cd6..d13ebdea 100644
 --- a/go/tools/builders/generate_test_main.go
 +++ b/go/tools/builders/generate_test_main.go
 @@ -72,6 +72,10 @@ type Cases struct {
@@ -24,24 +24,7 @@ index 4c652cd6..f1285ff5 100644
  	{{if ne .CoverMode ""}}
  		testdeps.CoverMode = "{{ .CoverMode }}"
  		testdeps.Covered = "{{ .Covered }}"
-@@ -257,6 +265,16 @@ func main() {
- }
- `
- 
-+// dotImportsTesting returns whether f contains import . "testing".
-+func dotImportsTesting(f *ast.File) bool {
-+	for _, imp := range f.Imports {
-+		if imp.Name != nil && imp.Name.Name == "." && imp.Path.Value == `"testing"` {
-+			return true
-+		}
-+	}
-+	return false
-+}
-+
- func genTestMain(args []string) error {
- 	// Prepare our flags
- 	args, _, err := expandParamsFiles(args)
-@@ -308,6 +326,18 @@ func genTestMain(args []string) error {
+@@ -308,6 +316,18 @@ func genTestMain(args []string) error {
  	}
  	goSrcs := filteredSrcs.goSrcs
  
@@ -60,7 +43,7 @@ index 4c652cd6..f1285ff5 100644
  	outFile := os.Stdout
  	if *out != "" {
  		var err error
-@@ -326,6 +356,7 @@ func genTestMain(args []string) error {
+@@ -326,6 +346,7 @@ func genTestMain(args []string) error {
  
  	testFileSet := token.NewFileSet()
  	pkgs := map[string]bool{}
@@ -68,7 +51,7 @@ index 4c652cd6..f1285ff5 100644
  	for _, f := range goSrcs {
  		parse, err := parser.ParseFile(testFileSet, f.filename, nil, parser.ParseComments)
  		if err != nil {
-@@ -336,6 +367,8 @@ func genTestMain(args []string) error {
+@@ -336,6 +357,8 @@ func genTestMain(args []string) error {
  			pkg += "_test"
  		}
  		for _, e := range doc.Examples(parse) {
@@ -77,12 +60,12 @@ index 4c652cd6..f1285ff5 100644
  			if e.Output == "" && !e.EmptyOutput {
  				continue
  			}
-@@ -369,13 +402,22 @@ func genTestMain(args []string) error {
+@@ -369,20 +392,26 @@ func genTestMain(args []string) error {
  			}
  
  			// 3. The only parameter should have a type identified as
 -			//    *<something>.T
-+			//    *<something>.T, or *T with a dot import of testing
++			//    *T or *<something>.T
  			starExpr, ok := fn.Type.Params.List[0].Type.(*ast.StarExpr)
  			if !ok {
  				continue
@@ -94,16 +77,22 @@ index 4c652cd6..f1285ff5 100644
 +			case *ast.SelectorExpr:
 +				typeName = x.Sel.Name
 +			case *ast.Ident:
-+				// Without a dot import of testing, T is a type of the package.
-+				if !dotImportsTesting(parse) {
-+					continue
-+				}
 +				typeName = x.Name
 +			default:
  				continue
  			}
  
-@@ -391,7 +433,7 @@ func genTestMain(args []string) error {
+ 			// We do not descriminate on the referenced type of the
+ 			// parameter being *testing.T. Instead we assert that it
+-			// should be *<something>.T. This is because the import
+-			// could have been aliased as a different identifier.
++			// should be *T or *<something>.T, like 'go test'. This is
++			// because the import could have been aliased as a different
++			// identifier or be a dot import, and T could be an alias.
+ 
+ 			// `go test` decides whether a func named TestMain is the package
+ 			// entry point from its signature, not from its name: only
+@@ -391,7 +420,7 @@ func genTestMain(args []string) error {
  			// happens to be named TestMain, so it falls through to the Test*
  			// case below. See $GOROOT/src/cmd/go/internal/load/test.go, the
  			// TestMain case of testFuncs.load.
@@ -112,7 +101,7 @@ index 4c652cd6..f1285ff5 100644
  				// TestMain is not, itself, a test
  				pkgs[pkg] = true
  				cases.TestMain = fmt.Sprintf("%s.%s", pkg, fn.Name.Name)
-@@ -399,7 +441,7 @@ func genTestMain(args []string) error {
+@@ -399,7 +428,7 @@ func genTestMain(args []string) error {
  			}
  
  			if strings.HasPrefix(fn.Name.Name, "Test") {
@@ -121,7 +110,7 @@ index 4c652cd6..f1285ff5 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -409,7 +451,7 @@ func genTestMain(args []string) error {
+@@ -409,7 +438,7 @@ func genTestMain(args []string) error {
  				})
  			}
  			if strings.HasPrefix(fn.Name.Name, "Benchmark") {
@@ -130,7 +119,7 @@ index 4c652cd6..f1285ff5 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -419,7 +461,7 @@ func genTestMain(args []string) error {
+@@ -419,7 +448,7 @@ func genTestMain(args []string) error {
  				})
  			}
  			if strings.HasPrefix(fn.Name.Name, "Fuzz") {
@@ -139,7 +128,7 @@ index 4c652cd6..f1285ff5 100644
  					continue
  				}
  				pkgs[pkg] = true
-@@ -431,6 +473,11 @@ func genTestMain(args []string) error {
+@@ -431,6 +460,11 @@ func genTestMain(args []string) error {
  		}
  	}
  
@@ -218,7 +207,7 @@ index df64f213..269bb706 100644
 +
 +func TestExternal(t *testing.T) {}
 diff --git a/tests/core/go_test/README.rst b/tests/core/go_test/README.rst
-index bb88da69..8bb369a5 100644
+index bb88da69..aae34df4 100644
 --- a/tests/core/go_test/README.rst
 +++ b/tests/core/go_test/README.rst
 @@ -50,6 +50,13 @@ only_testmain_test
@@ -229,8 +218,8 @@ index bb88da69..8bb369a5 100644
 +----------
 +Checks that a `go_test`_ without anything to run fails, and that an empty shard,
 +a filter without a match, a target with only benchmarks, one with only an
-+example without output, one that dot-imports ``testing`` and targets whose test
-+files are for another platform pass.
++example without output, targets that dot-import ``testing`` or alias
++``testing.T`` and targets whose test files are for another platform pass.
 +
  external_importmap_test
  ----------------------

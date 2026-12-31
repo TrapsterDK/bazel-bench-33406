@@ -1,30 +1,23 @@
 [
-  {
-    "name": "rules_ruby install isolation, two output bases, windows-2025",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2025"
-  },
-  {
-    "name": "rules_ruby install isolation, two output bases, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_ruby install isolation, Windows tests",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation-tests",
-    "os": "windows-2025"
-  },
-  {
-    "name": "rules_ruby install isolation, ruleset tests",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation-ruleset",
-    "os": "ubuntu-latest"
-  }
+ {
+  "name": "rules_go empty go_test, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go empty go_test, macos-15",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_go empty go_test, windows-2022",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-empty-test",
+  "os": "windows-2022"
+ }
 ]

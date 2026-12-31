@@ -16,10 +16,10 @@ index 64f9bd27..8df238da 100644
      srcs = ["testmain_without_exit_test.go"],
 diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
 new file mode 100644
-index 00000000..32de3c2c
+index 00000000..9417a96a
 --- /dev/null
 +++ b/tests/core/go_test/empty_test.go
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,184 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -63,7 +63,7 @@ index 00000000..32de3c2c
 +go_test(
 +    name = "other_platform_test",
 +    srcs = select({
-+        "@platforms//cpu:s390x": ["no_function_test.go"],
++        "@platforms//:incompatible": ["no_function_test.go"],
 +        "//conditions:default": [],
 +    }),
 +)
@@ -71,6 +71,16 @@ index 00000000..32de3c2c
 +go_test(
 +    name = "benchmark_test",
 +    srcs = ["benchmark_test.go"],
++)
++
++go_test(
++    name = "alias_test",
++    srcs = ["alias_test.go"],
++)
++
++go_test(
++    name = "dot_import_benchmark_test",
++    srcs = ["dot_import_benchmark_test.go"],
 +)
 +
 +go_test(
@@ -97,11 +107,6 @@ index 00000000..32de3c2c
 +// Not a test, since the name doesn't start with "Test".
 +func testSomething(t *testing.T) {}
 +
-+type T struct{}
-+
-+// Not a test, since T is not testing.T.
-+func TestLocalType(t *T) {}
-+
 +-- excluded_file_test.go --
 +//go:build never
 +
@@ -118,12 +123,50 @@ index 00000000..32de3c2c
 +
 +func Benchmark(b *testing.B) {}
 +
-+-- dot_import_test.go --
-+package dot_import
++-- alias_test.go --
++package alias
++
++import "testing"
++
++type T = testing.T
++
++func Test(t *T) {}
++
++-- dot_import_benchmark_test.go --
++package dot_import_benchmark
 +
 +import . "testing"
 +
-+func Test(t *T) {}
++func Benchmark(b *B) {}
++
++-- dot_import_test.go --
++package dot_import
++
++import (
++	"os"
++	. "testing"
++)
++
++var inTestMain, testRan, fuzzRan bool
++
++func TestMain(m *M) {
++	inTestMain = true
++	if m.Run() != 0 || !testRan || !fuzzRan {
++		os.Exit(1)
++	}
++}
++
++func Test(t *T) {
++	testRan = true
++	if !inTestMain {
++		t.Fatal("TestMain was not called")
++	}
++}
++
++func Fuzz(f *F) {
++	fuzzRan = true
++	f.Skip()
++}
 +
 +-- example_test.go --
 +package example
@@ -154,7 +197,7 @@ index 00000000..32de3c2c
 +
 +func TestNotEmptyPasses(t *testing.T) {
 +	// The second shard of one_test has nothing to run.
-+	if err := bazel_testing.RunBazel("test", "//:benchmark_test", "//:dot_import_test", "//:example_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test"); err != nil {
++	if err := bazel_testing.RunBazel("test", "//:alias_test", "//:benchmark_test", "//:dot_import_benchmark_test", "//:dot_import_test", "//:example_test", "//:excluded_file_test", "//:one_test", "//:other_platform_test"); err != nil {
 +		t.Error(err)
 +	}
 +	if err := bazel_testing.RunBazel("test", "--test_filter=NoSuchTest", "//:one_test"); err != nil {
