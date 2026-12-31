@@ -1,9 +1,51 @@
 [
   {
-    "name": "rules_js shared package repositories, measured, ubuntu-24.04",
-    "repo": "aspect-build/rules_js",
-    "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
-    "script": "rules-js-share-repos-measure",
+    "name": "apple_support crosstool files once, macos-26",
+    "repo": "bazelbuild/apple_support",
+    "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
+    "script": "apple-host-actions",
+    "os": "macos-26"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, bb runner, windows-2022",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, bb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, bb runner, ubuntu-24.04",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-bb",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, windows-2022",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_rust wasm test Firefox, hb runner, ubuntu-24.04",
+    "repo": "bazelbuild/rules_rust",
+    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
+    "script": "rules-rust-wasm-firefox-hb",
     "os": "ubuntu-24.04"
   }
 ]

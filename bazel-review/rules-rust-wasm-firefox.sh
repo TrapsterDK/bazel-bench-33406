@@ -1,0 +1,200 @@
+# Sourced. rust_wasm_bindgen_test with a real Firefox 136.0, on the base and with the two fixes:
+#   args: the arguments of geckodriver are quoted
+#   home: Firefox gets a home directory it can use
+# `runner` is bb (the runner of this checkout) or hb (the one of hermeticbuild/rules_rust, which has
+# the same interface but no module with browser tests of its own).
+set -eu
+export USE_BAZEL_VERSION=9.1.0
+bench="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+startup="--nohome_rc"
+temp="$RUNNER_TEMP"
+case "$RUNNER_OS" in
+  Windows)
+    bench="$(cygpath -m "$bench")"
+    temp="$(cygpath -m "$temp")"
+    startup="$startup --output_base=C:/b"
+    ;;
+  Linux) bash extensions/wasm_bindgen/test/bazelci_unix_setup.sh > "$temp/setup.log" 2>&1 || { tail "$temp/setup.log"; exit 1; } ;;
+esac
+flags="--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
+log="$temp/log"
+source_file=extensions/wasm_bindgen/private/wasm_bindgen_test_runner.rs
+firefox_build=extensions/wasm_bindgen/private/webdrivers/firefox/BUILD.firefox.bazel
+status=0
+wrong() { echo "RESULT WRONG $1"; status=1; }
+
+b() {
+  local command="$1"
+  shift
+  (cd extensions/wasm_bindgen && bazel $startup "$command" $flags "$@")
+}
+
+tests=""
+for kind in bundler web deno nomodules nodejs; do
+  tests="$tests //test:hello_world_${kind}_wasm_bindgen_test"
+done
+total=5
+# The runner of hb doesn't stage runfiles yet.
+if [ "$runner" = bb ]; then tests="$tests //test/runfiles:runfiles_lib_data_wasm_test"; total=6; fi
+
+# use [FIX...]: the runner without fixes, then these fixes.
+use() {
+  git reset -q --hard
+  git clean -qfd -e firefox_exe
+  [ "$runner" = bb ] || cp "$bench/rules-rust-wasm-firefox-hb-runner.rs" "$source_file"
+  local fix
+  for fix in "$@"; do git apply "$bench/rules-rust-wasm-firefox-$runner-$fix.patch"; done
+  if [ "${firefox_exe:-no}" = yes ]; then
+    sed -i 's|"@firefox_local//:firefox",$|"@@//firefox_exe:firefox.exe",|' "$firefox_build"
+    grep -q '"@@//firefox_exe:firefox.exe"' "$firefox_build"
+  fi
+}
+
+# browser_tests NAME BROWSER: sets rc and passed.
+browser_tests() {
+  rc=0
+  b test --test_browser="$2" --keep_going --test_output=errors --test_timeout=180 \
+    --nocache_test_results --local_test_jobs=1 $tests > "$log" 2>&1 || rc=$?
+  passed=$(grep -cE '^//.* PASSED' "$log" || true)
+  echo "--- $1"
+  tail -n 90 "$log" | cut -c1-600
+  echo "RESULT $1: exit $rc, $passed of $total tests passed"
+}
+
+passes() {
+  browser_tests "$@"
+  { [ "$rc" = 0 ] && [ "$passed" = "$total" ]; } || wrong "$1: should pass"
+}
+
+# fails NAME BROWSER [TEXT]: the build works, and all tests fail, with this text in a log.
+fails() {
+  browser_tests "$1" "$2"
+  { [ "$rc" = 3 ] && [ "$passed" = 0 ]; } || wrong "$1: all tests should fail"
+  [ -z "${3:-}" ] || grep -q -- "$3" "$log" || wrong "$1: '$3' is not in the log"
+}
+
+# The same tests must still pass with Chrome if they do on the base.
+chrome() {
+  use
+  browser_tests "chrome, base" chrome
+  local before="$passed"
+  use args home
+  browser_tests "chrome, args and home" chrome
+  [ "$passed" -ge "$before" ] || wrong "chrome: fewer tests pass with the fixes"
+}
+
+unit_test() {
+  [ "$runner" = bb ] || return 0
+  use args
+  rc=0
+  b test --test_output=all //private:wasm_bindgen_test_runner_test > "$log" 2>&1 || rc=$?
+  tail -n 30 "$log" | cut -c1-600
+  if [ "$rc" = 0 ] && grep -q '^test result: ok. 1 passed' "$log"; then
+    echo "RESULT unit test of args: passes"
+  else
+    wrong "unit test of args: exit $rc"
+  fi
+  # The old way to join the arguments must fail the test.
+  git show HEAD:"$source_file" | grep -q 'args.join(" ").trim().to_string()'
+  sed 's/quote_args(&args)/args.join(" ")/; s/^        \.map(|arg| {$/        .map(|arg| if true { arg.clone() } else {/' \
+    "$source_file" > "$temp/runner.rs"
+  cp "$temp/runner.rs" "$source_file"
+  rc=0
+  b test --test_output=errors //private:wasm_bindgen_test_runner_test > "$log" 2>&1 || rc=$?
+  tail -n 20 "$log" | cut -c1-600
+  if [ "$rc" = 3 ] && grep -q 'quotes_only_args_that_a_shell_would_change' "$log"; then
+    echo "RESULT unit test without quotes: fails as expected"
+  else
+    wrong "unit test without quotes: exit $rc"
+  fi
+}
+
+finish() {
+  use
+  bazel $startup shutdown || true
+  exit "$status"
+}
+
+windows() {
+  # The hash is from SHA256SUMS of the release.
+  local setup="$temp/firefox-setup"
+  mkdir -p "$setup"
+  curl -fsSL --retry 5 -o "$setup/setup.exe" \
+    'https://ftp.mozilla.org/pub/firefox/releases/136.0/win64/en-US/Firefox%20Setup%20136.0.exe'
+  (cd "$setup" && echo '901ad0b5b2415194a92aff386dc1a463138c4ca7a9f596aae3cf53c5e5bdc8ff *setup.exe' | sha256sum -c -)
+  7z x -y -bso0 "-o$setup" "$setup/setup.exe"
+  mv "$setup/core" C:/firefox
+  cp -r C:/firefox extensions/wasm_bindgen/firefox_exe
+  echo 'exports_files(["firefox.exe"])' > extensions/wasm_bindgen/firefox_exe/BUILD.bazel
+  export FIREFOX_BINARY='C:\firefox\firefox.exe'
+
+  # geckodriver gets a --profile-root without backslashes.
+  local lost="Unable to write to temporary directory"
+  # As the module does it on Windows: firefox.bat calls FIREFOX_BINARY. Only shown, because the
+  # batch file can have faults of its own.
+  use
+  fails "firefox.bat, base" firefox "$lost"
+  use args home
+  browser_tests "firefox.bat, args and home" firefox
+
+  # firefox.exe itself, where each fix must be needed.
+  firefox_exe=yes
+  use
+  fails "firefox.exe, base" firefox "$lost"
+  use home
+  fails "firefox.exe, only home" firefox "$lost"
+  use args
+  fails "firefox.exe, only args" firefox
+  if grep -q -- "$lost" "$log"; then wrong "only args: geckodriver still rejects the profile root"; fi
+  use args home
+  passes "firefox.exe, args and home" firefox
+  firefox_exe=no
+}
+
+# Files of Firefox in the real home directory of the user, newer than the marker.
+real_home() { find "$HOME/Library" -newer "$temp/marker" -ipath '*firefox*' 2> /dev/null | head -n 5 || true; }
+
+macos() {
+  use
+  touch "$temp/marker"
+  sleep 2
+  browser_tests "base" firefox
+  local files
+  files=$(real_home)
+  echo "RESULT base: files of Firefox in the real home directory: ${files:-none}"
+  if [ "$passed" = "$total" ] && [ -z "$files" ]; then wrong "base: the fault does not show"; fi
+  local fixes
+  for fixes in home "args home"; do
+    use $fixes
+    touch "$temp/marker"
+    sleep 2
+    passes "$fixes" firefox
+    files=$(real_home)
+    echo "RESULT $fixes: files of Firefox in the real home directory: ${files:-none}"
+    [ -z "$files" ] || wrong "$fixes: Firefox still writes to the real home directory"
+  done
+}
+
+linux() {
+  local fixes
+  for fixes in "" args home "args home"; do
+    use $fixes
+    passes "${fixes:-base}" firefox
+  done
+  # The module as its own CI tests it.
+  [ "$runner" = bb ] || return 0
+  rc=0
+  b test --config=rustfmt --config=clippy --keep_going //... > "$log" 2>&1 || rc=$?
+  tail -n 40 "$log" | cut -c1-600
+  echo "RESULT //... with both fixes, rustfmt and clippy: exit $rc"
+  [ "$rc" = 0 ] || status=1
+}
+
+case "$RUNNER_OS" in
+  Windows) windows ;;
+  macOS) macos ;;
+  Linux) linux ;;
+esac
+unit_test
+chrome
+finish

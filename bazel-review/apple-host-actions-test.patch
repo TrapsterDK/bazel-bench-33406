@@ -1,0 +1,74 @@
+diff --git a/test/apple_genrule_tests.bzl b/test/apple_genrule_tests.bzl
+index b1d6a4f..7bba6ec 100644
+--- a/test/apple_genrule_tests.bzl
++++ b/test/apple_genrule_tests.bzl
+@@ -36,7 +36,24 @@ def _apple_genrule_platform_test_impl(ctx):
+ 
+     return analysistest.end(env)
+ 
+-def _make_platform_test(target_platform, macos_available = True):
++def _crosstool_action_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    action = find_action(env, ctx.attr.mnemonic)
++    if not action:
++        return analysistest.end(env)
++
++    # Every target platform builds these files, so the environment must not name
++    # one: the actions would differ although their outputs are the same.
++    asserts.true(env, "XCODE_VERSION_OVERRIDE" in action.env)
++    asserts.equals(env, [], [key for key in action.env if key.startswith("APPLE_SDK_")])
++
++    return analysistest.end(env)
++
++def _make_platform_test(
++        target_platform,
++        macos_available = True,
++        impl = _apple_genrule_platform_test_impl,
++        attrs = {"macos_execution": attr.bool()}):
+     execution_platforms = [str(Label("//test:apple_genrule_linux_platform"))]
+     if macos_available:
+         execution_platforms.append(str(Label("//test:apple_genrule_macos_platform")))
+@@ -52,15 +69,18 @@ def _make_platform_test(target_platform, macos_available = True):
+         config_settings["//command_line_option:host_platform"] = str(Label("//test:apple_genrule_linux_platform"))
+ 
+     return analysistest.make(
+-        _apple_genrule_platform_test_impl,
+-        attrs = {
+-            "macos_execution": attr.bool(),
+-        },
++        impl,
++        attrs = attrs,
+         config_settings = config_settings,
+     )
+ 
+ _linux_target_test = _make_platform_test("//test:apple_genrule_linux_platform")
+ _macos_target_test = _make_platform_test("//platforms:darwin_arm64")
++_crosstool_action_test = _make_platform_test(
++    "//platforms:ios_arm64",
++    impl = _crosstool_action_test_impl,
++    attrs = {"mnemonic": attr.string(mandatory = True)},
++)
+ _linux_only_test = _make_platform_test("//test:apple_genrule_linux_platform", macos_available = False)
+ 
+ def apple_genrule_test_suite(name):
+@@ -134,15 +154,15 @@ def apple_genrule_test_suite(name):
+ 
+     # These commands need Xcode even when Linux is the preferred execution
+     # platform. Check the actual crosstool actions, not only their consumers.
+-    for tool, target in [
+-        ("wrapped_clang", "//crosstool:exec_wrapped_clang.target_config"),
+-        ("modulemap", "//crosstool:generate_layering_check_modulemap"),
++    for tool, target, mnemonic in [
++        ("wrapped_clang", "//crosstool:exec_wrapped_clang.target_config", "UniversalTool"),
++        ("modulemap", "//crosstool:generate_layering_check_modulemap", "LayeringCheckModuleMap"),
+     ]:
+         test_name = name + "_" + tool + "_linux_first_test"
+-        _macos_target_test(
++        _crosstool_action_test(
+             name = test_name,
+             target_under_test = target,
+-            macos_execution = True,
++            mnemonic = mnemonic,
+         )
+         tests.append(test_name)
+ 
