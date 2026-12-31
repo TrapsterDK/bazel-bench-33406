@@ -12,7 +12,7 @@ index 435c5ea1..e2d36c55 100644
  include("//uv-requirements-bzl:setup.MODULE.bazel")
 diff --git a/e2e/cases/uv-project-extras/BUILD.bazel b/e2e/cases/uv-project-extras/BUILD.bazel
 new file mode 100644
-index 00000000..421fcc30
+index 00000000..0e930ca9
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/BUILD.bazel
 @@ -0,0 +1,72 @@
@@ -36,6 +36,7 @@ index 00000000..421fcc30
 +    deps = [
 +        "@pypi_uv_project_extras//colorama",
 +        "@pypi_uv_project_extras//iniconfig",
++        "@pypi_uv_project_extras//packaging",
 +        "@pypi_uv_project_extras//pluggy",
 +        "@pypi_uv_project_extras//six",
 +    ],
@@ -75,13 +76,12 @@ index 00000000..421fcc30
 +                "//conditions:default": ["pluggy"],
 +            }),
 +        ),
-+        # Without docopt, which has no wheel.
++        # Without iniconfig and packaging, which only the extra needs.
 +        (
 +            "gazelle_index_test",
 +            ["@pypi_uv_project_extras//:gazelle_index_whls"],
 +            [
 +                "colorama",
-+                "iniconfig",
 +                "pluggy",
 +                "six",
 +            ],
@@ -90,27 +90,29 @@ index 00000000..421fcc30
 +]
 diff --git a/e2e/cases/uv-project-extras/__test__.py b/e2e/cases/uv-project-extras/__test__.py
 new file mode 100644
-index 00000000..36c50733
+index 00000000..ee7dd835
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/__test__.py
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +"""Verify a project without dependency groups offers the packages of its extras."""
 +
 +import colorama
 +import iniconfig
++import packaging
 +import pluggy
 +import six
 +
 +assert colorama.__file__
 +assert iniconfig.__file__
++assert packaging.__file__
 +assert pluggy.__file__
 +assert six.__file__
 diff --git a/e2e/cases/uv-project-extras/group_deps_test.py b/e2e/cases/uv-project-extras/group_deps_test.py
 new file mode 100644
-index 00000000..7eca1e04
+index 00000000..e0bc4572
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/group_deps_test.py
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +"""Verify the lists of all packages leave out what only an extra needs."""
 +
 +import importlib.util
@@ -120,16 +122,17 @@ index 00000000..7eca1e04
 +
 +assert colorama.__file__
 +assert importlib.util.find_spec("iniconfig") is None
++assert importlib.util.find_spec("packaging") is None
 +
 +# The project needs six on Windows and pluggy elsewhere, the extra both everywhere.
 +assert (importlib.util.find_spec("six") is not None) == (sys.platform == "win32")
 +assert (importlib.util.find_spec("pluggy") is not None) == (sys.platform != "win32")
 diff --git a/e2e/cases/uv-project-extras/pyproject.toml b/e2e/cases/uv-project-extras/pyproject.toml
 new file mode 100644
-index 00000000..1dbcf346
+index 00000000..5169774c
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/pyproject.toml
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,17 @@
 +[project]
 +name = "project-extras"
 +version = "0.0.0"
@@ -141,23 +144,21 @@ index 00000000..1dbcf346
 +]
 +
 +[project.optional-dependencies]
-+# Has no wheel. setup.MODULE.bazel leaves out the tools to build it.
-+sdist = ["docopt==0.6.2"]
 +test = [
 +    "iniconfig==2.3.0",
++    "packaging==25.0",
 +    "pluggy==1.6.0",
 +    "six==1.17.0",
 +]
 diff --git a/e2e/cases/uv-project-extras/setup.MODULE.bazel b/e2e/cases/uv-project-extras/setup.MODULE.bazel
 new file mode 100644
-index 00000000..430f91e3
+index 00000000..7cc939bd
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/setup.MODULE.bazel
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,13 @@
 +uv = use_extension("@rules_py//uv:extensions.bzl", "uv")
 +uv.declare_hub(hub_name = "pypi_uv_project_extras")
 +uv.project(
-+    default_build_dependencies = [],
 +    hub_name = "pypi_uv_project_extras",
 +    lock = "//uv-project-extras:uv.lock",
 +    pyproject = "//uv-project-extras:pyproject.toml",
@@ -170,10 +171,10 @@ index 00000000..430f91e3
 +use_repo(uv, "pypi_uv_project_extras")
 diff --git a/e2e/cases/uv-project-extras/uv.lock b/e2e/cases/uv-project-extras/uv.lock
 new file mode 100644
-index 00000000..b4b1ad07
+index 00000000..83ab8e68
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/uv.lock
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,78 @@
 +version = 1
 +revision = 3
 +requires-python = ">=3.11"
@@ -188,18 +189,21 @@ index 00000000..b4b1ad07
 +]
 +
 +[[package]]
-+name = "docopt"
-+version = "0.6.2"
-+source = { registry = "https://pypi.org/simple" }
-+sdist = { url = "https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf578136ef2cc5dfb50baa1761b68c9da1fb1e4eed343c9/docopt-0.6.2.tar.gz", hash = "sha256:49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491", size = 25901, upload-time = "2014-06-16T11:18:57.406Z" }
-+
-+[[package]]
 +name = "iniconfig"
 +version = "2.3.0"
 +source = { registry = "https://pypi.org/simple" }
 +sdist = { url = "https://files.pythonhosted.org/packages/72/34/14ca021ce8e5dfedc35312d08ba8bf51fdd999c576889fc2c24cb97f4f10/iniconfig-2.3.0.tar.gz", hash = "sha256:c76315c77db068650d49c5b56314774a7804df16fee4402c1f19d6d15d8c4730", size = 20503, upload-time = "2025-10-18T21:55:43.219Z" }
 +wheels = [
 +    { url = "https://files.pythonhosted.org/packages/cb/b1/3846dd7f199d53cb17f49cba7e651e9ce294d8497c8c150530ed11865bb8/iniconfig-2.3.0-py3-none-any.whl", hash = "sha256:f631c04d2c48c52b84d0d0549c99ff3859c98df65b3101406327ecc7d53fbf12", size = 7484, upload-time = "2025-10-18T21:55:41.639Z" },
++]
++
++[[package]]
++name = "packaging"
++version = "25.0"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/a1/d4/1fc4078c65507b51b96ca8f8c3ba19e6a61c8253c72794544580a7b6c24d/packaging-25.0.tar.gz", hash = "sha256:d443872c98d677bf60f6a1f2f8c1cb748e8fe762d2bf9d3148b5599295b0fc4f", size = 165727, upload-time = "2025-04-19T11:48:59.673Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/20/12/38679034af332785aac8774540895e234f4d07f7545804097de4b666afd8/packaging-25.0-py3-none-any.whl", hash = "sha256:29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484", size = 66469, upload-time = "2025-04-19T11:48:57.875Z" },
 +]
 +
 +[[package]]
@@ -222,11 +226,9 @@ index 00000000..b4b1ad07
 +]
 +
 +[package.optional-dependencies]
-+sdist = [
-+    { name = "docopt" },
-+]
 +test = [
 +    { name = "iniconfig" },
++    { name = "packaging" },
 +    { name = "pluggy" },
 +    { name = "six" },
 +]
@@ -234,14 +236,14 @@ index 00000000..b4b1ad07
 +[package.metadata]
 +requires-dist = [
 +    { name = "colorama", specifier = "==0.4.6" },
-+    { name = "docopt", marker = "extra == 'sdist'", specifier = "==0.6.2" },
 +    { name = "iniconfig", marker = "extra == 'test'", specifier = "==2.3.0" },
++    { name = "packaging", marker = "extra == 'test'", specifier = "==25.0" },
 +    { name = "pluggy", marker = "sys_platform != 'win32'", specifier = "==1.6.0" },
 +    { name = "pluggy", marker = "extra == 'test'", specifier = "==1.6.0" },
 +    { name = "six", marker = "sys_platform == 'win32'", specifier = "==1.17.0" },
 +    { name = "six", marker = "extra == 'test'", specifier = "==1.17.0" },
 +]
-+provides-extras = ["sdist", "test"]
++provides-extras = ["test"]
 +
 +[[package]]
 +name = "six"
@@ -253,7 +255,7 @@ index 00000000..b4b1ad07
 +]
 diff --git a/e2e/cases/uv-project-extras/whl_test.py b/e2e/cases/uv-project-extras/whl_test.py
 new file mode 100644
-index 00000000..fad20422
+index 00000000..a771f953
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/whl_test.py
 @@ -0,0 +1,14 @@
@@ -263,7 +265,7 @@ index 00000000..fad20422
 +import sys
 +from pathlib import Path
 +
-+runfiles = Path(os.environ.get("RUNFILES_DIR") or sys.argv[0] + ".runfiles")
++runfiles = Path(os.environ["TEST_SRCDIR"])
 +wheels = sorted(
 +    whl.name.split("-")[0]
 +    for whl in runfiles.rglob("*.whl")

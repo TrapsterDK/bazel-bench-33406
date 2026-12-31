@@ -1,11 +1,16 @@
 # Sourced by the rules-py scripts. NAME is the prefix of the two patches:
 # NAME.test.patch (the test only) and NAME.fix.patch (the rest of the commit).
+# With USE_BAZEL_VERSION=9.x it uses the flags of the Bazel 9 jobs of this repository.
 set -u
 patches=../bench/bazel-review
 log=$RUNNER_TEMP/bazel.log
 startup=()
 flags=(--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60 --lockfile_mode=error --keep_going --test_output=errors)
 tags=-skip-on-bazel8
+if [ "${USE_BAZEL_VERSION:-}" = 9.x ]; then
+  flags+=(--lockfile_mode=update)
+  tags=-skip-on-bazel9
+fi
 if [ "$RUNNER_OS" = Windows ]; then
   # The flags of the Windows job of this repository.
   startup=(--output_user_root=C:/b --output_base=C:/b/o --windows_enable_symlinks)
@@ -44,9 +49,11 @@ must_fail() { # REASON DIRECTORY TARGET...: fails, with REASON in the log
 }
 
 finish() {
-  if ! git diff --exit-code --stat -- '*MODULE.bazel.lock'; then status=1; echo "RESULT a lock file changed"; fi
+  # Bazel 9 may update the lock files, as in the jobs of this repository.
+  if [ "${USE_BAZEL_VERSION:-}" != 9.x ] && ! git diff --exit-code --stat -- '*MODULE.bazel.lock'; then status=1; echo "RESULT a lock file changed"; fi
   exit "$status"
 }
 
 git log -1 --format='base %H'
+bazel --version
 git apply "$patches/$NAME.test.patch" || exit 1

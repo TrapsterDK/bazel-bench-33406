@@ -1,16 +1,30 @@
 [
  {
-  "name": "rules_go stdlib path mapping with cgo, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_go",
-  "base": "4c384df8f31eef6ac99e35379c84ea685c48647d",
-  "script": "rules-go-stdlib-cgo",
+  "name": "rules_py extras without dependency groups, fifth round, Bazel 8, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_go stdlib path mapping with cgo, macos-15",
-  "repo": "bazel-contrib/rules_go",
-  "base": "4c384df8f31eef6ac99e35379c84ea685c48647d",
-  "script": "rules-go-stdlib-cgo",
+  "name": "rules_py extras without dependency groups, fifth round, Bazel 9, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras-bazel9",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py extras without dependency groups, fifth round, Bazel 8, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
   "os": "macos-15"
+ },
+ {
+  "name": "rules_py extras without dependency groups, fifth round, Bazel 8, windows-2022",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
+  "os": "windows-2022"
  }
 ]

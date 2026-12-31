@@ -1,8 +1,8 @@
 diff --git a/docs/uv.md b/docs/uv.md
-index a7fa6b1b..73f77728 100644
+index a7fa6b1b..254d5ffc 100644
 --- a/docs/uv.md
 +++ b/docs/uv.md
-@@ -112,6 +112,21 @@ group adds its own requirements to that shared base. Set
+@@ -112,6 +112,20 @@ group adds its own requirements to that shared base. Set
  should expose only their own requirements. If no dependency groups are listed,
  an implicit default group with the name of the project itself is created.
  
@@ -18,12 +18,21 @@ index a7fa6b1b..73f77728 100644
 +packages has no wheel or sdist for a platform, targets that need `requests`,
 +also through `group_deps()`, are incompatible there.
 +
-+The index for Gazelle leaves out a package that only an extra needs if it has to
-+be built from an sdist.
++The index for Gazelle leaves out the packages that only an extra needs.
 +
  ```
  # .bazelrc
  common --@pypi//dep_group=dummy
+@@ -166,7 +180,8 @@ target using these labels as `deps` must set the matching group itself. Prefer
+ consuming target's group automatically.
+ 
+ `all_requirements` (in `requirements.bzl`) remains the hub-wide union for
+-compatibility with `rules_python`. Under a dependency-group transition, that
++compatibility with `rules_python`, without the packages that only an extra of a
++project without dependency groups needs. Under a dependency-group transition, that
+ union may contain targets which are incompatible with the selected group, so
+ use the group-specific helpers above when the consuming target sets
+ `dep_group`. This per-group API has no `rules_python` equivalent, so it lives
 diff --git a/uv/private/extension/BUILD.bazel b/uv/private/extension/BUILD.bazel
 index 5aabd64c..9e034e39 100644
 --- a/uv/private/extension/BUILD.bazel
@@ -37,7 +46,7 @@ index 5aabd64c..9e034e39 100644
      ],
  )
 diff --git a/uv/private/extension/defs.bzl b/uv/private/extension/defs.bzl
-index 89b4c06a..668a00df 100644
+index 89b4c06a..9ee97988 100644
 --- a/uv/private/extension/defs.bzl
 +++ b/uv/private/extension/defs.bzl
 @@ -70,7 +70,7 @@ load("//uv/private/whl_install:repository.bzl", "whl_install")
@@ -75,33 +84,17 @@ index 89b4c06a..668a00df 100644
              version_activations = collate_versions_by_name(activated_extras)
  
              # SCC graph shapes:
-@@ -629,6 +647,7 @@ def _parse_projects(module_ctx, hub_specs):
-             # into the packages within this project's dependency perimeter.
-             project_available_deps = {}
-             build_package_keys = {}
-+            always_built = {}
-             project_has_sbuilds = False
-             for package in lock_data.get("package", []):
-                 if "editable" in package.get("source", {}) or "virtual" in package.get("source", {}):
-@@ -802,6 +821,7 @@ def _parse_projects(module_ctx, hub_specs):
-                     for whl in package.get("wheels", []):
-                         basename = url_basename(whl["url"])
-                         whls[basename] = bdist_table.get(whl["url"])
-+                always_built[install_key] = not whls
- 
-                 install_cfgs[k] = struct(
-                     whls = whls,
-@@ -854,6 +874,9 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -854,6 +872,9 @@ def _parse_projects(module_ctx, hub_specs):
                  available_deps = project_available_deps if project_has_sbuilds else None,
                  build_deps = project_build_deps,
                  dep_to_scc = marked_package_cfg_sccs,
-+                # Gazelle must not build an sdist that only an extra needs: one
-+                # that can't be built would break the whole manifest.
-+                gazelle_excludes = [install_table[dep] for dep in only_extras_need if always_built.get(dep)],
++                # Gazelle can't resolve a module that two packages provide, so one
++                # that only an extra needs could hide one that the project needs.
++                gazelle_excludes = [install_table[dep] for dep in only_extras_need if dep in install_table],
                  testonly_packages = testonly_packages,
                  scc_deps = {
                      k: _merge_scc_dep_markers_by_surface_package(deps)
-@@ -873,8 +896,11 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -873,8 +894,11 @@ def _parse_projects(module_ctx, hub_specs):
              hub_cfg = hub_cfgs.setdefault(project.hub_name, struct(
                  configurations = {},
                  packages = {},
@@ -113,7 +106,7 @@ index 89b4c06a..668a00df 100644
              hub_cfg.testonly_packages.update(testonly_packages)
  
              for cfg in configuration_names:
-@@ -929,6 +955,7 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -929,6 +953,7 @@ def _parse_projects(module_ctx, hub_specs):
                      },
                  } if pc.build_deps != None else None,
                  dep_to_scc = pc.dep_to_scc,
@@ -121,7 +114,7 @@ index 89b4c06a..668a00df 100644
                  scc_deps = pc.scc_deps,
                  testonly_packages = pc.testonly_packages,
                  scc_graph = {
-@@ -1085,6 +1112,7 @@ def _uv_impl(module_ctx):
+@@ -1085,6 +1110,7 @@ def _uv_impl(module_ctx):
              available_deps_json = json.encode(project_cfg.available_deps) if project_cfg.available_deps != None else "",
              build_deps_json = json.encode(project_cfg.build_deps) if project_cfg.build_deps != None else "",
              dep_to_scc = json.encode(project_cfg.dep_to_scc),
@@ -129,7 +122,7 @@ index 89b4c06a..668a00df 100644
              scc_deps = json.encode(project_cfg.scc_deps),
              scc_graph = json.encode(project_cfg.scc_graph),
              testonly_packages = json.encode(project_cfg.testonly_packages),
-@@ -1104,6 +1132,7 @@ def _uv_impl(module_ctx):
+@@ -1104,6 +1130,7 @@ def _uv_impl(module_ctx):
              name = hub_id,
              configurations = hub_cfg.configurations,
              packages = json.encode(hub_cfg.packages),
