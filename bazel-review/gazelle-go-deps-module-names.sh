@@ -78,8 +78,10 @@ unit_test
 echo "RESULT fix: $name passes"
 app_build
 [ "$code" = 0 ] || { echo "ERROR: does not build with the fix"; exit 1; }
-label=$(bazel query $opts "labels(deps, $cel)" 2> /dev/null | grep -E "cel-spec[+~]//:" || true)
-[ -n "$label" ] || { echo "ERROR: cel.dev/expr does not come from cel-spec"; exit 1; }
+# Without --consistent_labels, query prints @cel-spec, the name this module sees.
+bazel query $opts --consistent_labels "labels(deps, $cel)" > deps.log 2> query.log || { cat query.log; echo "ERROR: query fails"; exit 1; }
+label=$(grep -E "^@@cel-spec[+~]//" deps.log || true)
+[ -n "$label" ] && ! grep -q dev_cel_expr deps.log || { cat deps.log; echo "ERROR: cel.dev/expr does not come from cel-spec"; exit 1; }
 echo "RESULT fix: cel-go v0.30.0 builds, cel.dev/expr is $label"
 
 cd "$gazelle"

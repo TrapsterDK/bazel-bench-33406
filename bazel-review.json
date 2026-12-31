@@ -1,9 +1,9 @@
 [
-  {
-    "name": "hardlink-sandbox source directory links, Rust benchmark, windows-2022",
-    "repo": "bazelbuild/bazel",
-    "base": "220b36d59e63de2472a7eb56fc42f5385eac6642",
-    "script": "source-dir-links-bench-rust",
-    "os": "windows-2022"
-  }
+ {
+  "name": "gazelle go_deps module names, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-go-deps-module-names",
+  "os": "ubuntu-24.04"
+ }
 ]
