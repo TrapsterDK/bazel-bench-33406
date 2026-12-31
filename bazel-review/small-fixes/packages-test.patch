@@ -9,14 +9,14 @@ index 0000000000000000000000000000000000000000..b0ff461af9862573c7bfc14541a1f611
 +packages_test(name = "packages_test")
 diff --git a/e2e/smoke/msvc_runtime/packages_test.bzl b/e2e/smoke/msvc_runtime/packages_test.bzl
 new file mode 100644
-index 0000000000000000000000000000000000000000..a4e5d0e0c1ec3ddd800095281d9d5f2d2ab1abc8
+index 0000000000000000000000000000000000000000..d197702ef2218ca90c821b173f283592dcb035b1
 --- /dev/null
 +++ b/e2e/smoke/msvc_runtime/packages_test.bzl
 @@ -0,0 +1,52 @@
 +"""Checks which packages of the Visual Studio installer manifest are downloaded."""
 +
 +load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
-+load("@windows_support//windows/private/extensions:msvc_runtime.bzl", "collect_vctools_packages_for_testing")  # buildifier: disable=bzl-visibility
++load("@windows_support//windows/private/extensions:msvc_runtime.bzl", "collect_packages_to_download_for_testing")  # buildifier: disable=bzl-visibility
 +
 +_COMMON = [
 +    "Microsoft.VC.14.50.18.0.CRT.Headers.base",
@@ -60,21 +60,21 @@ index 0000000000000000000000000000000000000000..a4e5d0e0c1ec3ddd800095281d9d5f2d
 +        (["arm64"], _COMMON + _ARM64),
 +        (["x64", "arm64"], _COMMON + _X64 + _ARM64),
 +    ]:
-+        packages = collect_vctools_packages_for_testing(manifest, architectures)
++        packages = collect_packages_to_download_for_testing(manifest, architectures)
 +        asserts.equals(env, sorted(expected), sorted(packages.keys()))
 +    return unittest.end(env)
 +
 +packages_test = unittest.make(_packages_test_impl)
 diff --git a/windows/private/extensions/msvc_runtime.bzl b/windows/private/extensions/msvc_runtime.bzl
-index 0d1476c19d6c5bca5c0f95b9264f314d13be4dcd..5610ef60ef4e6446369841f13df66b8ef79ebe61 100644
+index 0d1476c19d6c5bca5c0f95b9264f314d13be4dcd..bc8fc35c3bbf717aaf684b1798707db5e1153600 100644
 --- a/windows/private/extensions/msvc_runtime.bzl
 +++ b/windows/private/extensions/msvc_runtime.bzl
-@@ -191,6 +191,8 @@ def _collect_vctools_packages(installer_manifest, architectures):
+@@ -218,6 +218,8 @@ def _msvc_compatibility_version(msvc_version):
+         fail("cannot derive the MSVC compiler compatibility version from toolset version {}: expected 14.<minor>.<build>".format(msvc_version))
+     return "19.{}.{}".format(parts[1], parts[2])
  
-     return vctools_packages
- 
-+collect_vctools_packages_for_testing = _collect_vctools_packages
++collect_packages_to_download_for_testing = _collect_vctools_packages
 +
- def _basename(path):
-     path_str = str(path).replace("\\", "/")
-     return path_str[path_str.rfind("/") + 1:]
+ def _discover_redist_version(repository_ctx, sysroot_dir):
+     """Returns the version directory name under Contents/VC/Redist/MSVC, if any.
+ 

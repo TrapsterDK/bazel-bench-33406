@@ -1,11 +1,12 @@
 diff --git a/windows/private/extensions/msvc_runtime.bzl b/windows/private/extensions/msvc_runtime.bzl
-index 5610ef60ef4e6446369841f13df66b8ef79ebe61..181e778d28a73fd9cb6e7b90fd3e03c88b930886 100644
+index bc8fc35c3bbf717aaf684b1798707db5e1153600..bf1fa24ba327918aa4f8e2488c392a35630e1d06 100644
 --- a/windows/private/extensions/msvc_runtime.bzl
 +++ b/windows/private/extensions/msvc_runtime.bzl
-@@ -135,6 +135,23 @@ def _download_json(module_ctx, url, output, integrity = ""):
-         decoded_struct = decoded,
-     )
+@@ -218,7 +218,31 @@ def _msvc_compatibility_version(msvc_version):
+         fail("cannot derive the MSVC compiler compatibility version from toolset version {}: expected 14.<minor>.<build>".format(msvc_version))
+     return "19.{}.{}".format(parts[1], parts[2])
  
+-collect_packages_to_download_for_testing = _collect_vctools_packages
 +def _has_only_deleted_files(package_id, architectures):
 +    """Whether _keep_exposed_runtime_files deletes everything a package holds.
 +
@@ -23,37 +24,23 @@ index 5610ef60ef4e6446369841f13df66b8ef79ebe61..181e778d28a73fd9cb6e7b90fd3e03c8
 +            return True
 +    return False
 +
- def _collect_vctools_packages(installer_manifest, architectures):
-     packages_by_id = {}
-     for pkg in installer_manifest.get("packages", []):
-@@ -184,6 +201,8 @@ def _collect_vctools_packages(installer_manifest, architectures):
-         pkg = selected[package_id]
-         if pkg.get("type", "").lower() != "vsix":
-             continue
-+        if _has_only_deleted_files(package_id, architectures):
-+            continue
-         payloads = pkg.get("payloads", [])
-         if not payloads:
-             fail("package {} has no payloads".format(package_id))
-diff --git a/MODULE.bazel.lock b/MODULE.bazel.lock
-index 4efc6f5..b13110a 100644
---- a/MODULE.bazel.lock
-+++ b/MODULE.bazel.lock
-@@ -223,7 +223,7 @@
-   "moduleExtensions": {
-     "//windows:extensions.bzl%msvc_runtime": {
-       "general": {
--        "bzlTransitiveDigest": "XQQkNl/mHiURPcpsyFVdLF76KA25mQgikniKWoFwcb0=",
-+        "bzlTransitiveDigest": "FfgvIDTThF/usoJ/dF3wi+JdbjL3NdEvtfLg33z+kFI=",
-         "usagesDigest": "oIQkiqNrV2CIFBHapOnG8LKQhVBRkZg3Ssd7whsl6L0=",
-         "recordedInputs": [
-           "REPO_MAPPING:,bazel_tools bazel_tools"
-@@ -254,7 +254,7 @@
-     },
-     "//windows:extensions.bzl%windows_sdk": {
-       "general": {
--        "bzlTransitiveDigest": "XQQkNl/mHiURPcpsyFVdLF76KA25mQgikniKWoFwcb0=",
-+        "bzlTransitiveDigest": "FfgvIDTThF/usoJ/dF3wi+JdbjL3NdEvtfLg33z+kFI=",
-         "usagesDigest": "eUYrrIZ3OcVvmZC8yt3OMRe6PSjHUu1Suu6vgqnuwYE=",
-         "recordedInputs": [
-           "REPO_MAPPING:,bazel_tools bazel_tools"
++def _collect_packages_to_download(installer_manifest, architectures):
++    return {
++        package_id: pkg
++        for package_id, pkg in _collect_vctools_packages(installer_manifest, architectures).items()
++        if not _has_only_deleted_files(package_id, architectures)
++    }
++
++collect_packages_to_download_for_testing = _collect_packages_to_download
+ 
+ def _discover_redist_version(repository_ctx, sysroot_dir):
+     """Returns the version directory name under Contents/VC/Redist/MSVC, if any.
+@@ -308,7 +332,7 @@ def _msvc_runtime_repository_impl(repository_ctx):
+         repository_ctx.attr.installer_manifest_url,
+         repository_ctx.attr.installer_manifest_integrity,
+     )
+-    packages = _collect_vctools_packages(installer_manifest.decoded_struct, repository_ctx.attr.architectures)
++    packages = _collect_packages_to_download(installer_manifest.decoded_struct, repository_ctx.attr.architectures)
+ 
+     # Download/extract VSIX packages to look for the MSVC runtime pieces
+ 
