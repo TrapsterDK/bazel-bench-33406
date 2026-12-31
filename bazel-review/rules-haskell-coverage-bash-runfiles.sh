@@ -1,8 +1,10 @@
 # Builds a haskell_test with Bazel 9, and runs the tests with the Bazel version of the repository.
-# Before Bazel 9 reaches the fault, it needs three other things. They are only in the demo module and this checkout:
+# Before Bazel 9 reaches the fault, it needs other things. They are only in the demo module and this checkout:
 # - rules_sh 0.5.0: 0.4.0 loads get_cpu_value from @bazel_tools
-# - aspect_rules_js 3.0.0, for its rules_nodejs 6.7.3 and aspect_bazel_lib 2.22.5: the toolchain repositories of
-#   older versions use incompatible_use_toolchain_transition
+# - rules_nodejs 6.7.3 and aspect_bazel_lib 2.19.2: older versions use incompatible_use_toolchain_transition, or
+#   CcInfo without a load
+# - aspect_rules_js 1.42.0: older versions bring rules_go 0.39.1, which uses CcInfo without a load. Newer major
+#   versions have no npm/npm_import.bzl, which rules_haskell loads
 # - the load statement of https://github.com/tweag/rules_haskell/pull/2484
 set -eu
 . ../bench/bazel-review/rules-haskell-common.sh
@@ -39,7 +41,9 @@ BUILD
 echo 'main = print (6 * 7)' > "$demo/Main.hs"
 demo_flags="--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
 rules_sh=rules_sh=0.5.0
-rules_js=aspect_rules_js=3.0.0
+rules_js=aspect_rules_js=1.42.0
+rules_nodejs=rules_nodejs=6.7.3
+bazel_lib=aspect_bazel_lib=2.19.2
 
 add_load() {
   sed -i 's|^load("@rules_cc//cc:defs.bzl", "cc_common")$|&\nload("@rules_cc//cc/toolchains:cc_toolchain_config_info.bzl", "CcToolchainConfigInfo")|' "$checkout/haskell/cc_toolchain_config.bzl"
@@ -47,7 +51,7 @@ add_load() {
 }
 remove_load() { git -C "$checkout" checkout -q -- haskell/cc_toolchain_config.bzl; }
 
-# needed <what>: the analysis fails when one of the three things is missing.
+# needed <what>: the analysis fails when one of these things is missing.
 needed() {
   run_bazel build $demo_flags --nobuild //:test
   grep -E '(^|[^a-z])(ERROR|Error)' "$temp/log" | sort -u | cut -c1-600 | head -8 || true
@@ -57,10 +61,10 @@ needed() {
 cd "$demo"
 export USE_BAZEL_VERSION=9.4.0
 result "Bazel version of the demo" "$(bazel --version)" "bazel 9.4.0"
-demo_module $rules_sh $rules_js
+demo_module $rules_sh $rules_js $rules_nodejs $bazel_lib
 add_load
 must_pass "module graph" mod graph --noannounce_rc --color=no --curses=no
-for module in rules_sh=0.5.0 aspect_rules_js=3.0.0 rules_nodejs=6.7.3 aspect_bazel_lib=2.22.5; do
+for module in $rules_sh $rules_js $rules_nodejs $bazel_lib; do
   name=${module%=*}
   result "version of $name" "$(grep -oE "(^|[^a-z_])$name@[^ ]+" "$temp/log" | sed 's/.*@//' | sort -u | paste -sd' ')" "${module#*=}"
 done
@@ -73,11 +77,15 @@ grep -E 'expressions used' "$temp/log" || true
 result "coverage reports with Bazel 9" "$(grep -c 'expressions used' "$temp/log" || true)" 1
 if [ "$status" != 0 ]; then finish; fi
 
-demo_module $rules_js
+demo_module $rules_js $rules_nodejs $bazel_lib
 needed "rules_sh 0.5.0"
-demo_module $rules_sh
-needed "aspect_rules_js 3.0.0"
-demo_module $rules_sh $rules_js
+demo_module $rules_sh $rules_nodejs $bazel_lib
+needed "aspect_rules_js 1.42.0"
+demo_module $rules_sh $rules_js $bazel_lib
+needed "rules_nodejs 6.7.3"
+demo_module $rules_sh $rules_js $rules_nodejs
+needed "aspect_bazel_lib 2.19.2"
+demo_module $rules_sh $rules_js $rules_nodejs $bazel_lib
 remove_load
 needed "the load statement of #2484"
 bazel shutdown
