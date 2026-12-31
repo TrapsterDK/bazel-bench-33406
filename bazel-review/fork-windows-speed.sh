@@ -27,7 +27,7 @@ worker=$(cygpath -m "$PWD/bazel-bin/src/tools/remote/worker.exe")
 echo "==== smoke run: both are the released rc5, so it only tests this script"
 curl -fsSL -o "$smoke/fork.exe" https://releases.bazel.build/10.0.0/rc5/bazel-10.0.0rc5-windows-x86_64.exe
 cp "$smoke/fork.exe" "$smoke/rc5.exe"
-measure "$smoke" 1
+measure "$smoke" 1 2>&1 | sed "s/^RESULT/SMOKE/"
 echo "smoke run done after $SECONDS s"
 
 build_exe fork

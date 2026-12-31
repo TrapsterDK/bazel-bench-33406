@@ -80,7 +80,7 @@ class Bazel:
         start = time.perf_counter()
         # A server that is started keeps inherited pipes open, so the output goes to a file.
         with open(OUT / "output.txt", "w+b") as output:
-            code = subprocess.run(line, cwd=self.project, stdout=output, stderr=output).returncode
+            code = subprocess.run(line, cwd=self.project, stdout=output, stderr=output, timeout=900).returncode
             seconds = time.perf_counter() - start
             output.seek(0)
             text = output.read().decode(errors="replace")
@@ -95,7 +95,7 @@ class Bazel:
         expunges[self.variant][code] += 1
         if code:
             if step:
-                times[self.variant][step].pop()
+                times[self.variant][step][-1] = None
             print(f"EXPUNGE {self.variant} exit={code}\n{text}", flush=True)
             self.run(None, "shutdown", check=False)
             self.run(None, "clean", "--expunge")
@@ -199,25 +199,26 @@ def start_worker(port):
 def report():
     print("Each line: median (min to max) in seconds. pairs = neighbouring sessions where the fork was slower.")
     for step in times["fork"]:
-        fork, rc5 = times["fork"][step], times["rc5"][step]
+        both = [(f, r) for f, r in zip(times["fork"][step], times["rc5"][step]) if f and r]
+        if not both:
+            print(f"RESULT {step}: no times")
+            continue
+        fork, rc5 = zip(*both)
         ratio = statistics.median(fork) / statistics.median(rc5)
         text = "  ".join(
             f"{v}={statistics.median(t):.2f} ({min(t):.2f} to {max(t):.2f}, n={len(t)})"
             for v, t in (("fork", fork), ("rc5", rc5))
         )
-        pairs = "-"
+        slower = sum(f > r for f, r in both)
         verdict = "UNCLEAR"
-        if len(fork) == len(rc5):
-            slower = sum(f > r for f, r in zip(fork, rc5))
-            pairs = f"{slower}/{len(fork)}"
-            # Fewer than 2 in 10 against it happens by chance in about 1 of 50 cases.
-            if ratio > 1.05 and slower >= 0.9 * len(fork):
-                verdict = "SLOWER"
-            elif ratio < 0.95 and slower <= 0.1 * len(fork):
-                verdict = "FASTER"
-            elif 0.95 <= ratio <= 1.05:
-                verdict = "SAME"
-        print(f"RESULT {step}: {text}  fork/rc5={ratio:.2f} pairs={pairs} {verdict}")
+        # Fewer than 2 in 10 against it happens by chance in about 1 of 50 cases.
+        if ratio > 1.05 and slower >= 0.9 * len(both):
+            verdict = "SLOWER"
+        elif ratio < 0.95 and slower <= 0.1 * len(both):
+            verdict = "FASTER"
+        elif 0.95 <= ratio <= 1.05:
+            verdict = "SAME"
+        print(f"RESULT {step}: {text}  fork/rc5={ratio:.2f} pairs={slower}/{len(both)} {verdict}")
     for v in VARIANTS:
         print(f"RESULT expunge exit codes {v}: {dict(expunges[v])}")
 
@@ -242,16 +243,20 @@ def main():
     worker = start_worker(port)
     try:
         # The first session downloads modules and loads both binaries into the file cache, so it doesn't count.
+        # The variants share the remote cache, so each session needs contents of its own.
         for v in VARIANTS:
-            session(bazels[v], "warmup")
+            session(bazels[v], f"warmup-{v}")
             times[v].clear()
             expunges[v].clear()
-        for number in range(ROUNDS):
-            for i, v in enumerate(VARIANTS + VARIANTS[::-1]):
-                start = time.perf_counter()
-                session(bazels[v], f"{number}-{i}")
-                print(f"session {number}-{i} {v}: {time.perf_counter() - start:.0f} s", flush=True)
-        report()
+        try:
+            for number in range(ROUNDS):
+                for i, v in enumerate(VARIANTS + VARIANTS[::-1]):
+                    start = time.perf_counter()
+                    session(bazels[v], f"{number}-{i}")
+                    print(f"session {number}-{i} {v}: {time.perf_counter() - start:.0f} s", flush=True)
+        finally:
+            # A late failure must not lose the times so far.
+            report()
         for v in VARIANTS:
             for step in ("noop_build", "fetch_into_contents_cache", "hit_in_contents_cache", "remote_cache_hit"):
                 _, text = bazels[v].run(None, "analyze-profile", str(OUT / f"{v}-{step}.profile.gz"), check=False)
