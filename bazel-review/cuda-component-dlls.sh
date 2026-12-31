@@ -70,6 +70,7 @@ npps64
 nvJitLink
 nvjpeg64
 nvrtc64
+nvrtc-builtins64
 M
 cp expected.txt all.txt
 all_libs=$libs

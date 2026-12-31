@@ -40,10 +40,10 @@ index 0000000..9a3c632
 +cc_import_dll_tests()
 diff --git a/tests/utils/cc_import_dll/cc_import_dll_test.bzl b/tests/utils/cc_import_dll/cc_import_dll_test.bzl
 new file mode 100644
-index 0000000..4626689
+index 0000000..77ddb3d
 --- /dev/null
 +++ b/tests/utils/cc_import_dll/cc_import_dll_test.bzl
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,81 @@
 +"""Tests for cc_import_dll."""
 +
 +load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -63,7 +63,7 @@ index 0000000..4626689
 +            if library.dynamic_library:
 +                dynamic_libraries.append(library.dynamic_library.basename)
 +
-+    asserts.equals(env, [ctx.attr.expected_interface_library], interface_libraries)
++    asserts.equals(env, ctx.attr.expected_interface_libraries, interface_libraries)
 +    asserts.equals(env, ctx.attr.expected_dynamic_libraries, dynamic_libraries)
 +
 +    return analysistest.end(env)
@@ -72,7 +72,7 @@ index 0000000..4626689
 +    _cc_import_dll_test_impl,
 +    attrs = {
 +        "expected_dynamic_libraries": attr.string_list(),
-+        "expected_interface_library": attr.string(mandatory = True),
++        "expected_interface_libraries": attr.string_list(),
 +    },
 +)
 +
@@ -86,7 +86,7 @@ index 0000000..4626689
 +    cc_import_dll_test(
 +        name = name + "_test",
 +        expected_dynamic_libraries = expected_dynamic_libraries,
-+        expected_interface_library = interface_library,
++        expected_interface_libraries = [interface_library] if interface_library else [],
 +        target_under_test = import_name,
 +    )
 +
@@ -107,6 +107,21 @@ index 0000000..4626689
 +    _make_test(
 +        name = "without_dll",
 +        interface_library = "no_dll.lib",
++        shared_library = ["no_dll64_*.dll"],
++        expected_dynamic_libraries = [],
++    )
++
++    # Another DLL loads the DLL.
++    _make_test(
++        name = "only_dll",
++        interface_library = None,
++        shared_library = ["foo64_*.dll"],
++        expected_dynamic_libraries = ["foo64_1.dll"],
++    )
++
++    _make_test(
++        name = "nothing",
++        interface_library = None,
 +        shared_library = ["no_dll64_*.dll"],
 +        expected_dynamic_libraries = [],
 +    )

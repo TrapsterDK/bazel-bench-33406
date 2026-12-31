@@ -20,7 +20,7 @@ index 8981f65..24a32ca 100644
  cc_import_static_and_versioned_so = _cc_import_static_and_versioned_so
  
 diff --git a/cuda/private/os_helpers.bzl b/cuda/private/os_helpers.bzl
-index 7ba11a1..439d53d 100644
+index 7ba11a1..936f661 100644
 --- a/cuda/private/os_helpers.bzl
 +++ b/cuda/private/os_helpers.bzl
 @@ -73,3 +73,24 @@ def cc_import_static_and_versioned_so(name, static_library, shared_library, **kw
@@ -28,16 +28,16 @@ index 7ba11a1..439d53d 100644
          **kwargs
      )
 +
-+def cc_import_dll(name, interface_library, shared_library, **kwargs):
-+    """Creates a cc_import with an import library and its DLL.
++def cc_import_dll(name, shared_library, interface_library = None, **kwargs):
++    """Creates a cc_import with a DLL and its import library.
 +
 +    Bazel puts the DLL next to the binaries that link it. If no DLL matches, the
 +    system has to provide it.
 +
 +    Args:
 +        name: Name of the cc_import.
-+        interface_library: Path of the import library.
 +        shared_library: Glob patterns of the DLL.
++        interface_library: Path of the import library, None for a DLL that another DLL loads.
 +        **kwargs: Additional arguments forwarded to cc_import.
 +    """
 +    dlls = native.glob(shared_library, allow_empty = True)
@@ -301,10 +301,10 @@ index 6a4a84a..67cc92d 100644
  )
  
 diff --git a/cuda/private/templates/BUILD.nvrtc b/cuda/private/templates/BUILD.nvrtc
-index 2353454..7df8812 100644
+index 2353454..1486702 100644
 --- a/cuda/private/templates/BUILD.nvrtc
 +++ b/cuda/private/templates/BUILD.nvrtc
-@@ -3,14 +3,14 @@ cc_import_versioned_sos(
+@@ -3,14 +3,20 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libnvrtc.so",
  )
  
@@ -318,9 +318,23 @@ index 2353454..7df8812 100644
      ),
 -    system_provided = 1,
 +    shared_library = component_dlls("%{component_name}", "nvrtc64_*_0.dll"),
++    target_compatible_with = ["@platforms//os:windows"],
++)
++
++cc_import_dll(
++    name = "nvrtc_builtins_lib",
++    shared_library = component_dlls("%{component_name}", "nvrtc-builtins64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
+@@ -21,6 +27,7 @@ cc_library(
+     ] + if_linux([
+         ":nvrtc_so",
+     ]) + if_windows([
++        ":nvrtc_builtins_lib",
+         ":nvrtc_lib",
+     ]),
+ )
 diff --git a/cuda/private/templates/defs.bzl.tpl b/cuda/private/templates/defs.bzl.tpl
 index ba6cf3a..067f95a 100644
 --- a/cuda/private/templates/defs.bzl.tpl
