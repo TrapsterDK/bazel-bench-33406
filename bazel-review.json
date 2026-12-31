@@ -1,6 +1,4 @@
 [
- {"name": "fork, Java tests, linux", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-java-tests", "os": "ubuntu-22.04"},
- {"name": "fork, repo contents cache tests, linux", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-python-tests", "os": "ubuntu-22.04"},
- {"name": "fork, query and worker shell tests, linux", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-shell-tests", "os": "ubuntu-22.04"},
- {"name": "fork, cache, worker and query tests, windows", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-windows-tests", "os": "windows-2022"}
+ {"name": "genquery scope, related tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-related-tests", "os": "ubuntu-22.04"},
+ {"name": "genquery scope, tests, windows", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-related-tests", "os": "windows-2022"}
 ]
