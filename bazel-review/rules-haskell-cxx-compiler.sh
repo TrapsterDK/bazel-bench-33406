@@ -3,6 +3,27 @@
 set -eu
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-cxx-compiler
+if [ "$config" = linux-bindist ]; then
+  limit=1200
+  # The demo once ran into the time limit of the job. This shows where it hangs.
+  run_bazel() {
+    rc=0
+    bazel "$@" > "$temp/log" 2>&1 &
+    local client=$! start=$SECONDS
+    while kill -0 $client 2> /dev/null && [ $((SECONDS - start)) -lt $limit ]; do sleep 2; done
+    if kill -0 $client 2> /dev/null; then
+      echo "RESULT still running after $limit s: bazel $1 ${*: -1}"
+      status=1
+      ps -eo pid,ppid,etimes,stat,wchan:20,args --sort=start_time | grep -iE 'ghc|cabal|runghc|setup|cc_wrapper|g\+\+|gcc|cc1|iserv|tests/' | grep -vE 'bazel\(|java|grep' | cut -c1-400 | tail -30 || true
+      tail -30 "$temp/log" | cut -c1-600
+      bazel shutdown > /dev/null 2>&1 &
+      sleep 30
+      kill -9 $client 2> /dev/null || true
+      pkill -9 -f 'A-server.jar' || true
+    fi
+    wait $client || rc=$?
+  }
+fi
 new_test=//tests/library-with-cbits:cxx-compiler-test
 must_fail "new test without the fix" 'cc.wrapper.*but got "None"' test $flags --test_output=errors $new_test
 
@@ -108,6 +129,7 @@ HS
 else
   with_fix
 fi
+limit=7200
 must_pass "new test with the fix" test $flags --test_output=errors $new_test
 all_tests //tests/library-with-cbits/... //tests/haskell_cabal_binary/... //tests/haskell_cabal_package/... //tests/cabal-toolchain-flags/... //tests/binary-simple/... //tests/haskell_doctest/...
 finish

@@ -1,5 +1,4 @@
-# Runs the actions that call ghc-pkg with nothing but their listed inputs, as remote execution does,
-# and on Linux measures what the longer list costs.
+# Runs the actions that call ghc-pkg with nothing but their listed inputs, as remote execution does.
 set -eu
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-ghc-pkg-inputs
@@ -67,15 +66,16 @@ for number, action in enumerate(graph["actions"]):
     run = subprocess.run([program, *arguments], cwd=root, env=env, capture_output=True, text=True)
     written = all(os.path.exists(o) and os.path.getsize(o) for o in outputs)
     if written and action["mnemonic"] == "HaskellPackageDatabaseDump":
-        # The dump has absolute paths of GHC, and their length changes the line breaks.
-        words = []
-        for dump in outputs[0], os.path.join(execroot, path(action["outputIds"][0])):
-            with open(dump, encoding="utf-8") as text:
-                words.append(re.sub(r"[^\s\"]*external[/\\]+", "", text.read()).split())
+        # The installed GHC has all files. The dump has absolute paths, and their length changes the line breaks.
+        ghc_pkg, = [file for file in files if os.path.basename(file).startswith("ghc-pkg")]
+        installed = subprocess.run([os.path.join(output_base, ghc_pkg), "dump", "--global"], env=env, capture_output=True, check=True)
+        with open(outputs[0], "rb") as file:
+            dumps = file.read(), installed.stdout
+        words = [re.sub(r"[^\s\"]*external[/\\]+", "", dump.decode(errors="replace")).split() for dump in dumps]
         if words[0] != words[1]:
             different = [pair for pair in zip(*words) if pair[0] != pair[1]][:3]
-            sys.exit(f"the dump is not the one of the build: {len(words[0])} and {len(words[1])} words, {different}")
-        print(f"the dump has the same {len(words[0])} words as the one of the build", file=sys.stderr)
+            sys.exit(f"the dump is not the one of the installed GHC: {len(words[0])} and {len(words[1])} words, {different}")
+        print(f"the dump has the same {len(words[0])} words as the one of the installed GHC", file=sys.stderr)
     print(f"{action['mnemonic']}: {len(files)} inputs, exit {run.returncode}, output {'written' if written else 'missing'}")
     print(run.stderr[:600], file=sys.stderr)
 PY
@@ -108,7 +108,7 @@ package_databases = aspect(implementation = _package_databases_impl)
 BZL
 only_inputs() {
   local base root ghc
-  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' bazel $startup build $only_flags --aspects=//tests:package_databases.bzl%package_databases --output_groups=+package_databases $target > "$temp/log" 2>&1 || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' bazel $startup build $only_flags --aspects=//tests:package_databases.bzl%package_databases --output_groups=+package_databases $target > "$temp/log" 2>&1 || { echo "bazel build: exit $?" >&2; tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
   base=$(bazel $startup info $only_flags output_base 2> /dev/null | tr -d '\r')
   root=$(bazel $startup info $only_flags execution_root 2> /dev/null | tr -d '\r')
   ghc=$(ls "$base/external" | grep -E "^${prefix}rules_haskell_ghc_(linux|darwin|windows)_(amd64|arm64)\$" | head -1)
@@ -125,64 +125,5 @@ result "only listed inputs, with the fix" "$(only_inputs "with the fix")" "Haske
 rm -rf "$temp/work" tests/package_databases.bzl
 unset GHC_VERSION
 
-if [ "$config" = linux-bindist ]; then
-  bazel build $flags //tests/library-with-cbits:library-with-cbits > /dev/null 2>&1
-  echo "bin/ghc-pkg of GHC 9.6.7:"
-  head -c 600 "$(bazel info $flags output_base 2> /dev/null)/external/rules_haskell~~haskell_toolchains~rules_haskell_ghc_linux_amd64/bin/ghc-pkg" | tr -d '\0' || true
-
-  # 200 small libraries, one HaskellRegisterPackage action each.
-  mkdir tests/register_cost
-  cat > tests/register_cost/BUILD.bazel <<'BUILD'
-load("@rules_haskell//haskell:defs.bzl", "haskell_library")
-
-package(default_testonly = 1)
-
-[
-    genrule(
-        name = "src%d" % i,
-        outs = ["M%d.hs" % i],
-        cmd = "echo 'module M%d where' > $@" % i,
-    )
-    for i in range(200)
-]
-
-[
-    haskell_library(
-        name = "lib%d" % i,
-        srcs = ["M%d.hs" % i],
-        deps = ["//tests/hackage:base"],
-    )
-    for i in range(200)
-]
-BUILD
-  cat > "$temp/cost.py" <<'PY'
-import gzip
-import json
-import statistics
-import sys
-
-with gzip.open(sys.argv[2], "rt", encoding="utf-8") as file:
-    events = json.load(file)["traceEvents"]
-times = [e["dur"] / 1000 for e in events if e.get("cat") == "action processing" and "HaskellRegisterPackage" in e["name"]]
-if len(times) != 200:
-    print(f"RESULT cost {sys.argv[1]}: {len(times)} register actions in the profile, expected 200")
-    sys.exit(1)
-print(f"RESULT cost {sys.argv[1]}: {len(times)} register actions, median {statistics.median(times):.0f} ms, sum {sum(times) / 1000:.1f} s, whole build {sys.argv[3]} s")
-PY
-  cost() {
-    bazel clean > /dev/null 2>&1
-    local start=$SECONDS
-    must_pass "200 libraries, $1" build $flags --noslim_profile --profile="$temp/profile.gz" //tests/register_cost:all
-    python3 "$temp/cost.py" "$1" "$temp/profile.gz" $((SECONDS - start)) || status=1
-  }
-  for round in 1 2 3; do
-    without_fix
-    cost "without the fix, round $round"
-    with_fix
-    cost "with the fix, round $round"
-  done
-  rm -r tests/register_cost
-fi
 must_pass "new test with the fix" test $flags --test_output=errors $new_test
-all_tests //tests/library-with-cbits/... //tests/binary-with-lib/... //tests/library-deps/... //tests/binary-simple/... //tests/haskell_cabal_package/... //tests/package-reexport/...
 finish

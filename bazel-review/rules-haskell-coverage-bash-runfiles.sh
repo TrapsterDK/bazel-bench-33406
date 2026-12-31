@@ -1,4 +1,4 @@
-# Builds a haskell_test with Bazel 9, and runs the tests with the Bazel version of the repository.
+# Builds a haskell_test with Bazel 9. The tests with the Bazel version of the repository ran in an earlier row.
 # Before Bazel 9 reaches the fault, it needs other things. They are only in the demo module and this checkout:
 # - rules_sh 0.5.0: 0.4.0 loads get_cpu_value from @bazel_tools
 # - rules_nodejs 6.7.3 and aspect_bazel_lib 2.19.2: older versions use incompatible_use_toolchain_transition, or
@@ -68,7 +68,7 @@ for module in $rules_sh $rules_js $rules_nodejs $bazel_lib; do
   name=${module%=*}
   result "version of $name" "$(grep -oE "(^|[^a-z_])$name@[^ ]+" "$temp/log" | sed 's/.*@//' | sort -u | paste -sd' ')" "${module#*=}"
 done
-must_fail "Bazel 9, without the fix" 'in [$_]bash_runfiles attribute of .*haskell_test rule .* must produce a single file' build $demo_flags //:test
+must_fail "Bazel 9, without the fix" 'haskell_test rule //:test: .*shell/runfiles:runfiles_impl.* must produce a single file' build $demo_flags //:test
 git -C "$checkout" apply "$temp/fix.patch"
 must_pass "Bazel 9 test, with the fix" test $demo_flags --test_output=errors //:test
 result "tests run with Bazel 9" "$(grep -cE '^//:test +PASSED' "$temp/log" || true)" 1
@@ -90,10 +90,4 @@ remove_load
 needed "the load statement of #2484"
 bazel shutdown
 
-unset USE_BAZEL_VERSION
-cd "$checkout/rules_haskell_tests"
-must_pass "coverage with the Bazel of the repository" coverage $flags --test_output=all //tests/binary-simple/... //tests/two-libs/...
-reports=$(grep -c 'expressions used' "$temp/log" || true)
-if [ "$reports" = 0 ]; then result "coverage reports" 0 "more than 0"; else echo "RESULT coverage reports: $reports"; fi
-all_tests
 finish
