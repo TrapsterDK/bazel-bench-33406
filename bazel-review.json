@@ -1,9 +1,79 @@
 [
-  {
-    "name": "dotnet-launcher-runfiles-serve Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-runfiles-serve",
-    "os": "windows-2022"
-  }
+ {
+  "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-strict-deps-analyzer",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, tests, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-strict-deps-tests",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, minimal, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-strict-deps-minimal",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, reproducibility, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-strict-deps-reproducibility",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, versions, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-versions",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, plain, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-plain",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, nested-0, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-nested-0",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, nested-1, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-nested-1",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, nested-2, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-nested-2",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, nested-3, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-nested-3",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala empty scala_test, reproducibility, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test-reproducibility",
+  "os": "ubuntu-24.04"
+ }
 ]
