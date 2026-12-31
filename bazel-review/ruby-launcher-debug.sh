@@ -1,28 +1,55 @@
 source "$(dirname "$0")/ruby/common.sh"
 
-show() { echo "--- $*"; "$@" 2>&1 | head -n "${lines:-40}" || true; echo "exit ${PIPESTATUS[0]}"; }
+show() {
+  echo "--- $*"
+  set +eo pipefail
+  "$@" >"$log" 2>&1
+  local code=$?
+  set -eo pipefail
+  head -n 60 "$log"
+  echo "exit $code"
+}
 
 use windows-launcher-runfiles
 cd examples/gem
 echo 4.0.7 >.ruby-version
-sed -i '2a exec 2>\&1; set -x; env | grep -E "^(RUNFILES|TEST_TMPDIR|PATH|COMSPEC|PATHEXT|SYSTEMROOT)" || true' launcher_env_check.sh
-sed -i 's/^sum=.*/launcher="$PWD\/${1##*\/}"; tree=$RUNFILES_DIR; sed -i "s,^@echo off,@echo on," "$launcher"; RUNFILES_DIR="$RUNFILES_DIR\/." "$launcher" 1 2 | tail -n 80; exit 1/' launcher_env_check.sh
-cat launcher_env_check.sh
-b test --test_output=errors //:launcher_env_check_test 2>&1 | grep -v 'Fetching\|Analyzing\|Loading' | cut -c1-400 | tail -n 250 || true
+b test //:launcher_env_check_test >"$log" 2>&1 || tail -n 5 "$log"
+export PATH=/usr/bin:/c/Windows:/c/Windows/System32
+base=D:/b/execroot/_main/bazel-out/x64_windows-fastbuild/bin
+tree=$base/launcher_env_check_test.exe.runfiles
+ruby=rules_ruby++ruby+ruby_x86_64_windows/dist/bin
+real=D:/b/external/$ruby
+bin=$tree/$ruby
 
-tree=$(cygpath -m "$PWD")/bazel-bin/launcher_env_check_test.exe.runfiles
-ls "$tree"
-for bin in "$tree"/*ruby+ruby/dist/bin; do
-  real=$(b info output_base 2>/dev/null)/external/rules_ruby++ruby+ruby/dist/bin
-  lines=80 show ls -la "$bin"
-  lines=15 show ls -la "$bin/ruby_builtin_dlls"
-  lines=80 show ls -la "$real"
-  lines=40 show ls -la "$real/ruby_builtin_dlls"
-  show "$real/ruby.exe" -v
-  show "$bin/ruby.exe" -v
-  show env PATH="$(cygpath -u "$real/ruby_builtin_dlls"):$PATH" "$bin/ruby.exe" -v
-  show env PATH="$(cygpath -u "$bin/ruby_builtin_dlls"):$PATH" "$bin/ruby.exe" -v
-  show env PATH="$(cygpath -u "$real"):$PATH" "$bin/ruby.exe" -v
-  show cmd.exe /c "$(cygpath -w "$bin/ruby.exe") -v & call echo code %^errorlevel%"
-  show cmd.exe /c "fsutil reparsepoint query $(cygpath -w "$bin/ruby.exe")"
+show ls -la "$bin"
+show ls -la "$bin/ruby_builtin_dlls"
+show ls -la "$real"
+show ls -la "$real/ruby_builtin_dlls"
+show cat "$real/bundle.bat" "$real/bundle.cmd"
+show "$real/ruby.exe" -v
+show "$bin/ruby.exe" -v
+show env PATH="$(cygpath -u "$bin/ruby_builtin_dlls"):$PATH" "$bin/ruby.exe" -v
+show env PATH="$(cygpath -u "$bin"):$PATH" "$bin/ruby.exe" -v
+show env PATH="$(cygpath -u "$real/ruby_builtin_dlls"):$PATH" "$bin/ruby.exe" -v
+cp -r "$real" D:/copied
+show D:/copied/ruby.exe -v
+for link in ruby.exe x64-ucrt-ruby400.dll ruby_builtin_dlls; do
+  rm -rf D:/part && cp -r "$real" D:/part && rm -rf "D:/part/$link"
+  cp -rP "$bin/$link" "D:/part/$link" || true
+  show ls -la "D:/part/$link"
+  echo "=== only $link is a link"
+  show D:/part/ruby.exe -v
 done
+
+launcher() {
+  mkdir -p D:/launch
+  cp "$base/lib/gem/add-numbers.cmd" D:/launch/
+  # Insert the line of the candidate after the one that finds Ruby.
+  [[ -z ${1:-} ]] || awk -v line="$1" '{ print } /^call :rlocation .* ruby\r?$/ { print line "\r" }' \
+    "$base/lib/gem/add-numbers.cmd" >D:/launch/add-numbers.cmd
+  grep -A3 '^call :rlocation .* ruby' D:/launch/add-numbers.cmd
+  (cd D:/launch && RUNFILES_DIR="$tree/." show ./add-numbers.cmd 1 2)
+}
+launcher
+launcher 'for %%a in ("!ruby!") do set "PATH=%%~dparuby_builtin_dlls;!PATH!"'
+launcher 'for %%a in ("!ruby!") do for /F "tokens=2 delims=[] usebackq" %%b in (`dir "%%~fa"`) do set "ruby=%%b"'
