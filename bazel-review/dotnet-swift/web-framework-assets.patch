@@ -84,10 +84,10 @@ index b7a4cbf..3deff80 100644
  
  # These are attributes that are common across all the binary/library/test F# rules
 diff --git a/dotnet/private/rules/common/binary.bzl b/dotnet/private/rules/common/binary.bzl
-index c5a5735..876899b 100644
+index c5a5735..bdb5ec7 100644
 --- a/dotnet/private/rules/common/binary.bzl
 +++ b/dotnet/private/rules/common/binary.bzl
-@@ -18,7 +18,7 @@ load(
+@@ -18,11 +18,12 @@ load(
      "targets_windows",
      "to_rlocation_path",
  )
@@ -96,37 +96,57 @@ index c5a5735..876899b 100644
  load("//dotnet/private/icu:settings.bzl", "icu_files", "icu_launcher_environment")
  load("//dotnet/private/rules/common:netfx.bzl", "satellite_path", "stage_netfx_application")
  load(
-@@ -251,6 +251,20 @@ def _stage_native_libraries(ctx, out_dir, runtime_provider, transitive_runtime_d
+     "//dotnet/private/rules/common:static_web_assets.bzl",
++    "PACKAGE_CONTENT_ROOT",
+     "WEB_ROOT",
+     "collect_static_web_assets",
+     "endpoints_manifest_action",
+@@ -251,7 +252,25 @@ def _stage_native_libraries(ctx, out_dir, runtime_provider, transitive_runtime_d
              staged.append(link)
      return staged
  
-+def _add_web_framework_scripts(ctx, static_web_assets_info):
+-def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
++def _add_web_framework_scripts(ctx, static_web_assets_info, reserved):
 +    """Adds the Blazor scripts, which MSBuild serves from a web application that has `.razor` files of its own."""
 +    if not [src for src in ctx.files.srcs if src.extension == "razor"]:
 +        return static_web_assets_info
 +
 +    # From .NET 11 the application can also depend on the package that has them.
 +    served = {asset.serving_path: None for asset in static_web_assets_info.assets.to_list()}
-+    scripts = [
-+        struct(file = file, serving_path = "_framework/" + file.basename, scoped_css_bundle = False)
-+        for file in ctx.files._web_framework_assets
-+        if file.basename in ["blazor.server.js", "blazor.web.js"] and "_framework/" + file.basename not in served
-+    ]
++    scripts = []
++    for file in ctx.files._web_framework_assets:
++        (_, packaged, path) = file.short_path.rpartition("/{}/".format(PACKAGE_CONTENT_ROOT))
++        if not packaged:
++            if file.basename not in ["blazor.server.js", "blazor.web.js"]:
++                continue
++            path = "_framework/" + file.basename
++        if path not in served and "{}/{}".format(WEB_ROOT, path).lower() not in reserved:
++            scripts.append(struct(file = file, serving_path = path, scoped_css_bundle = False))
 +    return StaticWebAssetsInfo(assets = depset(scripts, transitive = [static_web_assets_info.assets]))
 +
- def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
++def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets, reserved):
      """Lays out the servable tree next to the binary, so `bazel run` serves what a publish would.
  
-@@ -270,7 +284,8 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
+     Returns:
+@@ -270,7 +289,8 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
          ctx.actions,
          label = ctx.label,
          out_dir = out_dir,
 -        assets_info = static_web_assets_info,
 +        # As in MSBuild, a target that depends on this one does not get the scripts.
-+        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info),
++        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info, reserved),
      )
      if not static_web_assets:
          return (static_web_assets_info, [])
+@@ -365,7 +385,7 @@ def build_binary(ctx, compile_action, toolchain, runtime_toolchain = None, winex
+     # .NET Framework loads native libraries from beside the executable, where
+     # they are staged with the rest.
+     native_libraries = [] if is_netfx else _stage_native_libraries(ctx, out_dir, runtime_provider, transitive_runtime_deps)
+-    (static_web_assets_info, static_web_files) = _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets)
++    (static_web_assets_info, static_web_files) = _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets, reserved)
+     served = [entry.file for entry in static_web_files]
+ 
+     # Assemblies a tool of ours compiles against from the toolchain rather than
 diff --git a/dotnet/private/sdk/README.md b/dotnet/private/sdk/README.md
 index 136400a..44bdf03 100644
 --- a/dotnet/private/sdk/README.md
@@ -297,10 +317,10 @@ index e67a603..b5670f3 100644
              Expect(conditional == HttpStatusCode.NotModified, $"conditional request: {conditional}");
 diff --git a/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel b/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel
 new file mode 100644
-index 0000000..e54421a
+index 0000000..d78ed19
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,33 @@
 +load("//dotnet:defs.bzl", "csharp_test", "import_library")
 +
 +# From .NET 11 `Microsoft.AspNetCore.App.Internal.Assets` serves its scripts from
@@ -323,6 +343,51 @@ index 0000000..e54421a
 +    target_frameworks = ["net10.0"],
 +    deps = [":package"],
 +)
++
++csharp_test(
++    name = "content_files",
++    srcs = [
++        "ContentFiles.cs",
++        "Page.razor",
++    ],
++    content_files = ["wwwroot/_framework/blazor.web.js"],
++    project_sdk = "web",
++    target_frameworks = ["net11.0"],
++)
+diff --git a/dotnet/private/tests/static_web_assets/scripts/ContentFiles.cs b/dotnet/private/tests/static_web_assets/scripts/ContentFiles.cs
+new file mode 100644
+index 0000000..8bf07c5
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/ContentFiles.cs
+@@ -0,0 +1,28 @@
++using System;
++using System.IO;
++
++public static class ContentFiles
++{
++    public static int Main()
++    {
++        var framework = Path.Combine(AppContext.BaseDirectory, "wwwroot", "_framework");
++
++        var script = File.ReadAllText(Path.Combine(framework, "blazor.web.js"));
++        if (script.Trim() != "// from content_files")
++        {
++            Console.Error.WriteLine($"blazor.web.js is not the content file, but has {script.Length} characters");
++            return 1;
++        }
++
++        foreach (var name in new[] { "blazor.server.js", "blazor.server.js.map", "blazor.web.js.map" })
++        {
++            if (!File.Exists(Path.Combine(framework, name)))
++            {
++                Console.Error.WriteLine($"{name} does not exist");
++                return 1;
++            }
++        }
++
++        return 0;
++    }
++}
 diff --git a/dotnet/private/tests/static_web_assets/scripts/Page.razor b/dotnet/private/tests/static_web_assets/scripts/Page.razor
 new file mode 100644
 index 0000000..738b08a
@@ -332,10 +397,10 @@ index 0000000..738b08a
 +<h1>a page</h1>
 diff --git a/dotnet/private/tests/static_web_assets/scripts/Program.cs b/dotnet/private/tests/static_web_assets/scripts/Program.cs
 new file mode 100644
-index 0000000..6658915
+index 0000000..b695749
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/scripts/Program.cs
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,32 @@
 +using System;
 +using System.IO;
 +
@@ -359,6 +424,12 @@ index 0000000..6658915
 +            return 1;
 +        }
 +
++        if (File.Exists(Path.Combine(framework, "blazor.server.js.map")))
++        {
++            Console.Error.WriteLine("blazor.server.js.map exists");
++            return 1;
++        }
++
 +        return 0;
 +    }
 +}
@@ -369,6 +440,13 @@ index 0000000..29eca13
 +++ b/dotnet/private/tests/static_web_assets/scripts/staticwebassets/_framework/blazor.web.js
 @@ -0,0 +1 @@
 +// from the package
+diff --git a/dotnet/private/tests/static_web_assets/scripts/wwwroot/_framework/blazor.web.js b/dotnet/private/tests/static_web_assets/scripts/wwwroot/_framework/blazor.web.js
+new file mode 100644
+index 0000000..f02f3c4
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/wwwroot/_framework/blazor.web.js
+@@ -0,0 +1 @@
++// from content_files
 diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/App.cs b/dotnet/private/tests/static_web_assets/two_frameworks/App.cs
 new file mode 100644
 index 0000000..8a1ec5f

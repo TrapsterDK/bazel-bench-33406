@@ -37,10 +37,10 @@ index 74e7686..1fb3d50 100644
          cfg = wasm_pack_transition,
      ),
 diff --git a/dotnet/private/rules/common/binary.bzl b/dotnet/private/rules/common/binary.bzl
-index 876899b..b49141d 100644
+index bdb5ec7..4339af6 100644
 --- a/dotnet/private/rules/common/binary.bzl
 +++ b/dotnet/private/rules/common/binary.bzl
-@@ -272,20 +272,19 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
+@@ -277,20 +277,19 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets, rese
          A pair of the `StaticWebAssetsInfo` and the staged files, as structs of
          a `file` and the `publish_path` it takes inside a publish directory.
      """
@@ -53,13 +53,13 @@ index 876899b..b49141d 100644
          is_application = True,
          generated = generated_assets,
 -    )
-+    ))
++    ), reserved)
      static_web_assets = plan_static_web_assets(
          ctx.actions,
          label = ctx.label,
          out_dir = out_dir,
 -        # As in MSBuild, a target that depends on this one does not get the scripts.
--        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info),
+-        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info, reserved),
 +        assets_info = static_web_assets_info,
      )
      if not static_web_assets:
