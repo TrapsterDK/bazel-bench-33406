@@ -4,6 +4,20 @@ app=//java/com/basicapp:basic_app
 root=$PWD
 cd examples/basicapp
 
+# The app only merges the manifests of libraries that export them.
+package=java/com/basicapp
+sed 's/"com.basicapp"/"com.basicapp.extra"/; /<application/,/<\/application>/d' $package/AndroidManifest.xml > $package/ExtraManifest.xml
+cat $package/ExtraManifest.xml
+sed -i '0,/deps = \[":basic_lib"\],/s//deps = [":basic_lib", ":extra_lib"],/' $package/BUILD
+cat >> $package/BUILD <<'M'
+
+android_library(
+    name = "extra_lib",
+    exports_manifest = True,
+    manifest = "ExtraManifest.xml",
+)
+M
+
 merge_outputs() {
   run clean
   run build --disk_cache= --remote_cache= --spawn_strategy=sandboxed --execution_log_json_file="$root/$1.json" $app
@@ -19,7 +33,7 @@ while text[at:].strip():
             print(output["path"], output["digest"]["hash"])
 PY
   cat "$root/$1.txt"
-  [ -s "$root/$1.txt" ] || { echo "ERROR: no MergeManifests action"; exit 1; }
+  grep -q "_merged/basic_app/AndroidManifest.xml" "$root/$1.txt" || { echo "ERROR: no MergeManifests action of the app"; exit 1; }
 }
 
 echo "== without the fix"
@@ -28,7 +42,8 @@ cat bazel-bin/java/com/basicapp/_migrated/_merged/basic_app/manifest_merger_log.
 merge_outputs base2
 diff "$root/base1.txt" "$root/base2.txt" > base.diff && { echo "ERROR: the same outputs without the fix"; exit 1; }
 cat base.diff
-grep -q manifest_merger_log.txt base.diff || { echo "ERROR: another output differs"; exit 1; }
+grep -q manifest_merger_log.txt base.diff || { echo "ERROR: the log is the same"; exit 1; }
+! grep '^[<>]' base.diff | grep -v manifest_merger_log.txt || { echo "ERROR: another output differs too"; exit 1; }
 rm base.diff
 (cd "$root" && git apply "$patches/android-merger-log-fix.patch")
 echo "== with the fix"

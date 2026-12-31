@@ -1,9 +1,14 @@
 set -euo pipefail
 . ../bench/bazel-review/test-then-fix.sh
-app=tests/integration/component_dlls_app
-mkdir $app
-cat > $app/MODULE.bazel <<'M'
-module(name = "component_dlls_app")
+root=$PWD
+
+# new_app <directory> <CUDA version> <components>
+new_app() {
+  mkdir "$root/tests/integration/$1"
+  cd "$root/tests/integration/$1"
+  cp "$root/.bazelversion" .
+  cat > MODULE.bazel <<M
+module(name = "$1")
 
 bazel_dep(name = "platforms", version = "0.0.6")
 bazel_dep(name = "rules_cc", version = "0.2.14")
@@ -16,69 +21,60 @@ local_path_override(
 cuda = use_extension("@rules_cuda//cuda:extensions.bzl", "toolchain")
 cuda.redist_json(
     name = "cuda_redist",
-    components = ["cccl", "crt", "cudart", "cublas", "cufft", "curand", "cusolver", "cusparse", "npp", "nvcc", "nvjitlink", "nvjpeg", "nvrtc", "nvvm"],
+    components = [$(printf '"%s", ' $3)],
     platforms = ["windows-x86_64"],
-    version = "13.4.2",
+    version = "$2",
 )
 cuda.toolkit(name = "cuda")
 use_repo(cuda, "cuda")
 M
-cat > $app/BUILD.bazel <<'M'
-load("@rules_cc//cc:cc_test.bzl", "cc_test")
-
-cc_test(
-    name = "cudart",
-    srcs = ["cudart.cc"],
-    deps = ["@cuda//:cuda_runtime"],
-)
-
-cc_test(
-    name = "curand",
-    srcs = ["curand.cc"],
-    deps = ["@cuda//:curand"],
-)
-
-cc_test(
-    name = "cufft",
-    srcs = ["cufft.cc"],
-    deps = ["@cuda//:cufft"],
-)
-
-cc_test(
-    name = "cublas",
-    srcs = ["cublas.cc"],
-    deps = ["@cuda//:cublas"],
-)
-M
-for lib in cudart:cuda_runtime:cudaRuntimeGetVersion curand:curand:curandGetVersion cufft:cufft:cufftGetVersion; do
-  IFS=: read -r name header function <<< "$lib"
-  printf '#include <stdio.h>\n#include <%s.h>\nint main() {\n  int version = 0;\n  int status = %s(&version);\n  printf("version %%d\\n", version);\n  return status != 0 || version == 0;\n}\n' "$header" "$function" > $app/$name.cc
-done
-cat > $app/cublas.cc <<'M'
-#include <cublas_v2.h>
-#include <stdio.h>
-int main() {
-  int major = 0;
-  cublasStatus_t status = cublasGetProperty(MAJOR_VERSION, &major);
-  printf("version %d\n", major);
-  return status != CUBLAS_STATUS_SUCCESS || major == 0;
+  echo 'load("@rules_cc//cc:cc_test.bzl", "cc_test")' > BUILD.bazel
 }
-M
-cp .bazelversion $app/
-cd $app
-where.exe curand64_10.dll cudart64_13.dll 2>&1 || true
 
-code=0
-run test --keep_going --test_output=all //... || code=$?
-[ "$code" = 3 ] || { echo "ERROR: exit code $code without the fix, not 3"; exit 1; }
-for test in cudart curand cufft cublas; do
-  ! grep version bazel-testlogs/$test/test.log || { echo "ERROR: $test starts without the fix"; exit 1; }
-done
-echo "OK: no test starts without the fix"
-(cd ../../.. && git apply "$patches/cuda-component-dlls-fix.patch")
+# new_test <name> <header> <call that sets version> <other deps>. The test passes if the program starts:
+# without a driver, the call itself may return an error.
+new_test() {
+  printf '#include <stdio.h>\n#include <%s.h>\nint main() {\n  int version = 0;\n  int status = (int)%s;\n  printf("started, status %%d, version %%d\\n", status, version);\n  return 0;\n}\n' "$2" "$3" > "$1.cc"
+  printf '\ncc_test(\n    name = "%s",\n    srcs = ["%s.cc"],\n    deps = ["@cuda//:cuda_runtime"%s],\n)\n' "$1" "$1" "$4" >> BUILD.bazel
+}
+
+# fails_to_start <test>...
+fails_to_start() {
+  local code=0 test
+  run test --keep_going --test_output=all //... || code=$?
+  [ "$code" = 3 ] || { echo "ERROR: exit code $code without the fix, not 3"; exit 1; }
+  for test in "$@"; do
+    [ -e "bazel-testlogs/$test/test.log" ] || { echo "ERROR: $test didn't run"; exit 1; }
+    ! grep started "bazel-testlogs/$test/test.log" || { echo "ERROR: $test starts without the fix"; exit 1; }
+  done
+  echo "OK: $* build but don't start without the fix"
+}
+
+where.exe curand64_10.dll cudart64_12.dll 2>&1 || true
+
+# Before CUDA 13, cudart.lib needs cudart64_12.dll. Since then it loads the runtime of the driver.
+new_app cudart_dll_app 12.6.3 "cccl cudart nvcc"
+new_test cudart cuda_runtime 'cudaRuntimeGetVersion(&version)' ''
+fails_to_start cudart
+
+new_app component_dlls_app 13.4.2 "cccl crt cudart cublas cufft curand cusolver cusparse npp nvcc nvjitlink nvjpeg nvrtc nvvm"
+new_test curand curand 'curandGetVersion(&version)' ', "@cuda//:curand"'
+new_test cufft cufft 'cufftGetVersion(&version)' ', "@cuda//:cufft"'
+new_test cublas cublas_v2 'cublasGetProperty(MAJOR_VERSION, &version)' ', "@cuda//:cublas"'
+fails_to_start curand cufft cublas
+
+(cd "$root" && git apply "$patches/cuda-component-dlls-fix.patch")
+cd "$root/tests/integration/cudart_dll_app"
 run test --test_output=all //...
-ls -l bazel-bin/ | grep -i dll
-echo "OK: all four tests pass with the fix"
+ls -l bazel-bin/ | grep -i '\.dll$'
+echo "OK: cudart 12.6.3 starts with the fix"
+run shutdown
+
+cd "$root/tests/integration/component_dlls_app"
+run test --test_output=all //...
+ls -l bazel-bin/ | grep -i '\.dll$'
+[ ! -e bazel-bin/cudart64_13.dll ] || { echo "ERROR: cudart64_13.dll is copied"; exit 1; }
+echo "OK: curand, cufft and cublas 13.4.2 start with the fix"
 
 # Link the other components too. Their DLLs must be next to the binaries.
 mkdir link

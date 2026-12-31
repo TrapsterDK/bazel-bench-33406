@@ -103,10 +103,10 @@ index 2c8f2b9..8225a26 100644
  package(
      default_visibility = ["//visibility:public"],
 diff --git a/cuda/private/templates/BUILD.cudart b/cuda/private/templates/BUILD.cudart
-index 0448f26..418bea3 100644
+index 0448f26..32c234a 100644
 --- a/cuda/private/templates/BUILD.cudart
 +++ b/cuda/private/templates/BUILD.cudart
-@@ -32,14 +32,18 @@ cc_library(
+@@ -32,14 +32,19 @@ cc_library(
      )
  ]
  
@@ -119,11 +119,12 @@ index 0448f26..418bea3 100644
          "%{component_name}/%{libpath}/cudart.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cudart64_*.dll",
-+        "%{component_name}/bin/arm64/cudart64_*.dll",
-+        "%{component_name}/bin/cudart64_*.dll",
-+    ],
++    # Since CUDA 13, cudart.lib loads the runtime of the driver instead of this DLL.
++    shared_library = if_cuda_toolkit_version_ge(
++        (13, 0),
++        [],
++        ["%{component_name}/bin/cudart64_*.dll"],
++    ),
      target_compatible_with = ["@platforms//os:windows"],
  )
  

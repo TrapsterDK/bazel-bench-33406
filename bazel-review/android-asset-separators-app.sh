@@ -14,11 +14,13 @@ names() {
 }
 
 echo "== without the fix"
-run build --verbose_failures //$app:basic_app
+# A process of this build keeps a jar open that the next build replaces, which Windows doesn't allow.
+run build --verbose_failures --worker_quit_after_build //$app:basic_app
 names basic_app.apk
 if [ "$RUNNER_OS" = Windows ]; then
   names basic_app.apk | grep -F '\' || { echo "ERROR: no backslash without the fix"; exit 1; }
 fi
+run shutdown
 echo "== with the fix"
 (cd ../.. && git apply "$patches/android-asset-separators-fix.patch")
 run build --verbose_failures //$app:basic_app //$app:basic_app_bundle

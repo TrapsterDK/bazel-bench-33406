@@ -50,6 +50,8 @@ nvjpeg64
 nvrtc64
 M
 for version in 12.6.3 13.4.2; do
+  # Since CUDA 13, cudart.lib loads the runtime of the driver.
+  case $version in 13.*) sed -i /cudart64/d expected.txt ;; esac
   bin=bin compiler=
   case $version in 13.*) bin=bin/x64 compiler='"crt", "nvvm", ' ;; esac
   cat > MODULE.bazel <<M
