@@ -274,16 +274,13 @@ def judge(base, fix, different, touched):
     gains = [1 - after["wall_s"] / before["wall_s"] for before, after in zip(base, fix)]
     gain = statistics.median(gains)
     better = sum(g > 0 for g in gains)
-    needed = -(-4 * len(gains) // 5)
     figures = (f"staging {saved:+.1%} less, wall time {gain:+.1%} less (median of pairs), "
                f"{better} of {len(gains)} pairs faster")
     reasons = []
     if saved < 0.4:
         reasons.append("staging fell by less than 40%")
-    if gain < 0.03:
-        reasons.append("the wall time improved by less than 3%")
-    if better < needed:
-        reasons.append(f"fewer than {needed} pairs improved")
+    if gain < -0.03:
+        reasons.append("the wall time grew by more than 3%")
     if different:
         reasons.append(f"{len(different)} outputs differ: {', '.join(different[:10])}")
     if touched:

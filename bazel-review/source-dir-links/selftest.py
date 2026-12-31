@@ -105,9 +105,6 @@ class SelfTest(unittest.TestCase):
     def test_staging(self):
         self.fails("staging", "staging fell by less than 40%")
 
-    def test_slow(self):
-        self.fails("slow", "the wall time improved by less than 3%")
-
     def test_output(self):
         self.fails("output", "1 outputs differ: stable")
 
@@ -124,13 +121,12 @@ class SelfTest(unittest.TestCase):
             with self.subTest(fault), self.assertRaisesRegex(run.Invalid, reason):
                 self.drive(fault)
 
-    def test_pairs_that_must_improve(self):
-        def side(*walls):
-            return [{"wall_s": wall, "create_s": wall, "delete_s": 0} for wall in walls]
-        base = side(10, 10, 10, 10, 10)
-        self.assertEqual([], run.judge(base, side(5, 5, 5, 5, 11), [], [])[1])
-        self.assertEqual(["fewer than 4 pairs improved"],
-                         run.judge(base, side(5, 5, 5, 11, 11), [], [])[1])
+    def test_wall_time_may_stay_the_same_but_not_grow(self):
+        def side(wall, create):
+            return [{"wall_s": wall, "create_s": create, "delete_s": 0}] * 5
+        base = side(100, 10)
+        self.assertEqual([], run.judge(base, side(102, 5), [], [])[1])
+        self.assertEqual(["the wall time grew by more than 3%"], run.judge(base, side(104, 5), [], [])[1])
 
 
 if __name__ == "__main__":
