@@ -1,9 +1,9 @@
 [
   {
-    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb",
-    "os": "macos-15"
+    "name": "gazelle re-exported Go deps, ubuntu-24.04",
+    "repo": "bazel-contrib/bazel-gazelle",
+    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+    "script": "gazelle-reexported-go-deps",
+    "os": "ubuntu-24.04"
   }
 ]
