@@ -1,72 +1,51 @@
 [
  {
-  "name": "rules_haskell haskell_test with Bazel 9, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-coverage-bash-runfiles",
+  "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-analyzer",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_haskell C++ compiler of GHC, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-cxx-compiler",
+  "name": "rules_scala strict deps, tests, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-tests",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_haskell C++ compiler of GHC, macos",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-cxx-compiler",
-  "os": "macos-15"
- },
- {
-  "name": "rules_haskell C++ compiler of GHC, windows",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-cxx-compiler",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_haskell C flags when linking, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-link-compiler-flags",
+  "name": "rules_scala strict deps, minimal, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-minimal",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_haskell C flags when linking, macos",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-link-compiler-flags",
-  "os": "macos-15"
- },
- {
-  "name": "rules_haskell C flags when linking, windows",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-link-compiler-flags",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_haskell inputs of ghc-pkg, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-ghc-pkg-inputs",
+  "name": "rules_scala strict deps, reproducibility, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-reproducibility",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_haskell inputs of ghc-pkg, macos",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-ghc-pkg-inputs",
-  "os": "macos-15"
+  "name": "rules_scala strict deps, thirdparty-2, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-thirdparty-2",
+  "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_haskell inputs of ghc-pkg, windows",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-ghc-pkg-inputs",
-  "os": "windows-2022"
+  "name": "rules_scala strict deps, thirdparty-3-lts, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-thirdparty-3-lts",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, thirdparty-3-new, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-thirdparty-3-new",
+  "os": "ubuntu-24.04"
  }
 ]

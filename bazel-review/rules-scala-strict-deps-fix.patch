@@ -1,14 +1,14 @@
 diff --git a/docs/dependency-tracking.md b/docs/dependency-tracking.md
-index ca87f5d0..47077b89 100644
+index ca87f5d0..fd695d38 100644
 --- a/docs/dependency-tracking.md
 +++ b/docs/dependency-tracking.md
 @@ -111,6 +111,10 @@ buildozer 'add deps //some_package:transitive_dependency' //some_other_package:t
  Note that if you have `buildozer` installed you can just run the last line and have it automatically
  apply the fix for you.
  
-+With Scala 2 and the `ast` dependency tracking method, only what the sources name counts. An
-+inferred type, a method called on it, an implicit argument or the expansion of a macro does not need
-+a direct dependency.
++With Scala 2, `dependency_mode = "transitive"` and the `ast` dependency tracking method, only what
++the sources name counts. An inferred type, a method called on it, an implicit argument or the
++expansion of a macro does not need a direct dependency.
 +
  Note that this option only applies to scala code. Any java code, even that within `scala_library`
  and other rules_scala rules, is still controlled by the `--strict_java_deps` command-line flag.
@@ -18,15 +18,15 @@ index ca87f5d0..47077b89 100644
  3. Once all issues are fixed, change `A` to have the option of interest set to `error` and delete `B`.
  
 -We recommend turning on strict_deps_mode first, as rule `A` might have an entry `B` in its `deps`, and `B` in turn depends on `C`. Meanwhile, the code of `A` only uses `C` but not `B`. Hence, the unused dependency checker, if on, will request that `B` be removed from `A`'s deps. But this will lead to a compile error as `A` can no longer depend on `C`. However, if strict dependency checking was on, then `A`'s deps is guaranteed to have `C` in it.
-+We recommend turning on strict_deps_mode first, as rule `A` might have an entry `B` in its `deps`, and `B` in turn depends on `C`. Meanwhile, the code of `A` only uses `C` but not `B`. Hence, the unused dependency checker, if on, will request that `B` be removed from `A`'s deps. But this will lead to a compile error as `A` can no longer depend on `C`. However, if strict dependency checking was on, then `A`'s deps is guaranteed to have `C` in it. With Scala 2 and the `ast` method, this holds only if the sources of `A` name `C`.
++We recommend turning on strict_deps_mode first, as rule `A` might have an entry `B` in its `deps`, and `B` in turn depends on `C`. Meanwhile, the code of `A` only uses `C` but not `B`. Hence, the unused dependency checker, if on, will request that `B` be removed from `A`'s deps. But this will lead to a compile error as `A` can no longer depend on `C`. However, if strict dependency checking was on, then `A`'s deps is guaranteed to have `C` in it. With Scala 2, the `transitive` mode and the `ast` method, this holds only if the sources of `A` name `C`.
  
  ### Include/exclude filters
  
 diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-index 6de69068..5603bb62 100644
+index 6de69068..86a4b0ae 100644
 --- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
 +++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-@@ -142,4 +142,108 @@ class AstUsedJarFinder(
+@@ -142,4 +142,116 @@ class AstUsedJarFinder(
      }
      jars.toMap
    }
@@ -38,16 +38,19 @@ index 6de69068..5603bb62 100644
 +   */
 +  def findNamedJars: Map[AbstractFile, Global#Position] = {
 +    val jars = mutable.Map[AbstractFile, global.Position]()
++    val visitedTrees = mutable.Set[Tree]()
 +
 +    def recordSymbol(symbol: Symbol, pos: Position): Unit = {
 +      val named = symbol != null && symbol != NoSymbol &&
 +        (symbol.isType || symbol.isModule || symbol.owner.isPackageObjectClass)
-+      if (named && symbol.associatedFile.path.endsWith(".class")) {
-+        symbol.associatedFile.underlyingSource.foreach { source =>
-+          if (!jars.get(source).exists(_.isDefined)) {
-+            jars.put(source, pos)
-+          }
-+        }
++      if (named) {
++        // Before 2.12.13, an object with a companion class has no file of its own.
++        List(symbol, symbol.companionSymbol)
++          .map(_.associatedFile)
++          .find(_.path.endsWith(".class"))
++          .flatMap(_.underlyingSource)
++          .filterNot(source => jars.get(source).exists(_.isDefined))
++          .foreach(jars.put(_, pos))
 +      }
 +    }
 +
@@ -71,12 +74,15 @@ index 6de69068..5603bb62 100644
 +
 +    object named extends Traverser {
 +      override def traverse(tree: Tree): Unit =
-+        tree.attachments
-+          .get[global.treeChecker.MacroExpansionAttachment]
-+          .map(_.expandee)
-+          .filter(_ ne tree) match {
-+          case Some(expandee) => traverse(expandee)
-+          case None           => traverseWritten(tree)
++        // The attachments can form a cycle.
++        if (visitedTrees.add(tree)) {
++          tree.attachments
++            .get[global.treeChecker.MacroExpansionAttachment]
++            .map(_.expandee)
++            .filter(_ ne tree) match {
++            case Some(expandee) => traverse(expandee)
++            case None           => traverseWritten(tree)
++          }
 +        }
 +
 +      private def traverseWritten(tree: Tree): Unit =
@@ -103,6 +109,8 @@ index 6de69068..5603bb62 100644
 +              case tpe: Type => recordType(tpe, tree.pos)
 +              case _         =>
 +            }
++          // The compiler adds the call. What it takes from the source is in the main call.
++          case _: RefTree if tree.symbol != null && tree.symbol.isDefaultGetter =>
 +          case Import(qualifier, selectors) =>
 +            traverse(qualifier)
 +            selectors.filterNot(_.name == nme.WILDCARD).foreach { selector =>
@@ -136,7 +144,7 @@ index 6de69068..5603bb62 100644
 +  }
  }
 diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzer.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzer.scala
-index 6539cf3c..432574e9 100644
+index 6539cf3c..d8186070 100644
 --- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzer.scala
 +++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzer.scala
 @@ -70,16 +70,7 @@ class DependencyAnalyzer(val global: Global) extends Plugin {
@@ -157,7 +165,7 @@ index 6539cf3c..432574e9 100644
  
      reporter.registerAstJars(usedJarPathToPositions)
  
-@@ -89,11 +80,28 @@ class DependencyAnalyzer(val global: Global) extends Plugin {
+@@ -89,11 +80,33 @@ class DependencyAnalyzer(val global: Global) extends Plugin {
        }
  
        if (settings.strictDepsMode != AnalyzerMode.Off) {
@@ -177,7 +185,12 @@ index 6539cf3c..432574e9 100644
 +  private def namedIn(
 +    usedJarPathToPositions: Map[String, global.Position]
 +  ): Map[String, global.Position] =
-+    if (settings.dependencyTrackingMethod == DependencyTrackingMethod.Ast) {
++    // In the other modes, a dependency that isn't declared here can be missing on
++    // the classpath of the targets that depend on this one.
++    if (
++      settings.dependencyMode == "transitive" &&
++      settings.dependencyTrackingMethod == DependencyTrackingMethod.Ast
++    ) {
 +      jarPaths(new AstUsedJarFinder(global).findNamedJars)
 +        .filter { case (jarPath, _) => usedJarPathToPositions.contains(jarPath) }
 +    } else {

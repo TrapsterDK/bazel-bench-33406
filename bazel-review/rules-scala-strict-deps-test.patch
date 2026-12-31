@@ -1,20 +1,183 @@
+diff --git a/scala/private/rule_impls.bzl b/scala/private/rule_impls.bzl
+index a723409c..785be72b 100644
+--- a/scala/private/rule_impls.bzl
++++ b/scala/private/rule_impls.bzl
+@@ -86,6 +86,7 @@ def compile_scala(
+     args.add("--StrictDepsMode", dependency_info.strict_deps_mode)
+     args.add("--CompilerDepsMode", dependency_info.compiler_deps_mode)
+     args.add("--UnusedDependencyCheckerMode", dependency_info.unused_deps_mode)
++    args.add("--DependencyMode", dependency_info.dependency_mode)
+     args.add("--DependencyTrackingMethod", dependency_info.dependency_tracking_method)
+     args.add("--StatsfileOutput", statsfile)
+     args.add("--EnableDiagnosticsReport", enable_diagnostics_report)
+diff --git a/src/java/io/bazel/rulesscala/scalac/ScalacWorker.java b/src/java/io/bazel/rulesscala/scalac/ScalacWorker.java
+index 83e23026..fa998109 100644
+--- a/src/java/io/bazel/rulesscala/scalac/ScalacWorker.java
++++ b/src/java/io/bazel/rulesscala/scalac/ScalacWorker.java
+@@ -242,6 +242,7 @@ class ScalacWorker implements Worker.Interface {
+           "-P:dependency-analyzer:strict-deps-mode:" + ops.strictDepsMode,
+           "-P:dependency-analyzer:unused-deps-mode:" + ops.unusedDependencyCheckerMode,
+           "-P:dependency-analyzer:current-target:" + ops.currentTarget,
++          "-P:dependency-analyzer:dependency-mode:" + ops.dependencyMode,
+           "-P:dependency-analyzer:dependency-tracking-method:" + ops.dependencyTrackingMethod,
+       };
+ 
+diff --git a/src/java/io/bazel/rulesscala/scalac/compileoptions/CompileOptions.java b/src/java/io/bazel/rulesscala/scalac/compileoptions/CompileOptions.java
+index c3257398..f090e1e5 100644
+--- a/src/java/io/bazel/rulesscala/scalac/compileoptions/CompileOptions.java
++++ b/src/java/io/bazel/rulesscala/scalac/compileoptions/CompileOptions.java
+@@ -33,6 +33,7 @@ public class CompileOptions {
+   public final String stampLabel;
+   public final String statsfile;
+   public final boolean enableStatsFile;
++  public final String dependencyMode;
+   public final String dependencyTrackingMethod;
+   public final String diagnosticsFile;
+   public final boolean enableDiagnosticsReport;
+@@ -69,6 +70,7 @@ public class CompileOptions {
+     currentTarget = args.getSingleOrError("CurrentTarget");
+     scalaVersion = args.getSingleOrError("ScalaVersion");
+     stampLabel = args.getSingleOrError("StampLabel");
++    dependencyMode = args.getSingleOrError("DependencyMode");
+     dependencyTrackingMethod = args.getSingleOrError("DependencyTrackingMethod");
+ 
+     statsfile = args.getSingleOrError("StatsfileOutput");
+diff --git a/test/strict_dependency/BUILD b/test/strict_dependency/BUILD
+index 221a98e3..63ed24b4 100644
+--- a/test/strict_dependency/BUILD
++++ b/test/strict_dependency/BUILD
+@@ -61,3 +61,35 @@ toolchain_build_test(
+     extra_toolchains = ["//test/toolchains:high_level_transitive_deps_strict_deps_error"],
+     target = ":dep_brings_scala_library",
+ )
++
++scala_library(
++    name = "inferred_type",
++    srcs = ["InferredType.scala"],
++)
++
++scala_library(
++    name = "returns_inferred_type",
++    srcs = ["ReturnsInferredType.scala"],
++    deps = [":inferred_type"],
++)
++
++# Fails with strict deps in the plus-one dependency mode.
++scala_library(
++    name = "uses_inferred_type",
++    srcs = ["UsesInferredType.scala"],
++    tags = ["manual"],
++    deps = [":returns_inferred_type"],
++)
++
++toolchain_build_test(
++    name = "uses_inferred_type_test",
++    extra_toolchains = ["//test/toolchains:ast_transitive_deps_strict_deps_error"],
++    target = ":uses_inferred_type",
++)
++
++expect_build_failure_test(
++    name = "uses_inferred_type_plus_one_test",
++    build_args = ["--extra_toolchains=//test/toolchains:ast_plus_one_deps_strict_deps_error"],
++    expect = ["expected_uses_inferred_type_plus_one.txt"],
++    target = ":uses_inferred_type",
++)
+diff --git a/test/strict_dependency/InferredType.scala b/test/strict_dependency/InferredType.scala
+new file mode 100644
+index 00000000..14cfbab1
+--- /dev/null
++++ b/test/strict_dependency/InferredType.scala
+@@ -0,0 +1 @@
++class InferredType
+diff --git a/test/strict_dependency/ReturnsInferredType.scala b/test/strict_dependency/ReturnsInferredType.scala
+new file mode 100644
+index 00000000..80bb31fc
+--- /dev/null
++++ b/test/strict_dependency/ReturnsInferredType.scala
+@@ -0,0 +1,3 @@
++object ReturnsInferredType {
++  def value: InferredType = new InferredType
++}
+diff --git a/test/strict_dependency/UsesInferredType.scala b/test/strict_dependency/UsesInferredType.scala
+new file mode 100644
+index 00000000..1ee75363
+--- /dev/null
++++ b/test/strict_dependency/UsesInferredType.scala
+@@ -0,0 +1,3 @@
++class UsesInferredType {
++  val value = ReturnsInferredType.value
++}
+diff --git a/test/strict_dependency/expected_uses_inferred_type_plus_one.txt b/test/strict_dependency/expected_uses_inferred_type_plus_one.txt
+new file mode 100644
+index 00000000..2246a764
+--- /dev/null
++++ b/test/strict_dependency/expected_uses_inferred_type_plus_one.txt
+@@ -0,0 +1 @@
++error: Target '//test/strict_dependency:inferred_type' is used but isn't explicitly declared, please add it to the deps
+diff --git a/test/toolchains/BUILD.bazel b/test/toolchains/BUILD.bazel
+index aa650d27..c094566c 100644
+--- a/test/toolchains/BUILD.bazel
++++ b/test/toolchains/BUILD.bazel
+@@ -82,6 +82,21 @@ toolchain(
+     visibility = ["//visibility:public"],
+ )
+ 
++scala_toolchain(
++    name = "ast_transitive_deps_strict_deps_error_impl",
++    dependency_mode = "transitive",
++    dependency_tracking_method = "ast",
++    strict_deps_mode = "error",
++    visibility = ["//visibility:public"],
++)
++
++toolchain(
++    name = "ast_transitive_deps_strict_deps_error",
++    toolchain = "ast_transitive_deps_strict_deps_error_impl",
++    toolchain_type = "//scala:toolchain_type",
++    visibility = ["//visibility:public"],
++)
++
+ scala_toolchain(
+     name = "high_level_transitive_deps_strict_deps_warn_impl",
+     dependency_mode = "transitive",
+diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzerSettings.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzerSettings.scala
+index 9523d3c3..2945c28a 100644
+--- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzerSettings.scala
++++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/DependencyAnalyzerSettings.scala
+@@ -85,6 +85,7 @@ object DependencyAnalyzerSettings {
+     val settings =
+       DependencyAnalyzerSettings(
+         currentTarget = optionsParser.takeString("current-target"),
++        dependencyMode = optionsParser.takeString("dependency-mode"),
+         dependencyTrackingMethod =
+           DependencyTrackingMethod
+             .parse(optionsParser.takeString("dependency-tracking-method"))
+@@ -111,6 +112,7 @@ case class DependencyAnalyzerSettings(
+   indirectTargetSet: TargetSet,
+   directTargetSet: TargetSet,
+   currentTarget: String,
++  dependencyMode: String,
+   dependencyTrackingMethod: DependencyTrackingMethod,
+   unusedDepsMode: AnalyzerMode,
+   strictDepsMode: AnalyzerMode,
 diff --git a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
-index 6404e552..b3710e6e 100644
+index 6404e552..fbb1443c 100644
 --- a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
 +++ b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
-@@ -57,8 +57,10 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+@@ -57,8 +57,11 @@ class AstUsedJarFinderTest extends AnyFunSuite {
  
      def checkStrictDepsErrorsReported(
        code: String,
 -      expectedStrictDeps: List[String]
 +      expectedStrictDeps: List[String],
-+      unreportedDeps: List[String] = List.empty
++      unreportedDeps: List[String] = List.empty,
++      dependencyMode: String = "transitive"
      ): List[TestUtil.Diagnostic] = {
 +      val indirectDeps = expectedStrictDeps ++ unreportedDeps
        val errors =
          TestUtil.runCompiler(
            code = code,
-@@ -66,8 +68,8 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+@@ -66,10 +69,11 @@ class AstUsedJarFinderTest extends AnyFunSuite {
            dependencyAnalyzerParamsOpt =
              Some(
                DependencyAnalyzerTestParams(
@@ -23,133 +186,139 @@ index 6404e552..b3710e6e 100644
 +                indirectJars = indirectDeps.map(verifyAndConvertDepToClass),
 +                indirectTargets = indirectDeps,
                  strictDeps = true,
-                 dependencyTrackingMethod = DependencyTrackingMethod.Ast
+-                dependencyTrackingMethod = DependencyTrackingMethod.Ast
++                dependencyTrackingMethod = DependencyTrackingMethod.Ast,
++                dependencyMode = dependencyMode
                )
-@@ -810,6 +812,132 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+             )
+         )
+@@ -810,6 +814,134 @@ class AstUsedJarFinderTest extends AnyFunSuite {
      }
    }
  
 +  // The Scala 3 analyzer has no separate search for the named types.
 +  if (!isScala3) {
-+    test("strict deps ignore an inferred type") {
++    test("strict deps ignore what the source does not name in transitive mode only") {
 +      withSandbox { sandbox =>
-+        sandbox.compileWithoutAnalyzer("class A { def one: Int = 1 }")
-+        sandbox.compileWithoutAnalyzer("object B { def a: A = new A }")
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val a = B.a }",
-+          expectedStrictDeps = List("B"),
-+          unreportedDeps = List("A")
-+        )
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val one: Int = B.a.one }",
-+          expectedStrictDeps = List("B"),
-+          unreportedDeps = List("A")
-+        )
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val a: A = B.a }",
-+          expectedStrictDeps = List("A", "B")
-+        )
-+      }
-+    }
-+
-+    test("strict deps include a parent with inferred type arguments") {
-+      withSandbox { sandbox =>
-+        sandbox.compileWithoutAnalyzer("class A[T](t: T)")
-+        sandbox.compileWithoutAnalyzer("trait B extends A[Int]")
-+        List(
-+          "class C extends A(1)",
-+          "object C extends A(1)",
-+          "case class C(i: Int) extends A(i)",
-+          "class C { val a = new A(1) {} }"
-+        ).foreach { code =>
-+          sandbox.checkStrictDepsErrorsReported(
-+            code = code,
-+            expectedStrictDeps = List("A")
-+          )
-+        }
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C(i: Int) extends A(i) with B",
-+          expectedStrictDeps = List("A", "B")
-+        )
-+      }
-+    }
-+
-+    test("strict deps ignore the superclass of a trait") {
-+      withSandbox { sandbox =>
-+        sandbox.compileWithoutAnalyzer("class A")
-+        sandbox.compileWithoutAnalyzer("trait B extends A")
-+        List(
-+          "class C extends B",
-+          "object C extends B",
-+          "trait C extends B",
-+          "case class C(i: Int) extends B",
-+          "class C { val b = new B {} }"
-+        ).foreach { code =>
-+          sandbox.checkStrictDepsErrorsReported(
-+            code = code,
-+            expectedStrictDeps = List("B"),
-+            unreportedDeps = List("A")
-+          )
-+        }
-+      }
-+    }
-+
-+    test("strict deps ignore implicit arguments and views") {
-+      withSandbox { sandbox =>
-+        sandbox.compileWithoutAnalyzer(
-+          """
-+            |class A { def viewed: Int = 1 }
-+            |object A { implicit val a: A = new A }
-+            |""".stripMargin
-+        )
-+        sandbox.compileWithoutAnalyzer(
-+          """
-+            |class B
-+            |object B {
-+            |  implicit def toA(b: B): A = new A
-+            |  def needsA(implicit a: A): Int = 1
-+            |}
-+            |""".stripMargin
-+        )
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val sum: Int = B.needsA + (new B).viewed }",
-+          expectedStrictDeps = List("B"),
-+          unreportedDeps = List("A")
-+        )
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val sum: Int = B.needsA(A.a) }",
-+          expectedStrictDeps = List("A", "B")
-+        )
-+      }
-+    }
-+
-+    test("strict deps ignore the expansion of a macro but not its arguments") {
-+      withSandbox { sandbox =>
-+        sandbox.compileWithoutAnalyzer("object A { def one: Int = 1 }")
 +        sandbox.compileWithoutAnalyzer(
 +          """
 +            |import scala.language.experimental.macros
 +            |import scala.reflect.macros.blackbox.Context
 +            |
-+            |object B {
-+            |  def one(): Int = macro oneImpl
-+            |  def oneImpl(c: Context)(): c.universe.Tree = {
++            |class InferredType
++            |class CalledType { def one: Int = 1 }
++            |class ImplicitArgument
++            |object ImplicitArgument { implicit val argument: ImplicitArgument = new ImplicitArgument }
++            |class ImplicitView { def viewed: Int = 1 }
++            |object MacroExpansion { def one: Int = 1 }
++            |class SuperclassOfTrait(i: Int = 1)
++            |
++            |trait Trait extends SuperclassOfTrait
++            |class Library
++            |object Library {
++            |  implicit def toView(library: Library): ImplicitView = new ImplicitView
++            |  def inferred: InferredType = new InferredType
++            |  def called: CalledType = new CalledType
++            |  def needsArgument(implicit argument: ImplicitArgument): Int = 1
++            |  def expand(): Int = macro expandImpl
++            |  def expandImpl(c: Context)(): c.universe.Tree = {
 +            |    import c.universe._
-+            |    q"A.one"
++            |    q"MacroExpansion.one"
 +            |  }
++            |}
++            |""".stripMargin
++        )
++        val code =
++          """
++            |class User {
++            |  val inferred = Library.inferred
++            |  val called: Int = Library.called.one
++            |  val argument: Int = Library.needsArgument
++            |  val viewed: Int = (new Library).viewed
++            |  val expanded: Int = Library.expand()
++            |  val anonymous = new Trait {}
++            |}
++            |class ClassUser extends Trait
++            |object ObjectUser extends Trait
++            |trait TraitUser extends Trait
++            |case class CaseClassUser(i: Int) extends Trait
++            |""".stripMargin
++        val named = List("Library", "Trait")
++        val notNamed = List(
++          "InferredType",
++          "CalledType",
++          "ImplicitArgument",
++          "ImplicitView",
++          "MacroExpansion",
++          "SuperclassOfTrait"
++        )
++
++        sandbox.checkStrictDepsErrorsReported(
++          code = code,
++          expectedStrictDeps = named,
++          unreportedDeps = notNamed
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code = code,
++          expectedStrictDeps = named ++ notNamed,
++          dependencyMode = "plus-one"
++        )
++      }
++    }
++
++    test("strict deps include what the source names next to compiler generated code") {
++      withSandbox { sandbox =>
++        sandbox.compileWithoutAnalyzer(
++          """
++            |import scala.language.experimental.macros
++            |import scala.reflect.macros.blackbox.Context
++            |
++            |class DeclaredType
++            |class ExplicitArgument
++            |object ExplicitArgument { implicit val argument: ExplicitArgument = new ExplicitArgument }
++            |object MacroArgument { def one: Int = 1 }
++            |class ClassParent[T](t: T)
++            |class ObjectParent[T](t: T)
++            |class CaseClassParent[T](t: T)
++            |class AnonymousParent[T](t: T)
++            |class ParentBeforeTrait[T](t: T)
++            |
++            |trait Trait extends ParentBeforeTrait[Int]
++            |object Library {
++            |  def declared: DeclaredType = new DeclaredType
++            |  def needsArgument(implicit argument: ExplicitArgument): Int = 1
 +            |  def same(i: Int): Int = macro sameImpl
 +            |  def sameImpl(c: Context)(i: c.universe.Tree): c.universe.Tree = i
 +            |}
 +            |""".stripMargin
 +        )
++        // The type arguments of the parents are inferred.
 +        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val one: Int = B.one() }",
-+          expectedStrictDeps = List("B"),
-+          unreportedDeps = List("A")
-+        )
-+        sandbox.checkStrictDepsErrorsReported(
-+          code = "class C { val one: Int = B.same(A.one) }",
-+          expectedStrictDeps = List("A", "B")
++          code =
++            """
++              |class User {
++              |  val declared: DeclaredType = Library.declared
++              |  val argument: Int = Library.needsArgument(ExplicitArgument.argument)
++              |  val expanded: Int = Library.same(MacroArgument.one)
++              |  val anonymous = new AnonymousParent(1) {}
++              |}
++              |class ClassUser extends ClassParent(1)
++              |object ObjectUser extends ObjectParent(1)
++              |case class CaseClassUser(i: Int) extends CaseClassParent(i)
++              |class TraitUser(i: Int) extends ParentBeforeTrait(i) with Trait
++              |""".stripMargin,
++          expectedStrictDeps = List(
++            "Library",
++            "Trait",
++            "DeclaredType",
++            "ExplicitArgument",
++            "MacroArgument",
++            "ClassParent",
++            "ObjectParent",
++            "CaseClassParent",
++            "AnonymousParent",
++            "ParentBeforeTrait"
++          )
 +        )
 +      }
 +    }
@@ -158,3 +327,24 @@ index 6404e552..b3710e6e 100644
    test("position of strict deps error is correct") {
      // While we do ensure that generally strict deps errors have
      // a position in the other tests, here we make sure that that
+diff --git a/third_party/utils/src/test/io/bazel/rulesscala/utils/TestUtilCommon.scala b/third_party/utils/src/test/io/bazel/rulesscala/utils/TestUtilCommon.scala
+index f4f4d399..27831153 100644
+--- a/third_party/utils/src/test/io/bazel/rulesscala/utils/TestUtilCommon.scala
++++ b/third_party/utils/src/test/io/bazel/rulesscala/utils/TestUtilCommon.scala
+@@ -71,13 +71,15 @@ trait TestUtilCommon {
+                                            directJars: List[String] = List.empty,
+                                            directTargets: List[String] = List.empty,
+                                            indirectJars: List[String] = List.empty,
+-                                           indirectTargets: List[String] = List.empty
++                                           indirectTargets: List[String] = List.empty,
++                                           dependencyMode: String = "transitive"
+                                          )
+ 
+   protected def getDependencyAnalyzerOptions(params: DependencyAnalyzerTestParams): String = {
+     val argsForAnalyzer =
+       List(
+         "dependency-tracking-method" -> Seq(params.dependencyTrackingMethod.name),
++        "dependency-mode" -> Seq(params.dependencyMode),
+         "current-target" -> Seq(defaultTarget),
+         "unused-deps-mode" -> (if (params.unusedDeps) {
+           Seq("error")
