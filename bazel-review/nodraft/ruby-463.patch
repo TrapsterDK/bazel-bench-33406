@@ -1,0 +1,226 @@
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index a40c96f1..6d301a79 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -45,6 +45,17 @@ sh_test(
+     data = ["@bundle//:BUILD"],
+ )
+ 
++sh_test(
++    name = "reproducible_install_check_test",
++    srcs = ["reproducible_install_check.sh"],
++    data = ["@bundle"],
++    target_compatible_with = select({
++        # The install script for Windows is not covered.
++        "@platforms//os:windows": ["@platforms//:incompatible"],
++        "//conditions:default": [],
++    }),
++)
++
+ sh_test(
+     name = "launcher_env_check_test",
+     srcs = ["launcher_env_check.sh"],
+diff --git a/examples/gem/MODULE.bazel b/examples/gem/MODULE.bazel
+index c067ae9c..e2d7d9e5 100644
+--- a/examples/gem/MODULE.bazel
++++ b/examples/gem/MODULE.bazel
+@@ -2,6 +2,7 @@
+ 
+ bazel_dep(name = "bazel_skylib", version = "1.9.2", dev_dependency = True)
+ bazel_dep(name = "aspect_bazel_lib", version = "2.19.4", dev_dependency = True)
++bazel_dep(name = "platforms", version = "1.1.0", dev_dependency = True)
+ bazel_dep(name = "rules_ruby", version = "0.0.0", dev_dependency = True)
+ bazel_dep(name = "rules_shell", version = "0.10.0", dev_dependency = True)
+ 
+diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
+new file mode 100755
+index 00000000..dbbab1ad
+--- /dev/null
++++ b/examples/gem/reproducible_install_check.sh
+@@ -0,0 +1,36 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# Checks the installed bundle (the `vendor/bundle` directory of `@bundle`) for
++# files that make `rb_bundle_install` outputs differ between sandboxes.
++bundle="$(find -L "$TEST_SRCDIR" -type d -path '*/vendor/bundle' -print -quit)"
++if [ -z "$bundle" ]; then
++    echo "vendor/bundle not found under $TEST_SRCDIR" >&2
++    exit 1
++fi
++
++# The build log of a native extension names the sandbox and a temporary directory.
++logs="$(find -L "$bundle" -name gem_make.out)"
++if [ -n "$logs" ]; then
++    echo "build logs were left in the installed bundle:" >&2
++    echo "$logs" >&2
++    exit 1
++fi
++
++# Native extensions are compiled with the sandbox path mapped out of compiler output.
++# JRuby does not compile C extensions, so there is no Makefile to check there.
++while IFS= read -r makefile; do
++    if ! grep -q -e '-f[a-z]*-prefix-map=' "$makefile"; then
++        echo "$makefile does not map the sandbox path out of compiler output" >&2
++        exit 1
++    fi
++done < <(find -L "$bundle" -name Makefile -path '*/ext/*')
++
++# The built extensions must not name the sandbox or the execroot.
++while IFS= read -r ext; do
++    if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
++        echo "$ext names the sandbox or execroot path:" >&2
++        grep -a -o -E '[^[:cntrl:]]*/(sandbox|execroot)/[^[:cntrl:]]*' "$ext" | sort -u | head -n 5 >&2
++        exit 1
++    fi
++done < <(find -L "$bundle" -type f \( -name '*.so' -o -name '*.bundle' \))
+diff --git a/ruby/private/bundle_install.bzl b/ruby/private/bundle_install.bzl
+index d5212aaa..bd7c69aa 100644
+--- a/ruby/private/bundle_install.bzl
++++ b/ruby/private/bundle_install.bzl
+@@ -11,6 +11,48 @@ load(
+     _to_rlocation_path = "to_rlocation_path",
+ )
+ 
++# Loaded into every Ruby the install starts: maps the sandbox and output paths out of compiler output.
++REPRODUCIBLE_PATHS_RB = """require "rbconfig"
++require "shellwords"
++require "tmpdir"
++root = ENV["RULES_RUBY_BUILD_ROOT"].to_s
++unless root.empty?
++  config = RbConfig::MAKEFILE_CONFIG
++  config["RULES_RUBY_BUILD_ROOT"] = root
++  config["RULES_RUBY_BUNDLE_PATH"] = ENV["RULES_RUBY_BUNDLE_PATH"]
++  maps = ["$(RULES_RUBY_BUILD_ROOT)=/proc/self/cwd", "$(RULES_RUBY_BUNDLE_PATH)=/vendor/bundle"]
++  %w[CC CXX].each do |name|
++    key = "RULES_RUBY_#{name}_FLAGS"
++    unless ENV.key?(key)
++      cc = RbConfig::CONFIG[name].to_s
++      accepts = lambda do |flag|
++        !cc.empty? && system("#{cc} #{flag} -x c -c -o #{File::NULL} #{File::NULL}", out: File::NULL, err: File::NULL)
++      end
++      flags = []
++      flags << "-gno-record-gcc-switches" if accepts.call("-gno-record-gcc-switches")
++      if accepts.call("-ffile-prefix-map=/a=/b")
++        flags += maps.map { |m| "-ffile-prefix-map=#{m}" }
++      elsif accepts.call("-fdebug-prefix-map=/a=/b")
++        flags += maps.map { |m| "-fdebug-prefix-map=#{m}" }
++      end
++      ENV[key] = flags.join(" ")
++    end
++    config[name] = "#{config[name]} #{ENV[key]}" unless ENV[key].empty?
++  end
++
++  # Mach-O linkers record the absolute path of every object file (the debug map)
++  # in the extension. -ffile-prefix-map does not reach it; -oso_prefix does.
++  if RbConfig::CONFIG["host_os"].to_s.include?("darwin")
++    cc = RbConfig::CONFIG["CC"].to_s
++    flag = "-Wl,-oso_prefix,#{root}/"
++    ok = Dir.mktmpdir do |dir|
++      !cc.empty? && system("echo 'int main(void){return 0;}' | #{cc} #{flag} -x c -o #{Shellwords.escape("#{dir}/probe")} -", out: File::NULL, err: File::NULL)
++    end
++    config["DLDFLAGS"] = "#{config["DLDFLAGS"]} #{flag}" if ok
++  end
++end
++"""
++
+ def _jars_home(ctx, jars, jars_path):
+     # Runtime environment includes JARS_HOME for JRuby to find pre-downloaded JARs,
+     # but it needs to be an rlocation path that can be resolved at runtime.
+@@ -128,10 +170,15 @@ def _rb_bundle_install_impl(ctx):
+     else:
+         binstubs_cmd = 'mkdir -p "{}"'.format(binstubs.path)
+ 
++    reproducible_paths = ctx.actions.declare_file("bundle_install_{}_reproducible_paths.rb".format(ctx.label.name))
++    ctx.actions.write(reproducible_paths, REPRODUCIBLE_PATHS_RB)
++
+     ctx.actions.expand_template(
+         template = template,
+         output = script,
+         substitutions = {
++            "{bundle_path}": bundle_path.path,
++            "{reproducible_paths}": reproducible_paths.path,
+             "{env}": _convert_env_to_script(ctx, env),
+             "{bundler_exe}": _normalize_path(ctx, bundler_exe),
+             "{ruby_path}": _normalize_path(ctx, toolchain.ruby.path),
+@@ -146,7 +193,7 @@ def _rb_bundle_install_impl(ctx):
+     ctx.actions.run(
+         exec_group = "ruby",
+         executable = script,
+-        inputs = depset([ctx.file.gemfile, ctx.file.gemfile_lock] + ctx.files.srcs + ctx.files.data + ctx.files.gems + jar_files),
++        inputs = depset([ctx.file.gemfile, ctx.file.gemfile_lock, reproducible_paths] + ctx.files.srcs + ctx.files.data + ctx.files.gems + jar_files),
+         outputs = [binstubs, bundle_path],
+         mnemonic = "BundleInstall",
+         progress_message = "Running bundle install (%{label})",
+diff --git a/ruby/private/bundle_install/bundle_install.sh.tpl b/ruby/private/bundle_install/bundle_install.sh.tpl
+index 78e060bd..98b4a91c 100644
+--- a/ruby/private/bundle_install/bundle_install.sh.tpl
++++ b/ruby/private/bundle_install/bundle_install.sh.tpl
+@@ -2,7 +2,23 @@
+ 
+ {env}
+ 
++export RULES_RUBY_BUILD_ROOT="$(pwd -P)"
++export RULES_RUBY_BUNDLE_PATH="$RULES_RUBY_BUILD_ROOT/{bundle_path}"
++case "$PWD" in
++  *" "*) ;;
++  *) export RUBYOPT="-r$PWD/{reproducible_paths}${RUBYOPT:+ $RUBYOPT}" ;;
++esac
++
+ {ruby_path} {bundler_exe} install --standalone --local {extra_args}
++install_status=$?
+ {binstubs_cmd}
++binstubs_status=$?
++
++# The build logs name the sandbox and a random temporary directory.
++find "{bundle_path}" -name gem_make.out -delete
++
++# The script has no `set -e`: report the first failure, not the cleanup's status.
++if [ "$install_status" -ne 0 ]; then exit "$install_status"; fi
++exit "$binstubs_status"
+ 
+ # vim: ft=bash
+diff --git a/ruby/tests/BUILD b/ruby/tests/BUILD
+index cf11ee92..514b36f4 100644
+--- a/ruby/tests/BUILD
++++ b/ruby/tests/BUILD
+@@ -1,3 +1,4 @@
++load(":bundle_install_tests.bzl", "bundle_install_test_suite")
+ load(":download_tests.bzl", "download_test_suite")
+ load(":jars_downloader_tests.bzl", "jars_downloader_test_suite")
+ load(":repository_proxy_tests.bzl", "repository_proxy_test_suite")
+@@ -13,3 +14,5 @@ utils_test_suite()
+ toolchain_selection_test_suite()
+ 
+ download_test_suite()
++
++bundle_install_test_suite()
+diff --git a/ruby/tests/bundle_install_tests.bzl b/ruby/tests/bundle_install_tests.bzl
+new file mode 100644
+index 00000000..f3a4eb09
+--- /dev/null
++++ b/ruby/tests/bundle_install_tests.bzl
+@@ -0,0 +1,23 @@
++"""Unit tests for bundle_install."""
++
++load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
++load("//ruby/private:bundle_install.bzl", "REPRODUCIBLE_PATHS_RB")
++
++def _reproducible_paths_quotes_probe_path_test_impl(ctx):
++    env = unittest.begin(ctx)
++
++    # The temporary directory may contain spaces, so the probe output path must
++    # be shell-escaped before it is interpolated into the compiler command.
++    asserts.true(env, 'require "shellwords"' in REPRODUCIBLE_PATHS_RB)
++    asserts.true(env, '-o #{Shellwords.escape("#{dir}/probe")} -' in REPRODUCIBLE_PATHS_RB)
++    asserts.false(env, "-o #{dir}/probe" in REPRODUCIBLE_PATHS_RB)
++
++    return unittest.end(env)
++
++reproducible_paths_quotes_probe_path_test = unittest.make(_reproducible_paths_quotes_probe_path_test_impl)
++
++def bundle_install_test_suite():
++    unittest.suite(
++        "bundle_install_tests",
++        reproducible_paths_quotes_probe_path_test,
++    )

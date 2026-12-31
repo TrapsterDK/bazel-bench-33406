@@ -1,0 +1,31 @@
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index a40c96f1..038fc47b 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -45,6 +45,12 @@ sh_test(
+     data = ["@bundle//:BUILD"],
+ )
+ 
++sh_test(
++    name = "ruby_files_check_test",
++    srcs = ["ruby_files_check.sh"],
++    data = ["@ruby//:files"],
++)
++
+ sh_test(
+     name = "launcher_env_check_test",
+     srcs = ["launcher_env_check.sh"],
+diff --git a/examples/gem/ruby_files_check.sh b/examples/gem/ruby_files_check.sh
+new file mode 100755
+index 00000000..be1a5ae9
+--- /dev/null
++++ b/examples/gem/ruby_files_check.sh
+@@ -0,0 +1,8 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++docs="$(find -L "$TEST_SRCDIR" -path '*/dist/share/ri/*' -type f | wc -l)"
++if [ "$docs" -ne 0 ]; then
++    echo "the Ruby toolchain has $docs files with ri docs" >&2
++    exit 1
++fi

@@ -1,0 +1,24 @@
+diff --git a/ruby/private/download/BUILD.tpl b/ruby/private/download/BUILD.tpl
+index 145bc14d..4540c427 100644
+--- a/ruby/private/download/BUILD.tpl
++++ b/ruby/private/download/BUILD.tpl
+@@ -39,6 +39,8 @@ filegroup(
+             "dist/msys64/etc/pacman.d/gnupg/**",
+             "dist/msys64/var/**",
+             "dist/msys64/**/etc/pki/ca-trust/extracted/java/**",
++            # About 14,000 files with the docs that only `ri` and `irb` show.
++            "dist/share/ri/**",
+         ],
+     ),
+ )
+@@ -99,6 +101,10 @@ rb_toolchain(
+ [
+     rb_binary(
+         name = file.removeprefix("dist/bin/"),
++        data = glob(
++            ["dist/share/ri/**"],
++            allow_empty = True,
++        ) if file in ["dist/bin/ri", "dist/bin/irb"] else [],
+         main = file,
+     )
+     for file in glob(

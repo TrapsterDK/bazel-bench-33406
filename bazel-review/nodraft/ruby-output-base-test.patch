@@ -1,0 +1,42 @@
+diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
+index dbbab1ad..4a2cc0d0 100755
+--- a/examples/gem/reproducible_install_check.sh
++++ b/examples/gem/reproducible_install_check.sh
+@@ -9,28 +9,19 @@ if [ -z "$bundle" ]; then
+     exit 1
+ fi
+ 
+-# The build log of a native extension names the sandbox and a temporary directory.
+-logs="$(find -L "$bundle" -name gem_make.out)"
+-if [ -n "$logs" ]; then
+-    echo "build logs were left in the installed bundle:" >&2
+-    echo "$logs" >&2
++# The build logs and Makefiles of native extensions name the sandbox, a temporary directory and the toolchain.
++leftovers="$(find -L "$bundle" \( -name gem_make.out -o -name mkmf.log -o -name Makefile -path '*/ext/*' \))"
++if [ -n "$leftovers" ]; then
++    echo "build files were left in the installed bundle:" >&2
++    echo "$leftovers" >&2
+     exit 1
+ fi
+ 
+-# Native extensions are compiled with the sandbox path mapped out of compiler output.
+-# JRuby does not compile C extensions, so there is no Makefile to check there.
+-while IFS= read -r makefile; do
+-    if ! grep -q -e '-f[a-z]*-prefix-map=' "$makefile"; then
+-        echo "$makefile does not map the sandbox path out of compiler output" >&2
+-        exit 1
+-    fi
+-done < <(find -L "$bundle" -name Makefile -path '*/ext/*')
+-
+-# The built extensions must not name the sandbox or the execroot.
++# The built extensions must not name the sandbox, the execroot or the toolchain.
+ while IFS= read -r ext; do
+-    if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
+-        echo "$ext names the sandbox or execroot path:" >&2
+-        grep -a -o -E '[^[:cntrl:]]*/(sandbox|execroot)/[^[:cntrl:]]*' "$ext" | sort -u | head -n 5 >&2
++    if grep -a -q -E '/(sandbox|execroot|external)/' "$ext"; then
++        echo "$ext names a path of the output base:" >&2
++        grep -a -o -E '[^[:cntrl:]]*/(sandbox|execroot|external)/[^[:cntrl:]]*' "$ext" | sort -u | head -n 5 >&2
+         exit 1
+     fi
+ done < <(find -L "$bundle" -type f \( -name '*.so' -o -name '*.bundle' \))

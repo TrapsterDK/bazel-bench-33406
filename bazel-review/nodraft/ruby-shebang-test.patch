@@ -1,0 +1,37 @@
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index a40c96f1..66d58124 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -45,6 +45,12 @@ sh_test(
+     data = ["@bundle//:BUILD"],
+ )
+ 
++sh_test(
++    name = "gem_install_check_test",
++    srcs = ["gem_install_check.sh"],
++    data = ["@bundle//:bundler-2.6.9"],
++)
++
+ sh_test(
+     name = "launcher_env_check_test",
+     srcs = ["launcher_env_check.sh"],
+diff --git a/examples/gem/gem_install_check.sh b/examples/gem/gem_install_check.sh
+new file mode 100755
+index 00000000..73feed56
+--- /dev/null
++++ b/examples/gem/gem_install_check.sh
+@@ -0,0 +1,14 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++script="$(find -L "$TEST_SRCDIR" -path '*/bundler-*/bin/bundle' -type f | head -n 1)"
++if [ -z "$script" ]; then
++    echo "bin/bundle not found" >&2
++    exit 1
++fi
++
++# An absolute path to Ruby is different in each output base.
++if grep -E '/(sandbox|execroot|external)/' "$script" >&2; then
++    echo "$script names a path of the output base" >&2
++    exit 1
++fi

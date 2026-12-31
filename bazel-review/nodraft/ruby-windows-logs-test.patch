@@ -1,0 +1,32 @@
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index 6d301a79..cbbe55db 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -49,11 +49,6 @@ sh_test(
+     name = "reproducible_install_check_test",
+     srcs = ["reproducible_install_check.sh"],
+     data = ["@bundle"],
+-    target_compatible_with = select({
+-        # The install script for Windows is not covered.
+-        "@platforms//os:windows": ["@platforms//:incompatible"],
+-        "//conditions:default": [],
+-    }),
+ )
+ 
+ sh_test(
+diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
+index 4a2cc0d0..48f1e2a0 100755
+--- a/examples/gem/reproducible_install_check.sh
++++ b/examples/gem/reproducible_install_check.sh
+@@ -17,6 +17,11 @@ if [ -n "$leftovers" ]; then
+     exit 1
+ fi
+ 
++# On Windows the paths are not mapped out of compiler output.
++case "$(uname -s)" in
++    MINGW* | MSYS*) exit 0 ;;
++esac
++
+ # The built extensions must not name the sandbox, the execroot or the toolchain.
+ while IFS= read -r ext; do
+     if grep -a -q -E '/(sandbox|execroot|external)/' "$ext"; then

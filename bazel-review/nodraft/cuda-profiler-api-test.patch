@@ -1,0 +1,61 @@
+diff --git a/tests/integration/test_all.sh b/tests/integration/test_all.sh
+index 5ee0229..aca2511 100755
+--- a/tests/integration/test_all.sh
++++ b/tests/integration/test_all.sh
+@@ -100,9 +100,9 @@ pushd "$this_dir/toolchain_redist_json_cross_major"
+     done
+ 
+     cross_major_args=(--enable_bzlmod --@rules_cuda//cuda:archs=sm_80 "${redist_platform_args[@]}")
+-    env -u CUDA_REDIST_VERSION_OVERRIDE bazel build //:kernel_lib \
++    env -u CUDA_REDIST_VERSION_OVERRIDE bazel build //:kernel_lib //:profiler_lib \
+         --@rules_cuda//cuda:compiler=nvcc --@rules_cuda//cuda:version=12.8.1 "${cross_major_args[@]}"
+-    env -u CUDA_REDIST_VERSION_OVERRIDE bazel build //:kernel_lib \
++    env -u CUDA_REDIST_VERSION_OVERRIDE bazel build //:kernel_lib //:profiler_lib \
+         --@rules_cuda//cuda:compiler=nvcc --@rules_cuda//cuda:version=13.0.1 "${cross_major_args[@]}"
+     env -u CUDA_REDIST_VERSION_OVERRIDE bazel build //:kernel_lib \
+         --@rules_cuda//cuda:compiler=nvcc --@rules_cuda//cuda:version= "${cross_major_args[@]}"
+diff --git a/tests/integration/toolchain_redist_json_cross_major/BUILD.bazel b/tests/integration/toolchain_redist_json_cross_major/BUILD.bazel
+index 2e47d59..ab12256 100644
+--- a/tests/integration/toolchain_redist_json_cross_major/BUILD.bazel
++++ b/tests/integration/toolchain_redist_json_cross_major/BUILD.bazel
+@@ -14,3 +14,20 @@ cuda_library(
+     tags = ["manual"],
+     deps = ["@cuda//:cuda_runtime"],
+ )
++
++write_file(
++    name = "profiler",
++    out = "profiler.cu",
++    content = [
++        "#include <cudaProfiler.h>",
++        "#include <cuda_profiler_api.h>",
++        "void profile() { cudaProfilerStart(); }",
++    ],
++)
++
++cuda_library(
++    name = "profiler_lib",
++    srcs = [":profiler"],
++    tags = ["manual"],
++    deps = ["@cuda//:profiler_api"],
++)
+diff --git a/tests/integration/toolchain_redist_json_cross_major/MODULE.bazel b/tests/integration/toolchain_redist_json_cross_major/MODULE.bazel
+index 176f8f5..56a302d 100644
+--- a/tests/integration/toolchain_redist_json_cross_major/MODULE.bazel
++++ b/tests/integration/toolchain_redist_json_cross_major/MODULE.bazel
+@@ -20,6 +20,7 @@ cuda.redist_json(
+         "curand",
+         "nvcc",
+         "nvvm",
++        "profiler_api",
+     ],
+     platforms = [
+         "linux-x86_64",
+@@ -34,6 +35,7 @@ cuda.redist_json(
+         "cudart",
+         "curand",
+         "nvcc",
++        "profiler_api",
+     ],
+     platforms = [
+         "linux-x86_64",

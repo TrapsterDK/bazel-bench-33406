@@ -1,0 +1,20 @@
+diff --git a/ruby/private/bundle_install/bundle_install.cmd.tpl b/ruby/private/bundle_install/bundle_install.cmd.tpl
+index 789a0531..6f87668c 100644
+--- a/ruby/private/bundle_install/bundle_install.cmd.tpl
++++ b/ruby/private/bundle_install/bundle_install.cmd.tpl
+@@ -3,6 +3,15 @@
+ {env}
+ 
+ {ruby_path} {bundler_exe} install --standalone --local {extra_args}
++
++rem The build logs and the extension Makefiles name the output base and a random temporary directory.
++rem mkmf writes each Makefile next to its extconf.rb; nothing reads it after the build.
++set "bundle_dir=%CD%\{bundle_path}"
++set "bundle_dir=%bundle_dir:/=\%"
++for /r "%bundle_dir%" %%G in (gem_make.out mkmf.log) do if exist "%%G" del "%%G"
++for /r "%bundle_dir%" %%G in (extconf.rb) do if exist "%%G" if exist "%%~dpGMakefile" del "%%~dpGMakefile"
++
++rem Last, as the exit code of this command is the exit code of the script.
+ {binstubs_cmd}
+ 
+ :: vim: ft=dosbatch
