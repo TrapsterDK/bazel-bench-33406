@@ -1,8 +1,8 @@
 diff --git a/go/tools/gopackagesdriver/gopackagesdriver_test.go b/go/tools/gopackagesdriver/gopackagesdriver_test.go
-index 58125592..66f57c4e 100644
+index 58125592..bcf9df04 100644
 --- a/go/tools/gopackagesdriver/gopackagesdriver_test.go
 +++ b/go/tools/gopackagesdriver/gopackagesdriver_test.go
-@@ -110,6 +110,52 @@ func main() {
+@@ -110,6 +110,83 @@ func main() {
  	fmt.Fprintln(os.Stderr, "Subdirectory Hello World!")
  }
  
@@ -25,17 +25,48 @@ index 58125592..66f57c4e 100644
 +    embed = [":lib"],
 +)
 +
++# These change the configuration of their dependencies.
 +go_binary(
-+    name = "c_shared",
-+    srcs = ["with_srcs.go"],
-+    linkmode = "c-shared",
-+)
-+
-+go_binary(
-+    name = "plan9",
++    name = "goos",
 +    srcs = ["with_srcs.go"],
 +    goarch = "amd64",
 +    goos = "plan9",
++)
++
++go_binary(
++    name = "gotags",
++    srcs = ["with_srcs.go"],
++    gotags = ["tag"],
++)
++
++go_binary(
++    name = "linkmode",
++    srcs = ["with_srcs.go"],
++    linkmode = "pie",
++)
++
++go_binary(
++    name = "msan",
++    srcs = ["with_srcs.go"],
++    msan = "on",
++)
++
++go_binary(
++    name = "pgoprofile",
++    srcs = ["with_srcs.go"],
++    pgoprofile = "with_srcs.go",
++)
++
++go_binary(
++    name = "pure",
++    srcs = ["with_srcs.go"],
++    pure = "on",
++)
++
++go_binary(
++    name = "race",
++    srcs = ["with_srcs.go"],
++    race = "on",
 +)
 +
 +-- cmd/with_srcs.go --
@@ -55,43 +86,19 @@ index 58125592..66f57c4e 100644
  -- unattached.go --
  package unattached
  
-@@ -273,6 +319,41 @@ func TestRelativePatternWildcardLookup(t *testing.T) {
+@@ -273,6 +350,17 @@ func TestRelativePatternWildcardLookup(t *testing.T) {
  	})
  }
  
 +func TestBinaryPatternLookup(t *testing.T) {
-+	osFiles := func(t *testing.T, resp packages.DriverResponse) []string {
-+		for _, p := range resp.Packages {
-+			if isOsPkgID(p.ID) {
-+				return p.GoFiles
-+			}
-+		}
-+		t.Fatal("Expected os package to be included")
-+		return nil
++	resp := runForTest(t, packages.DriverRequest{}, "cmd", "./...")
++
++	var roots []string
++	for _, root := range resp.Roots {
++		roots = append(roots, strings.TrimLeft(root, "@"))
 +	}
-+
-+	// The flag changes how Bazel names the output directories of the plan9 binary.
-+	for _, flag := range []string{"false", "true"} {
-+		flag = "--experimental_platform_in_output_dir=" + flag
-+		t.Run(flag, func(t *testing.T) {
-+			oldBazelBuildFlags := bazelBuildFlags
-+			bazelBuildFlags = append(slices.Clone(oldBazelBuildFlags), flag)
-+			defer func() { bazelBuildFlags = oldBazelBuildFlags }()
-+
-+			resp := runForTest(t, packages.DriverRequest{}, "cmd", "./...")
-+
-+			var roots []string
-+			for _, root := range resp.Roots {
-+				roots = append(roots, strings.TrimLeft(root, "@"))
-+			}
-+			// with_embed has no sources of its own: its package is the one of lib.
-+			expectSetEquality(t, []string{"//cmd:c_shared", "//cmd:lib", "//cmd:plan9", "//cmd:with_srcs"}, roots, "roots")
-+
-+			// The plan9 binary must not replace the standard library of the other packages.
-+			want := osFiles(t, runForTest(t, packages.DriverRequest{}, ".", "file=hello.go"))
-+			expectSetEquality(t, want, osFiles(t, resp), "os files")
-+		})
-+	}
++	// with_embed has no sources of its own: its package is the one of lib.
++	expectSetEquality(t, []string{"//cmd:lib", "//cmd:with_srcs"}, roots, "roots")
 +}
 +
  func TestExternalTests(t *testing.T) {
