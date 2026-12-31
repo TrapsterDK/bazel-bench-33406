@@ -1,0 +1,17 @@
+diff --git a/npm/extensions.bzl b/npm/extensions.bzl
+index 653e959c..c0c771b9 100644
+--- a/npm/extensions.bzl
++++ b/npm/extensions.bzl
+@@ -195,11 +195,9 @@ def _share_package_repos(locks):
+         for i in lock["imports"]:
+             repo = repos.setdefault(_package_repo_identity(i), dict(
+                 package_repo_name = i.repo_name,
+-                generate_package_json_bzl = False,
++                generate_package_json_bzl = i.is_direct_dep,
+                 generate_bzl_library_targets = False,
+             ))
+-            if i.is_direct_dep:
+-                repo["generate_package_json_bzl"] = True
+             if lock["attr"].generate_bzl_library_targets:
+                 repo["generate_bzl_library_targets"] = True
+ 

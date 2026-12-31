@@ -1,30 +1,30 @@
 [
-  {
-    "name": "rules_ruby install isolation, two output bases, windows-2025",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2025"
-  },
-  {
-    "name": "rules_ruby install isolation, two output bases, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_ruby install isolation, Windows tests",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation-tests",
-    "os": "windows-2025"
-  },
-  {
-    "name": "rules_ruby install isolation, ruleset tests",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation-ruleset",
-    "os": "ubuntu-latest"
-  }
+ {
+  "name": "rules_js shared package repositories, review, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+  "script": "rules-js-share-repos-review",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_js shared package repositories, review, macos-15",
+  "repo": "aspect-build/rules_js",
+  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+  "script": "rules-js-share-repos-review",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_js shared package repositories, review, windows-2022",
+  "repo": "aspect-build/rules_js",
+  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+  "script": "rules-js-share-repos-review",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_js shared package repositories, measured, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+  "script": "rules-js-share-repos-measure",
+  "os": "ubuntu-24.04"
+ }
 ]

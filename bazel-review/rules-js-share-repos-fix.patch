@@ -299,7 +299,7 @@ index 3733ea7b..f3037d7d 100644
  )
  
 diff --git a/npm/extensions.bzl b/npm/extensions.bzl
-index a81026af..c592e216 100644
+index a81026af..653e959c 100644
 --- a/npm/extensions.bzl
 +++ b/npm/extensions.bzl
 @@ -28,6 +28,7 @@ use_repo(npm, "npm")
@@ -338,7 +338,7 @@ index a81026af..c592e216 100644
      state = parse_and_verify_lock(module_ctx, mod, attr)
  
      module_ctx.report_progress("Generating starlark for npm dependencies")
-@@ -149,6 +154,65 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
+@@ -149,6 +154,64 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
          rctx = module_ctx,
      )
  
@@ -369,8 +369,7 @@ index a81026af..c592e216 100644
 +def _share_package_repos(locks):
 +    """Points hubs that would fetch the same package at the package repository of the first of them.
 +
-+    The other hubs' package repositories are still declared, for users who load them directly. Bazel
-+    does not fetch a repository that nothing uses.
++    The other hubs' package repositories are still declared, for users who load them directly.
 +
 +    Args:
 +        locks: the results of _npm_translate_lock_imports()
@@ -404,7 +403,7 @@ index a81026af..c592e216 100644
      # attr.pnpm_lock.repo_name is a canonical repository name, so it needs to be qualified with an extra '@'.
      link_workspace = "@" + attr.pnpm_lock.repo_name
  
-@@ -163,10 +227,10 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
+@@ -163,10 +226,10 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
              deps_oss = i.deps_oss,
              deps_cpus = i.deps_cpus,
              integrity = i.integrity,
@@ -417,7 +416,7 @@ index a81026af..c592e216 100644
              lifecycle_hooks = i.lifecycle_hooks if i.lifecycle_hooks else [],
              lifecycle_hooks_env = i.lifecycle_hooks_env,
              lifecycle_hooks_execution_requirements = i.lifecycle_hooks_execution_requirements,
-@@ -223,7 +287,7 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
+@@ -223,7 +286,7 @@ def _npm_translate_lock_bzlmod(module_ctx, mod, attr, exclude_package_contents_c
              ),
              # The hub can see the package repositories by their apparent names, but the defs.bzl
              # macros run in the BUILD file that calls them, so pass a canonical label string.
@@ -488,25 +487,26 @@ index d39fc30d..99b96a56 100644
  
              if rctx.attr.generate_bzl_library_targets:
 diff --git a/npm/private/npm_translate_lock_generate.bzl b/npm/private/npm_translate_lock_generate.bzl
-index a5a625e2..6a9dae74 100644
+index a5a625e2..867b2b0a 100644
 --- a/npm/private/npm_translate_lock_generate.bzl
 +++ b/npm/private/npm_translate_lock_generate.bzl
-@@ -11,8 +11,12 @@ load(":utils.bzl", "utils")
- _DEFS_BZL_FILENAME = "defs.bzl"
+@@ -15,6 +15,15 @@ _BIN_TMPL = \
+ bin = _bin
+ """
  
- _BIN_TMPL = \
--    """load("{repo_package_json_bzl}", _bin = "bin")
--bin = _bin
++_SHARED_BIN_TMPL = \
 +    """load("{repo_package_json_bzl}", "bin_factory")
 +
 +bin = bin_factory(
 +    Label("{store_target}"),
 +    Label("{store_target}/dir"),
 +)
- """
- 
++"""
++
  _FP_STORE_TMPL = \
-@@ -338,7 +342,7 @@ Valid pnpm workspace projects: {}
+     """        _npm_local_package_store(
+             package_store_name = "{package_store_name}",
+@@ -338,7 +347,7 @@ Valid pnpm workspace projects: {}
                              name = link_alias,
                              src = ":{}/{}".format(link_alias, _PACKAGE_JSON_BZL_FILENAME),
                              dep = "@{repo_name}//:{package_name}_bzl_library".format(
@@ -515,7 +515,7 @@ index a5a625e2..6a9dae74 100644
                                  package_name = link_alias.split("/")[-1],
                              ),
                          ))
-@@ -347,11 +351,17 @@ Valid pnpm workspace projects: {}
+@@ -347,12 +356,22 @@ Valid pnpm workspace projects: {}
                  for link_alias in link_aliases:
                      package_json_bzl_file_path = "{}/{}/{}".format(link_package, link_alias, _PACKAGE_JSON_BZL_FILENAME) if link_package else "{}/{}".format(link_alias, _PACKAGE_JSON_BZL_FILENAME)
                      repo_package_json_bzl = "@{repo_name}//:{package_json_bzl}".format(
@@ -523,17 +523,25 @@ index a5a625e2..6a9dae74 100644
 +                        repo_name = _import.package_repo_name,
                          package_json_bzl = _PACKAGE_JSON_BZL_FILENAME,
                      )
-                     rctx_files[package_json_bzl_file_path] = [_BIN_TMPL.format(
-                         repo_package_json_bzl = repo_package_json_bzl,
-+                        store_target = "@@{}//{}:{}/node_modules/{}".format(
-+                            attr.pnpm_lock.repo_name,
-+                            root_package,
-+                            utils.package_store_root,
-+                            utils.package_store_name(_import.package_key),
-+                        ),
-                     )]
+-                    rctx_files[package_json_bzl_file_path] = [_BIN_TMPL.format(
+-                        repo_package_json_bzl = repo_package_json_bzl,
+-                    )]
++                    if _import.package_repo_name == _import.repo_name:
++                        bin_bzl = _BIN_TMPL.format(repo_package_json_bzl = repo_package_json_bzl)
++                    else:
++                        bin_bzl = _SHARED_BIN_TMPL.format(
++                            repo_package_json_bzl = repo_package_json_bzl,
++                            store_target = "@@{}//{}:{}/node_modules/{}".format(
++                                attr.pnpm_lock.repo_name,
++                                root_package,
++                                utils.package_store_root,
++                                utils.package_store_name(_import.package_key),
++                            ),
++                        )
++                    rctx_files[package_json_bzl_file_path] = [bin_bzl]
  
      # Generate the first-party package stores and linking of first-party packages
+     for i, fp_link in enumerate(fp_links.values()):
 diff --git a/npm/private/test/snapshots/package_json.bzl b/npm/private/test/snapshots/package_json.bzl
 index 2167f9f9..820c9b9c 100644
 --- a/npm/private/test/snapshots/package_json.bzl

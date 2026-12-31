@@ -1,0 +1,13 @@
+diff --git a/npm/private/npm_translate_lock_generate.bzl b/npm/private/npm_translate_lock_generate.bzl
+index 867b2b0a..9f494ac5 100644
+--- a/npm/private/npm_translate_lock_generate.bzl
++++ b/npm/private/npm_translate_lock_generate.bzl
+@@ -359,7 +359,7 @@ Valid pnpm workspace projects: {}
+                         repo_name = _import.package_repo_name,
+                         package_json_bzl = _PACKAGE_JSON_BZL_FILENAME,
+                     )
+-                    if _import.package_repo_name == _import.repo_name:
++                    if False:
+                         bin_bzl = _BIN_TMPL.format(repo_package_json_bzl = repo_package_json_bzl)
+                     else:
+                         bin_bzl = _SHARED_BIN_TMPL.format(
