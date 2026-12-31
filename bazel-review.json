@@ -1,44 +1,9 @@
 [
-  {
-    "name": "rules_rust wasm test, bb runner, firefox.exe, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb-exe",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test, bb runner, firefox.bat, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb-bat",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test, bb runner, unit test and Chrome, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb-rest",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test, hb runner, firefox.exe, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb-exe",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test, hb runner, firefox.bat, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb-bat",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_rust wasm test, hb runner, Chrome, windows-2022",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb-rest",
-    "os": "windows-2022"
-  }
+ {
+  "name": "download paths, rewinding and disk cache tests, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "download-paths-java",
+  "os": "ubuntu-24.04"
+ }
 ]
