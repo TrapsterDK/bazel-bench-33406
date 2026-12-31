@@ -259,7 +259,25 @@ def table(args):
         gap = max(r["large"]["largest_gap_ms"] for r in results)
         lines.append(f"Largest gap between two samples during large: {gap} ms.")
     print("\n".join(lines))
-    sys.exit(len(results) != args.expect)
+    failed = any(r[name]["exit"] for r in results for name in ("warm", "large", "requests"))
+    sys.exit(failed or len(results) != args.expect)
+
+
+def summary(args):
+    """Counts jobs, because a job whose runner was lost leaves no results."""
+    tries = {}
+    for line in args.jobs.read_text().splitlines():
+        name, conclusion = json.loads(line)
+        if found := re.fullmatch(r"workers and action (\d+) (\d+) MB, (\w+), try \d+", name):
+            workers_mb, action_mb, arm = found.groups()
+            tries.setdefault((int(workers_mb), int(action_mb), arm), []).append(conclusion)
+    print("| Workers + action, MB | Arm | Tries | Passed | Failed or lost the runner |")
+    print("|" + " --- |" * 5)
+    for (workers_mb, action_mb, arm), conclusions in sorted(tries.items()):
+        passed = conclusions.count("success")
+        print(f"| {workers_mb} + {action_mb} | {arm} | {len(conclusions)} | {passed}"
+              f" | {len(conclusions) - passed} |")
+    sys.exit(sum(map(len, tries.values())) != args.expect)
 
 
 def main():
@@ -278,6 +296,10 @@ def main():
     command = commands.add_parser("table")
     command.set_defaults(run=table)
     command.add_argument("out", type=pathlib.Path)
+    command.add_argument("--expect", type=int, required=True)
+    command = commands.add_parser("summary")
+    command.set_defaults(run=summary)
+    command.add_argument("jobs", type=pathlib.Path, help="one [name, conclusion] per line")
     command.add_argument("--expect", type=int, required=True)
     args = parser.parse_args()
     args.run(args)

@@ -78,6 +78,26 @@ jobs:
           set -o pipefail
           python3 bazel-review/idle-worker-memory-fix/run.py table "$RUNNER_TEMP/out" --expect=1 | tee -a "$GITHUB_STEP_SUMMARY"
 
+  summary:
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Count every try, also those that lost the runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | [.name, .conclusion] | tojson' > jobs.txt
+          python3 bazel-review/idle-worker-memory-fix/run.py summary jobs.txt --expect=24 | tee -a "$GITHUB_STEP_SUMMARY"
+
   costs:
     needs: build
     runs-on: ubuntu-24.04
