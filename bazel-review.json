@@ -1,4 +1,5 @@
 [
- {"name": "contents cache read-only and shared entries, windows", "repo": "TrapsterDK/bazel", "base": "74ad8c0c032b0ee16c936ab4b4dcc0cd59ac38d3", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
- {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "da9a3da32b424dabdb3cabc0d18231368ab28e18", "script": "contents-cache-macos-vendor", "os": "macos-15"}
+ {"name": "fork, aquery and cquery shell tests, linux", "repo": "devhusdk/bazel", "base": "0402535e097286a8a992f16560d521b50a05a3a5", "script": "fork-shell-tests", "os": "ubuntu-22.04"},
+ {"name": "fork, repo contents cache tests, linux", "repo": "devhusdk/bazel", "base": "0402535e097286a8a992f16560d521b50a05a3a5", "script": "fork-python-tests", "os": "ubuntu-22.04"},
+ {"name": "fork, repo contents cache and worker tests, windows", "repo": "devhusdk/bazel", "base": "0402535e097286a8a992f16560d521b50a05a3a5", "script": "fork-windows-tests", "os": "windows-2022"}
 ]
