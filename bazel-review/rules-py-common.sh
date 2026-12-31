@@ -1,7 +1,7 @@
 # Sourced by the rules-py scripts. NAME is the prefix of the two patches:
 # NAME.test.patch (the test only) and NAME.fix.patch (the rest of the commit).
 set -u
-patches=$(cd ../bench/bazel-review && pwd)
+patches=../bench/bazel-review
 log=$RUNNER_TEMP/bazel.log
 startup=()
 flags=(--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60 --lockfile_mode=error --keep_going --test_output=errors)

@@ -1,25 +1,26 @@
 diff --git a/docs/uv.md b/docs/uv.md
-index a7fa6b1b..2c2d36b9 100644
+index a7fa6b1b..e80a57af 100644
 --- a/docs/uv.md
 +++ b/docs/uv.md
-@@ -117,6 +117,10 @@ an implicit default group with the name of the project itself is created.
- common --@pypi//dep_group=dummy
- ```
+@@ -112,6 +112,11 @@ group adds its own requirements to that shared base. Set
+ should expose only their own requirements. If no dependency groups are listed,
+ an implicit default group with the name of the project itself is created.
  
 +The implicit group also offers what the extras in `project.optional-dependencies`
-+need, except extras listed under `conflicts` in `[tool.uv]`. A named group offers
-+an extra when it lists `project[extra]`.
++need, so `group_deps()` and `all_requirements` list those packages too. Extras
++listed under `conflicts` in `[tool.uv]` are left out. `uv sync` installs extras
++only on request. A named group offers an extra when it lists `project[extra]`.
 +
- Individual targets can request different dependency groups if multiple dependency groups are configured.
- 
  ```
+ # .bazelrc
+ common --@pypi//dep_group=dummy
 diff --git a/uv/private/extension/projectfile.bzl b/uv/private/extension/projectfile.bzl
-index 366cb5f2..1c0cd934 100644
+index 366cb5f2..0f60b9e0 100644
 --- a/uv/private/extension/projectfile.bzl
 +++ b/uv/private/extension/projectfile.bzl
-@@ -154,6 +154,35 @@ def _and_markers(left, right):
-         return left
-     return "({}) and ({})".format(left, right)
+@@ -230,6 +230,35 @@ def _clause_marker(clause):
+         return clause[0]
+     return " and ".join(["({})".format(marker) for marker in clause])
  
 +def _extra_requirements(members, lock_data, graph):
 +    """Lists what the extras of the workspace members require.
@@ -50,12 +51,12 @@ index 366cb5f2..1c0cd934 100644
 +        if dep[1] not in members
 +    ]
 +
- def _extract_lockfile_group_versions(lock_id, lock_data):
-     """Extracts the versions each package is locked at per dependency group.
- 
-@@ -358,6 +387,16 @@ def collect_activated_extras(
-                 clauses = reachable_clauses.setdefault(group_name, {}).setdefault(dep, {})
-                 _add_minimal_clause(clauses, _marker_clause(marker))
+ def _add_minimal_clause(clauses, candidate):
+     """Adds candidate unless an existing, less restrictive clause subsumes it."""
+     for existing in clauses:
+@@ -309,6 +338,16 @@ def collect_activated_extras(
+         include_project_dependencies = include_project_dependencies,
+     )
  
 +    # Explicit groups ask for an extra with `project[extra]`; without groups there
 +    # is no place to do so. The extras stay inactive on the members themselves, so
@@ -67,6 +68,6 @@ index 366cb5f2..1c0cd934 100644
 +                for marker in simplify_conflict_markers(markers, conflict_extras.get(group_name)):
 +                    _add_minimal_clause(group_clauses.setdefault(dep, {}), _marker_clause(marker))
 +
-     for group_name, group_clauses in reachable_clauses.items():
-         worklist = [
-             (dep, clause)
+     for group_name in dep_groups:
+         resolved_specs = default_specs + resolve_dependency_group_specs(dep_groups, group_name)
+ 
