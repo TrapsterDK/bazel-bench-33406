@@ -73,7 +73,7 @@ index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a2682
      ],
      outs = ["bundle.js"],
 diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
-index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd848018302 100644
+index 397dd0b3054f81fe4e226fe02060b59c5df04553..b09b8eb299667b43aefdd0ab8b84547d95189688 100644
 --- a/js/private/coverage/bundle/c8.js
 +++ b/js/private/coverage/bundle/c8.js
 @@ -1,6 +1,8 @@
@@ -119,7 +119,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd8
      }
  
      globSync(cwd = this.root) {
-@@ -98,6 +112,122 @@ class ManifestExclude {
+@@ -98,6 +112,128 @@ class ManifestExclude {
      }
  }
  
@@ -166,10 +166,16 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd8
 +                            ' '.repeat(keyword.length)
 +                        )
 +                        .search(/[\w$'"`]|[^\0-\x7f]/)
++                    // Babel maps the lines it adds to the end of the statement before them.
++                    const last = segments[segments.length - 1]
++                    const added =
++                        j === 0 &&
++                        segment[2] === last?.[2] &&
++                        segment[3] === last?.[3]
 +                    // esbuild maps the indentation too, which V8 counts with the code before it.
 +                    offsets.push(lineStart + column + Math.max(start, 0))
 +                    segments.push(segment)
-+                    hasCode.push(start >= 0)
++                    hasCode.push(start >= 0 && !added)
 +                }
 +            })
 +            lineStart += code[i].length + 1
@@ -203,10 +209,8 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd8
 +    }
 +    const position = ([, , line, column]) => ({ line: line + 1, column })
 +    // A line ran if any code mapped to it ran.
-+    segments.forEach(([, , line, column], i) => {
-+        const [, , lastLine, lastColumn] = segments[i - 1] ?? []
-+        // Babel maps the code it adds to the end of the statement before it.
-+        if (!hasCode[i] || (line === lastLine && column === lastColumn)) return
++    segments.forEach(([, , line], i) => {
++        if (!hasCode[i]) return
 +        const start = { line: line + 1, column: 0 }
 +        file.statementMap[line] = { start, end: start }
 +        file.s[line] = Math.max(file.s[line] ?? 0, counts[i])
@@ -214,8 +218,10 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd8
 +
 +    for (const { functionName, ranges } of functions) {
 +        ranges.forEach(({ startOffset, endOffset, count }, i) => {
-+            const first = firstAt(startOffset)
++            let first = firstAt(startOffset)
 +            const end = firstAt(endOffset)
++            // The compiler adds branches that have no code of the source.
++            while (i > 0 && first < end && !hasCode[first]) first++
 +            if (first === end) return
 +            const loc = {
 +                start: position(segments[first]),
@@ -242,7 +248,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd8
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -110,7 +240,51 @@ const report = new Report({
+@@ -110,7 +246,51 @@ const report = new Report({
      reporter: ['lcovonly'],
  })
  
@@ -308,7 +314,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
-index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46d258883a 100644
+index 222aa88557d332455b466ca48e0ad5a818763e1d..ea64b99af6e95655d27451c22ed39f85cf918a37 100644
 --- a/js/private/coverage/coverage.js
 +++ b/js/private/coverage/coverage.js
 @@ -16,6 +16,105 @@ var require$$1$3 = require('url');
@@ -451,7 +457,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46
      }
  
      globSync(cwd = this.root) {
-@@ -16163,6 +16274,122 @@ class ManifestExclude {
+@@ -16163,6 +16274,128 @@ class ManifestExclude {
      }
  }
  
@@ -498,10 +504,16 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46
 +                            ' '.repeat(keyword.length)
 +                        )
 +                        .search(/[\w$'"`]|[^\0-\x7f]/);
++                    // Babel maps the lines it adds to the end of the statement before them.
++                    const last = segments[segments.length - 1];
++                    const added =
++                        j === 0 &&
++                        segment[2] === last?.[2] &&
++                        segment[3] === last?.[3];
 +                    // esbuild maps the indentation too, which V8 counts with the code before it.
 +                    offsets.push(lineStart + column + Math.max(start, 0));
 +                    segments.push(segment);
-+                    hasCode.push(start >= 0);
++                    hasCode.push(start >= 0 && !added);
 +                }
 +            });
 +            lineStart += code[i].length + 1;
@@ -535,10 +547,8 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46
 +    };
 +    const position = ([, , line, column]) => ({ line: line + 1, column });
 +    // A line ran if any code mapped to it ran.
-+    segments.forEach(([, , line, column], i) => {
-+        const [, , lastLine, lastColumn] = segments[i - 1] ?? [];
-+        // Babel maps the code it adds to the end of the statement before it.
-+        if (!hasCode[i] || (line === lastLine && column === lastColumn)) return
++    segments.forEach(([, , line], i) => {
++        if (!hasCode[i]) return
 +        const start = { line: line + 1, column: 0 };
 +        file.statementMap[line] = { start, end: start };
 +        file.s[line] = Math.max(file.s[line] ?? 0, counts[i]);
@@ -546,8 +556,10 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46
 +
 +    for (const { functionName, ranges } of functions) {
 +        ranges.forEach(({ startOffset, endOffset, count }, i) => {
-+            const first = firstAt(startOffset);
++            let first = firstAt(startOffset);
 +            const end = firstAt(endOffset);
++            // The compiler adds branches that have no code of the source.
++            while (i > 0 && first < end && !hasCode[first]) first++;
 +            if (first === end) return
 +            const loc = {
 +                start: position(segments[first]),
@@ -574,7 +586,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -16175,7 +16402,51 @@ const report = new c8Exports.Report({
+@@ -16175,7 +16408,51 @@ const report = new c8Exports.Report({
      reporter: ['lcovonly'],
  });
  
@@ -628,7 +640,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46
  logDebug(
      `coverage manifest ${process.env.COVERAGE_MANIFEST}: ${include.length} entries`
 diff --git a/js/private/node-bootstrap/coverage.cjs b/js/private/node-bootstrap/coverage.cjs
-index 46ba328dcf7eca144973a2c16ccfce3d3a532959..92d24855a9a67d901bd0671c72bd76d126bb2a5c 100644
+index 46ba328dcf7eca144973a2c16ccfce3d3a532959..00c1f4e7afd93113f06cd3a83deab64c963e5ba8 100644
 --- a/js/private/node-bootstrap/coverage.cjs
 +++ b/js/private/node-bootstrap/coverage.cjs
 @@ -187,6 +187,7 @@ function startCollection() {
@@ -644,14 +656,14 @@ index 46ba328dcf7eca144973a2c16ccfce3d3a532959..92d24855a9a67d901bd0671c72bd76d1
          }
          try {
 -            const map = findSourceMap(url)
-+            // Node 24 encodes a name such as `[id].js` in the URL it keeps the map under, but
-+            // not in the URL of the script. For an ES module both are the same.
++            // Newer node versions encode a name such as `[id].js` in the URL they keep the map
++            // under, but not in the URL of the script. For an ES module both are the same.
 +            const map = findSourceMap(url) ?? findSourceMap(fileURLToPath(url))
              if (map) {
                  cache[url] = { data: map.payload, lineLengths: map.lineLengths }
              }
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a478a41110 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058567382e0 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -674,17 +686,18 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a4
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,532 @@ coverage_transpiled_test(
+@@ -180,6 +182,534 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
 +# Compiled files of source_map.ts.
 +_SOURCE_MAPS = {
 +    "source_map": {},
-+    # Node 24 has the source map of this one under another URL than the script.
++    # Newer node versions have the source map of this one under another URL than the script.
 +    "[id]": {},
-+    # Babel maps the code it adds to the end of the statement before it.
-+    "added_code": {"mappings": "AAEA" + 5 * ";AACA" + 3 * ";AAAA"},
++    # Babel maps the lines it adds to the end of the statement before them, and swc can map parts
++    # of a line to one position.
++    "added_code": {"mappings": "AAEA;AACA,IAAA" + 4 * ";AACA" + 3 * ";AAAA"},
 +    "sources_content": {"sourcesContent": ["\n".join([
 +        "type Name = string",
 +        "",
@@ -1094,8 +1107,9 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a4
 +        exit 1
 +    }
 +done
-+! grep -q "^DA:22," "$COVERAGE_OUTPUT_FILE" || {
-+    echo "'} finally {' was reported:" >&2
++# Line 22 is `} finally {`, line 11 the `}` of a loop to which esbuild adds a branch.
++! grep -qE "^(DA:22|BRDA:11)," "$COVERAGE_OUTPUT_FILE" || {
++    echo "a line without code was reported:" >&2
 +    cat "$COVERAGE_OUTPUT_FILE" >&2
 +    exit 1
 +}

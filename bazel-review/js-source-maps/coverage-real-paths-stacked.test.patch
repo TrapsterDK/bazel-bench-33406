@@ -1,0 +1,52 @@
+diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
+index 8440ed660a62bb3f97dd41940ba42058567382e0..98900ee75952a65d5e118ab1c6075684ed0f7e37 100644
+--- a/js/private/test/coverage/BUILD.bazel
++++ b/js/private/test/coverage/BUILD.bazel
+@@ -710,6 +710,35 @@ coverage_checked_in_test(
+     entry_point = "checked_in.js",
+ )
+ 
++coverage_transpiled_test(
++    name = "real_path",
++    data = [
++        "real_path.js",
++        "transpiled.js",
++        "transpiled_lib.js",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "real_path.js",
++    patch_node_fs = False,
++)
++
++write_file(
++    name = "real_path_compiled_js",
++    out = "real_path_compiled.js",
++    content = ["require('./source_map.js')"],
++)
++
++coverage_source_map_test(
++    name = "real_path_compiled",
++    data = [
++        "real_path_compiled.js",
++        ":source_map_compiled",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "real_path_compiled.js",
++    patch_node_fs = False,
++)
++
+ # Only the root node process generates the report; a child that re-enters bootstrap.cjs
+ # must not generate a second one (child_lib.js asserts that), and the child's own V8
+ # profile must still be in the report the root process generates.
+diff --git a/js/private/test/coverage/real_path.js b/js/private/test/coverage/real_path.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..847c74b268f2159c2c8dbd90c7997b7bd78d9498
+--- /dev/null
++++ b/js/private/test/coverage/real_path.js
+@@ -0,0 +1,6 @@
++// The entry point is the only module node names by its runfiles path without the fs
++// patches, so transpiled.js and the module it compiles get their real paths.
++require('./transpiled.js')
++
++// A script whose URL is not a valid file path must not fail the report.
++require('node:vm').runInThisContext('0', { filename: 'file:///x%2Fy.js' })

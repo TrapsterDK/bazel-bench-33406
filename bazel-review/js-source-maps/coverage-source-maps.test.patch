@@ -55,7 +55,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a478a41110 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..8440ed660a62bb3f97dd41940ba42058567382e0 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -78,17 +78,18 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a4
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,532 @@ coverage_transpiled_test(
+@@ -180,6 +182,534 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
 +# Compiled files of source_map.ts.
 +_SOURCE_MAPS = {
 +    "source_map": {},
-+    # Node 24 has the source map of this one under another URL than the script.
++    # Newer node versions have the source map of this one under another URL than the script.
 +    "[id]": {},
-+    # Babel maps the code it adds to the end of the statement before it.
-+    "added_code": {"mappings": "AAEA" + 5 * ";AACA" + 3 * ";AAAA"},
++    # Babel maps the lines it adds to the end of the statement before them, and swc can map parts
++    # of a line to one position.
++    "added_code": {"mappings": "AAEA;AACA,IAAA" + 4 * ";AACA" + 3 * ";AAAA"},
 +    "sources_content": {"sourcesContent": ["\n".join([
 +        "type Name = string",
 +        "",
@@ -498,8 +499,9 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a4
 +        exit 1
 +    }
 +done
-+! grep -q "^DA:22," "$COVERAGE_OUTPUT_FILE" || {
-+    echo "'} finally {' was reported:" >&2
++# Line 22 is `} finally {`, line 11 the `}` of a loop to which esbuild adds a branch.
++! grep -qE "^(DA:22|BRDA:11)," "$COVERAGE_OUTPUT_FILE" || {
++    echo "a line without code was reported:" >&2
 +    cat "$COVERAGE_OUTPUT_FILE" >&2
 +    exit 1
 +}

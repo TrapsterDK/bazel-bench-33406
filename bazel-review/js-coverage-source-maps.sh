@@ -1,6 +1,7 @@
 # Coverage of compiled files in rules_js, with real ts_project targets.
 # js-source-maps/*.patch apply to the base: the tests only, the change, and the change with
-# coverage-real-paths stacked on it.
+# coverage-real-paths stacked on it. coverage-real-paths-stacked.test has only the tests of the
+# stacked commit and applies on top of the change.
 set -euo pipefail
 patches=$(cd "$(dirname "$0")/js-source-maps" && pwd)
 root=$PWD
@@ -98,12 +99,22 @@ export function uncovered(): number {
 EOF
   cat >main.ts <<'EOF'
 import { covered } from './lib'
+import './plain'
 
 if (covered('x') !== 3) throw new Error('wrong')
 EOF
+  # A file that is in every report, so that a missing report is not taken for a missing source.
+  cat >plain.js <<'EOF'
+exports.plain = 1
+EOF
   cat >BUILD.bazel <<'EOF'
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
-load("@rules_js//js:defs.bzl", "js_test")
+load("@rules_js//js:defs.bzl", "js_library", "js_test")
+
+js_library(
+    name = "plain",
+    srcs = ["plain.js"],
+)
 
 ts_project(
     name = "lib",
@@ -115,14 +126,20 @@ ts_project(
 
 js_test(
     name = "test",
-    data = [":lib"],
+    data = [
+        ":lib",
+        ":plain",
+    ],
     enable_runfiles = True,
     entry_point = "main.js",
 )
 
 js_test(
     name = "no_patches_test",
-    data = [":lib"],
+    data = [
+        ":lib",
+        ":plain",
+    ],
     enable_runfiles = True,
     entry_point = "main.js",
     patch_node_fs = False,
@@ -130,10 +147,12 @@ js_test(
 EOF
 }
 
-# ts_report <test> <line>...: the lines that the report of the test must have.
+# ts_report <test> <line>...: the lines that the report of the test must have. Stops at the first
+# missing one, so "MISSING <line>" also says that the lines before it are there.
 ts_report() {
   local dat=bazel-testlogs/$1/coverage.dat line report
   shift
+  [[ -s $dat ]] || { echo "NO REPORT in $dat"; return 1; }
   report=$(tr -d '\r' <"$dat")
   echo "$report"
   for line in "$@"; do
@@ -142,25 +161,27 @@ ts_report() {
 }
 
 ts_flags=(--@aspect_rules_ts//ts:skipLibCheck=honor_tsconfig --repo_env=DO_NOT_TRACK=1)
-lib=("SF:lib.ts" "FNDA:1,covered" "FNDA:0,uncovered" "DA:5,1" "DA:11,0")
+lib=("SF:plain.js" "SF:lib.ts" "FNDA:1,covered" "FNDA:0,uncovered" "DA:5,1" "DA:11,0")
 tests=(//js/private/test/coverage/... //js/private/coverage:all)
 
 if [[ $RUNNER_OS != Windows ]]; then
   use coverage-source-maps.test
   must_fail "expected 'FN:3,sourceMapCovered'" coverage //js/private/test/coverage:source_map
-  must_fail "expected 'SF:js/private/test/coverage/multi_line.ts'" coverage //js/private/test/coverage:multi_line
-  must_fail "expected 'SF:js/private/test/coverage/downleveled.ts'" coverage //js/private/test/coverage:downleveled
-  must_fail "expected 'SF:js/private/test/coverage/shared_line.ts'" coverage //js/private/test/coverage:shared_line
-  must_fail "expected 'SF:js/private/test/coverage/hoisted.ts'" coverage //js/private/test/coverage:hoisted
-  must_fail "expected 'SF:js/private/test/coverage/byte_order_mark.ts'" coverage //js/private/test/coverage:byte_order_mark
-  must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:added_code
-  must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:brackets
+  for test in sources_content added_code brackets no_line_lengths bad_map; do
+    must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage "//js/private/test/coverage:$test"
+  done
+  for test in uncalled multi_line downleveled shared_line hoisted byte_order_mark; do
+    must_fail "expected 'SF:js/private/test/coverage/$test.ts'" coverage "//js/private/test/coverage:$test"
+  done
+  use coverage-source-maps coverage-real-paths-stacked.test
+  must_fail "expected 'FN:1,transpiledCovered'" coverage //js/private/test/coverage:real_path
+  must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:real_path_compiled
 fi
 
 use
 ts_workspace
 must_pass coverage "${ts_flags[@]}" //:test
-must_fail 'MISSING' ts_report test "${lib[@]}"
+must_fail 'MISSING (SF:lib.ts|FNDA:1,covered)$' ts_report test "${lib[@]}"
 
 use coverage-source-maps
 if [[ $RUNNER_OS != Windows ]]; then
@@ -179,10 +200,9 @@ if [[ $RUNNER_OS != Windows ]]; then
   must_pass ts_report test "${lib[@]}"
 else
   # The fs patches are always off, so only the entry point is found.
-  ts_report test
-  must_fail 'MISSING' ts_report test "${lib[@]}"
+  must_fail 'MISSING (SF:lib.ts|FNDA:1,covered)$' ts_report test SF:main.ts "${lib[@]}"
 fi
-must_fail 'MISSING' ts_report no_patches_test "${lib[@]}"
+must_fail 'MISSING (SF:lib.ts|FNDA:1,covered)$' ts_report no_patches_test SF:main.ts "${lib[@]}"
 
 use coverage-real-paths-stacked
 if [[ $RUNNER_OS != Windows ]]; then
