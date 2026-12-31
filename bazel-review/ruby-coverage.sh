@@ -13,7 +13,7 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
     must_fail 'no report' report
   fi
 
-  # The previous version of the change turns merging off and loses processes.
+  # The previous version of the change loses the results of processes with other settings.
   use split-coverage-postprocessing.before
   cd examples/gem
   echo "$ruby" >.ruby-version

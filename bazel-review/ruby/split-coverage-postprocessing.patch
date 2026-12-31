@@ -49,10 +49,10 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..d508dcef
+index 00000000..5bd1611c
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,113 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
@@ -118,6 +118,34 @@ index 00000000..d508dcef
 +  end
 +end
 +
++RSpec.describe 'rules_ruby_coverage.rb with other settings' do
++  include CoverageHelper
++
++  it 'keeps the results of all processes when a child has another directory' do
++    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++      require_relative 'counted'
++      system(RbConfig.ruby, 'child.rb')
++      system(RbConfig.ruby, '-e', '', chdir: Dir.mkdir('other') && 'other')
++    RUBY
++  end
++
++  it 'keeps the results of all processes when a child has other filters' do
++    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++      require_relative 'counted'
++      system(RbConfig.ruby, 'child.rb')
++      system({ 'COVERAGE_FILTERS' => 'counted' }, RbConfig.ruby, '-e', '')
++    RUBY
++  end
++
++  it 'reports the test when it turns merging off' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
++      SimpleCov.use_merging false
++      require_relative 'counted'
++      system(RbConfig.ruby, '-e', '')
++    RUBY
++  end
++end
++
 +RSpec.describe 'rules_ruby_coverage.rb with forked processes', if: Process.respond_to?(:fork) do
 +  include CoverageHelper
 +
@@ -170,25 +198,22 @@ index 00000000..d480861b
 +  cat "$coverage_dir/ruby.dat"
 +fi >"$output_file"
 diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
-index c9cc8087..1e31e714 100644
+index c9cc8087..42e57ef8 100644
 --- a/ruby/private/coverage/rules_ruby_coverage.rb
 +++ b/ruby/private/coverage/rules_ruby_coverage.rb
-@@ -16,18 +16,41 @@ if ENV['COVERAGE'] == '1'
+@@ -16,18 +16,38 @@ if ENV['COVERAGE'] == '1'
      require 'simplecov'
      require 'simplecov-lcov'
  
 +    # Processes may end at the same time, so each report has all results stored
-+    # so far. They become one entry, so that the next process has less to read.
++    # so far, and the last one has all of them.
 +    module RulesRubyMergedReport
 +      def format(result)
-+        merger = SimpleCov::ResultMerger
-+        merger.synchronize_resultset do
-+          if (merged = merger.merged_result)
-+            merged.command_name = ENV['BAZEL_TARGET'] || 'ruby'
-+            File.delete(merger.resultset_path)
-+            merger.store_result(merged)
-+          end
-+          super(merged || result)
++        # SimpleCov 1.x deprecates use_merging in favor of merging.
++        return super unless SimpleCov.public_send(SimpleCov.respond_to?(:merging) ? :merging : :use_merging)
++
++        SimpleCov::ResultMerger.synchronize_resultset do
++          super(SimpleCov::ResultMerger.merged_result || result)
 +        end
 +      end
 +    end
@@ -217,7 +242,7 @@ index c9cc8087..1e31e714 100644
        if RUBY_ENGINE == 'jruby'
          # JRuby resolves files to their absolute realpaths (outside the sandbox).
          # We must set root to match these realpaths.
-@@ -35,8 +58,6 @@ if ENV['COVERAGE'] == '1'
+@@ -35,8 +55,6 @@ if ENV['COVERAGE'] == '1'
          src_file_real_path = File.realpath(File.join(Dir.pwd, src_file))
          workspace_root = src_file_real_path.delete_suffix(src_file)
          root workspace_root
