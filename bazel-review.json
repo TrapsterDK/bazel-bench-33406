@@ -1,9 +1,9 @@
 [
- {
-  "name": "rules_go driver binaries, Bazel 7, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_go",
-  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-  "script": "rules-go-driver-binaries-bazel7",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_jest coverage of aliases and package names, windows-2022",
+    "repo": "aspect-build/rules_jest",
+    "base": "0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d",
+    "script": "jest-coverage-alias-imports",
+    "os": "windows-2022"
+  }
 ]
