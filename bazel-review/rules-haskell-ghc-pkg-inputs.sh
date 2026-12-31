@@ -47,6 +47,8 @@ for number, action in enumerate(graph["actions"]):
     for file in files:
         source = os.path.join(output_base if file.startswith("external/") else execroot, file)
         target = os.path.join(root, file)
+        if not os.path.exists(source):
+            sys.exit(f"{action['mnemonic']}: the input {file} was not built")
         os.makedirs(os.path.dirname(target), exist_ok=True)
         try:
             os.link(os.path.realpath(source), target)
@@ -80,23 +82,36 @@ else
   python=python3
 fi
 target=//tests/library-with-cbits:library-with-cbits
+# A library target alone does not build its package databases, only a target that depends on it does.
+cat > tests/package_databases.bzl <<'BZL'
+load("@rules_haskell//haskell:providers.bzl", "HaskellInfo")
+
+def _package_databases_impl(target, _ctx):
+    info = target[HaskellInfo]
+    return [OutputGroupInfo(package_databases = depset(transitive = [
+        info.package_databases,
+        info.empty_lib_package_databases,
+    ]))]
+
+package_databases = aspect(implementation = _package_databases_impl)
+BZL
 only_inputs() {
   local base root ghc
-  bazel $startup build $only_flags $target > "$temp/log" 2>&1 || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
+  MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' bazel $startup build $only_flags --aspects=//tests:package_databases.bzl%package_databases --output_groups=+package_databases $target > "$temp/log" 2>&1 || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
   base=$(bazel $startup info $only_flags output_base 2> /dev/null | tr -d '\r')
   root=$(bazel $startup info $only_flags execution_root 2> /dev/null | tr -d '\r')
   ghc=$(ls "$base/external" | grep -E "^${prefix}rules_haskell_ghc_(linux|darwin|windows)_(amd64|arm64)\$" | head -1)
   echo "GHC repository: $ghc" >&2
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' bazel $startup aquery $only_flags --output=jsonproto "mnemonic(\"HaskellPackageDatabaseDump|HaskellRegisterPackage\", @@$ghc//:toolchain-impl + $target)" > "$temp/aquery.json" 2> "$temp/log" || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "aquery failed"; return; }
   rm -rf "$temp/work"
-  $python "$temp/only-inputs.py" "$temp/aquery.json" "$base" "$root" "$temp/work" > "$temp/only" || { echo "script failed"; return; }
+  $python "$temp/only-inputs.py" "$temp/aquery.json" "$base" "$root" "$temp/work" > "$temp/only" || { cat "$temp/only" >&2; echo "script failed"; return; }
   tr -d '\r' < "$temp/only" | sed "s/^/INPUTS $1: /" >&2
   tr -d '\r' < "$temp/only" | sed -E 's/: [0-9]+ inputs//; s/exit -?[1-9][0-9]*/failed/' | sort -u | tr '\n' ';'
 }
 result "only listed inputs, without the fix" "$(only_inputs "without the fix")" "HaskellPackageDatabaseDump, failed, output missing;HaskellRegisterPackage, failed, output missing;"
 with_fix
 result "only listed inputs, with the fix" "$(only_inputs "with the fix")" "HaskellPackageDatabaseDump, exit 0, output written;HaskellRegisterPackage, exit 0, output written;"
-rm -rf "$temp/work"
+rm -rf "$temp/work" tests/package_databases.bzl
 unset GHC_VERSION
 
 if [ "$config" = linux-bindist ]; then
