@@ -10,6 +10,7 @@ cat > "$temp/only-inputs.py" <<'PY'
 """Runs the actions of an aquery in directories that only have their inputs."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -65,6 +66,16 @@ for number, action in enumerate(graph["actions"]):
         program = os.path.normpath(os.path.join(root, program))
     run = subprocess.run([program, *arguments], cwd=root, env=env, capture_output=True, text=True)
     written = all(os.path.exists(o) and os.path.getsize(o) for o in outputs)
+    if written and action["mnemonic"] == "HaskellPackageDatabaseDump":
+        # The dump has absolute paths of GHC, and their length changes the line breaks.
+        words = []
+        for dump in outputs[0], os.path.join(execroot, path(action["outputIds"][0])):
+            with open(dump, encoding="utf-8") as text:
+                words.append(re.sub(r"[^\s\"]*external[/\\]+", "", text.read()).split())
+        if words[0] != words[1]:
+            different = [pair for pair in zip(*words) if pair[0] != pair[1]][:3]
+            sys.exit(f"the dump is not the one of the build: {len(words[0])} and {len(words[1])} words, {different}")
+        print(f"the dump has the same {len(words[0])} words as the one of the build", file=sys.stderr)
     print(f"{action['mnemonic']}: {len(files)} inputs, exit {run.returncode}, output {'written' if written else 'missing'}")
     print(run.stderr[:600], file=sys.stderr)
 PY
@@ -153,15 +164,15 @@ import sys
 with gzip.open(sys.argv[2], "rt", encoding="utf-8") as file:
     events = json.load(file)["traceEvents"]
 times = [e["dur"] / 1000 for e in events if e.get("cat") == "action processing" and "HaskellRegisterPackage" in e["name"]]
-if not times:
-    print(f"RESULT cost {sys.argv[1]}: no actions in the profile")
+if len(times) != 200:
+    print(f"RESULT cost {sys.argv[1]}: {len(times)} register actions in the profile, expected 200")
     sys.exit(1)
 print(f"RESULT cost {sys.argv[1]}: {len(times)} register actions, median {statistics.median(times):.0f} ms, sum {sum(times) / 1000:.1f} s, whole build {sys.argv[3]} s")
 PY
   cost() {
     bazel clean > /dev/null 2>&1
     local start=$SECONDS
-    must_pass "200 libraries, $1" build $flags --profile="$temp/profile.gz" //tests/register_cost:all
+    must_pass "200 libraries, $1" build $flags --noslim_profile --profile="$temp/profile.gz" //tests/register_cost:all
     python3 "$temp/cost.py" "$1" "$temp/profile.gz" $((SECONDS - start)) || status=1
   }
   for round in 1 2 3; do

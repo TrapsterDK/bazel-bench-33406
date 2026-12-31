@@ -1,9 +1,23 @@
 [
  {
-  "name": "rules_haskell haskell_test with Bazel 9, linux",
+  "name": "rules_haskell inputs of ghc-pkg, linux",
   "repo": "tweag/rules_haskell",
   "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-coverage-bash-runfiles",
+  "script": "rules-haskell-ghc-pkg-inputs",
   "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_haskell inputs of ghc-pkg, macos",
+  "repo": "tweag/rules_haskell",
+  "base": "4a7c826a71e62169504426aece2486c47363430b",
+  "script": "rules-haskell-ghc-pkg-inputs",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_haskell inputs of ghc-pkg, windows",
+  "repo": "tweag/rules_haskell",
+  "base": "4a7c826a71e62169504426aece2486c47363430b",
+  "script": "rules-haskell-ghc-pkg-inputs",
+  "os": "windows-2022"
  }
 ]
