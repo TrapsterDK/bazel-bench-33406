@@ -1,9 +1,4 @@
 [
- {
-  "name": "gazelle go_deps module names, ubuntu-24.04",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-go-deps-module-names",
-  "os": "ubuntu-24.04"
- }
+ {"name": "hard link limit, fix on master, ubuntu", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "ubuntu-24.04"},
+ {"name": "hard link limit, fix on the hard link strategy, windows", "repo": "devhusdk/bazel", "base": "53ea36eb7bc90e10803b07692f1e40e7cc2ecada", "script": "hardlink-limit-fix", "os": "windows-2022"}
 ]

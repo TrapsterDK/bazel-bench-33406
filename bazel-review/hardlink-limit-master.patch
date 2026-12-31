@@ -1,0 +1,248 @@
+From 5750e78fa6592aa6cb927ad72a336f1555e0bb38 Mon Sep 17 00:00:00 2001
+From: TrapsterDK <56176095+TrapsterDK@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:53:28 +0100
+Subject: [PATCH] Delete waiting sandboxes when a file can't get another hard
+ link
+
+NTFS allows 1024 hard links per file. Sandboxes that wait for their
+asynchronous deletion keep their links, so a tool that is an input of many
+actions can reach that limit. HardlinkedSandboxedSpawn then copied the tool
+into every new sandbox, and those copies also waited for their deletion.
+
+When a hard link fails, delete waiting sandboxes until it works. Only copy
+the file if no sandbox is waiting.
+---
+ .../devtools/build/lib/exec/TreeDeleter.java  |   9 ++
+ .../lib/sandbox/AsynchronousTreeDeleter.java  |  11 ++
+ .../lib/sandbox/HardlinkedSandboxedSpawn.java |  22 ++-
+ .../google/devtools/build/lib/sandbox/BUILD   |   1 +
+ .../sandbox/HardlinkedSandboxedSpawnTest.java | 127 ++++++++++++++++++
+ 5 files changed, 165 insertions(+), 5 deletions(-)
+ create mode 100644 src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java
+
+diff --git a/src/main/java/com/google/devtools/build/lib/exec/TreeDeleter.java b/src/main/java/com/google/devtools/build/lib/exec/TreeDeleter.java
+index 99c50129268..ddc3a864b05 100644
+--- a/src/main/java/com/google/devtools/build/lib/exec/TreeDeleter.java
++++ b/src/main/java/com/google/devtools/build/lib/exec/TreeDeleter.java
+@@ -36,6 +36,15 @@ public interface TreeDeleter {
+    */
+   void deleteTree(Path path) throws IOException;
+ 
++  /**
++   * Deletes one of the trees that still wait for their deletion, on the calling thread.
++   *
++   * @return whether there was such a tree
++   */
++  default boolean deletePendingTree() {
++    return false;
++  }
++
+   /** Shuts down the tree deleter and cleans up pending operations, if any. */
+   void shutdown();
+ }
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/AsynchronousTreeDeleter.java b/src/main/java/com/google/devtools/build/lib/sandbox/AsynchronousTreeDeleter.java
+index 145eef948f5..36da05716a5 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/AsynchronousTreeDeleter.java
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/AsynchronousTreeDeleter.java
+@@ -150,6 +150,17 @@ public class AsynchronousTreeDeleter implements TreeDeleter {
+             });
+   }
+ 
++  @Override
++  public boolean deletePendingTree() {
++    Runnable deletion =
++        checkNotNull(service, "Cannot call deletePendingTree after shutdown").getQueue().poll();
++    if (deletion == null) {
++      return false;
++    }
++    deletion.run();
++    return true;
++  }
++
+   @Override
+   public void shutdown() {
+     if (service != null) {
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java b/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java
+index a5a24deaae1..7aee1089df9 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawn.java
+@@ -101,14 +101,26 @@ public class HardlinkedSandboxedSpawn extends AbstractContainerizingSandboxedSpa
+   }
+ 
+   private void hardLinkOrCopy(Path source, Path target) throws IOException {
++    while (!tryHardLink(source, target)) {
++      // The file may have as many links as the file system allows, 1024 on NTFS. Sandboxes that
++      // wait for their deletion hold some of them.
++      if (Thread.currentThread().isInterrupted() || !treeDeleter.deletePendingTree()) {
++        if (sandboxDebug) {
++          logger.atInfo().log(
++              "File %s could not be hardlinked, file will be copied instead.", source);
++        }
++        FileSystemUtils.copyFile(source, target);
++        return;
++      }
++    }
++  }
++
++  private static boolean tryHardLink(Path source, Path target) {
+     try {
+       source.createHardLink(target);
++      return true;
+     } catch (IOException e) {
+-      if (sandboxDebug) {
+-        logger.atInfo().log(
+-            "File %s could not be hardlinked, file will be copied instead.", source);
+-      }
+-      FileSystemUtils.copyFile(source, target);
++      return false;
+     }
+   }
+ 
+diff --git a/src/test/java/com/google/devtools/build/lib/sandbox/BUILD b/src/test/java/com/google/devtools/build/lib/sandbox/BUILD
+index d85ac360fe0..170ca0c8d78 100644
+--- a/src/test/java/com/google/devtools/build/lib/sandbox/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/sandbox/BUILD
+@@ -53,6 +53,7 @@ java_test(
+         [
+             "AbstractContainerizingSandboxedSpawnTest.java",
+             "AsynchronousTreeDeleterTest.java",
++            "HardlinkedSandboxedSpawnTest.java",
+             "SandboxHelpersTest.java",
+             "SandboxModuleTest.java",
+             "SandboxOptionsTest.java",
+diff --git a/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java b/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java
+new file mode 100644
+index 00000000000..42e89d26d8a
+--- /dev/null
++++ b/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java
+@@ -0,0 +1,127 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package com.google.devtools.build.lib.sandbox;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import com.google.common.collect.ImmutableList;
++import com.google.common.collect.ImmutableMap;
++import com.google.common.collect.ImmutableSet;
++import com.google.devtools.build.lib.exec.TreeDeleter;
++import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxInputs;
++import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxOutputs;
++import com.google.devtools.build.lib.testutil.Scratch;
++import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.Path;
++import com.google.devtools.build.lib.vfs.PathFragment;
++import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
++import java.io.IOException;
++import java.util.concurrent.CountDownLatch;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.junit.runners.JUnit4;
++
++/** Tests for {@link HardlinkedSandboxedSpawn}. */
++@RunWith(JUnit4.class)
++public final class HardlinkedSandboxedSpawnTest {
++  private static final PathFragment INPUT = PathFragment.create("input.txt");
++
++  private final CountDownLatch firstDeletionStarted = new CountDownLatch(1);
++  private final CountDownLatch releaseFirstDeletion = new CountDownLatch(1);
++
++  /** Trees whose existence keeps new hard links from being created. */
++  private ImmutableList<Path> treesWithLinks = ImmutableList.of();
++
++  private final Scratch scratch =
++      new Scratch(
++          new InMemoryFileSystem(DigestHashFunction.SHA256) {
++            @Override
++            public void createFSDependentHardLink(PathFragment link, PathFragment original)
++                throws IOException {
++              if (treesWithLinks.stream().anyMatch(Path::exists)) {
++                throw new IOException("Too many links");
++              }
++              super.createFSDependentHardLink(link, original);
++            }
++
++            @Override
++            public void deleteTree(PathFragment path) throws IOException {
++              if (path.getBaseName().equals("0")) {
++                firstDeletionStarted.countDown();
++                try {
++                  releaseFirstDeletion.await();
++                } catch (InterruptedException e) {
++                  Thread.currentThread().interrupt();
++                  throw new IOException(e);
++                }
++              }
++              super.deleteTree(path);
++            }
++          });
++
++  @Test
++  public void createFileSystem_tooManyLinks_deletesPendingTreesUntilLinkWorks() throws Exception {
++    Path trashBase = scratch.dir("/trash");
++    AsynchronousTreeDeleter deleter = new AsynchronousTreeDeleter(trashBase);
++    // The only worker blocks on trash tree 0, so the others wait.
++    deleter.deleteTree(scratch.dir("/old/0"));
++    firstDeletionStarted.await();
++    for (int i = 1; i <= 3; i++) {
++      deleter.deleteTree(scratch.dir("/old/" + i));
++    }
++    treesWithLinks = ImmutableList.of(trashBase.getChild("1"), trashBase.getChild("2"));
++    Path source = scratch.file("/workspace/input.txt", "input");
++
++    Path staged = stage(source, deleter);
++
++    assertThat(staged.stat().getNodeId()).isEqualTo(source.stat().getNodeId());
++    assertThat(trashBase.getChild("3").exists()).isTrue();
++    releaseFirstDeletion.countDown();
++    deleter.shutdown();
++    assertThat(trashBase.getDirectoryEntries()).isEmpty();
++  }
++
++  @Test
++  public void createFileSystem_linkFailsWithoutPendingTrees_copies() throws Exception {
++    Path source = scratch.file("/workspace/input.txt", "input");
++    treesWithLinks = ImmutableList.of(source);
++
++    Path staged = stage(source, new AsynchronousTreeDeleter(scratch.dir("/trash")));
++
++    assertThat(staged.stat().getNodeId()).isNotEqualTo(source.stat().getNodeId());
++    assertThat(staged.stat().getSize()).isEqualTo(source.stat().getSize());
++  }
++
++  private Path stage(Path source, TreeDeleter treeDeleter) throws Exception {
++    Path sandboxPath = scratch.dir("/sandbox/1");
++    Path sandboxExecRoot = scratch.dir("/sandbox/1/execroot");
++    new HardlinkedSandboxedSpawn(
++            sandboxPath,
++            sandboxExecRoot,
++            ImmutableList.of("/bin/true"),
++            ImmutableMap.of(),
++            new SandboxInputs(
++                ImmutableMap.of(INPUT, source), ImmutableMap.of(), ImmutableMap.of()),
++            SandboxOutputs.create(ImmutableSet.of(), ImmutableSet.of()),
++            /* writableDirs= */ ImmutableSet.of(),
++            treeDeleter,
++            /* sandboxDebugPath= */ null,
++            /* statisticsPath= */ null,
++            /* sandboxDebug= */ false,
++            /* interactiveDebugArguments= */ null,
++            "SomeMnemonic")
++        .createFileSystem();
++    return sandboxExecRoot.getRelative(INPUT);
++  }
++}
+-- 
+2.53.0
+
