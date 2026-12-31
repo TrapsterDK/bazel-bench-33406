@@ -81,7 +81,7 @@ index 0000000..1346a7f
 +    }
 +}
 diff --git a/dotnet/private/tests/runfiles/RunfilesTest.cs b/dotnet/private/tests/runfiles/RunfilesTest.cs
-index f51a18b..12dd27f 100644
+index f51a18b..82e8697 100644
 --- a/dotnet/private/tests/runfiles/RunfilesTest.cs
 +++ b/dotnet/private/tests/runfiles/RunfilesTest.cs
 @@ -1,6 +1,9 @@
@@ -94,7 +94,7 @@ index f51a18b..12dd27f 100644
  
  [TestFixture]
  public sealed class RunfilesTest
-@@ -13,4 +16,50 @@ public sealed class RunfilesTest
+@@ -13,4 +16,54 @@ public sealed class RunfilesTest
          var data = File.ReadAllLines(dataFilePath)[0];
          Assert.AreEqual("SOME CRAZY DATA!", data);
      }
@@ -102,6 +102,8 @@ index f51a18b..12dd27f 100644
 +    [TestCase(true, false)]
 +    [TestCase(false, false)]
 +    [TestCase(false, true)]
++    // Like a launcher that another copied launcher starts.
++    [TestCase(true, true)]
 +    public void LauncherShouldFindRunfilesInDirectory(bool setRunfilesDir, bool staleManifest)
 +    {
 +        var extension = OperatingSystem.IsWindows() ? ".bat" : ".sh";
@@ -120,12 +122,14 @@ index f51a18b..12dd27f 100644
 +
 +        if (staleManifest)
 +        {
-+            // What Bazel writes there, but with the paths of a machine that is gone.
++            // What Bazel writes in and beside the directory, but with the paths of a machine that is gone.
 +            var gone = Path.Combine(root, "gone").Replace('\\', '/');
 +            var entries = Directory.EnumerateFiles(runfiles, "*", SearchOption.AllDirectories)
 +                .Select(file => Path.GetRelativePath(runfiles, file).Replace('\\', '/'))
 +                .Select(path => $"{path} {gone}/{path}");
-+            File.WriteAllText(Path.Combine(tree, "MANIFEST"), string.Join("\n", entries) + "\n");
++            var manifest = string.Join("\n", entries) + "\n";
++            File.WriteAllText(Path.Combine(tree, "MANIFEST"), manifest);
++            File.WriteAllText(tree + "_manifest", manifest);
 +        }
 +
 +        var start = new ProcessStartInfo(copy) { RedirectStandardOutput = true, WorkingDirectory = root };

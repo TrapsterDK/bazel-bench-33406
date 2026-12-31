@@ -22,7 +22,7 @@ use $fix.test
 must_fail 'host/fxr' b test $tests/blazor_wasm:dev_server_runtime_test
 echo "RESULT: dev_server_runtime_test fails without the change"
 if [[ $RUNNER_OS == Windows ]]; then
-  for case in 'True, ?False' 'False, ?False' 'False, ?True'; do
+  for case in 'True, ?False' 'False, ?False' 'False, ?True' 'True, ?True'; do
     must_fail "Failed : .*LauncherShouldFindRunfilesInDirectory\($case\)" b test $tests/runfiles:runfiles_test
   done
   copies

@@ -1,5 +1,5 @@
 diff --git a/dotnet/private/devserver.bat.tpl b/dotnet/private/devserver.bat.tpl
-index bce53a3..a8803eb 100644
+index bce53a3..59035c6 100644
 --- a/dotnet/private/devserver.bat.tpl
 +++ b/dotnet/private/devserver.bat.tpl
 @@ -6,8 +6,8 @@ rem Usage of rlocation function:
@@ -39,15 +39,18 @@ index bce53a3..a8803eb 100644
  set abs_path=
  rem A manifest line is the runfiles path, a space, then the absolute path, which
  rem can contain spaces itself: split at the first space only.
-@@ -46,6 +40,25 @@ if "!abs_path!" equ "" (
+@@ -46,6 +40,28 @@ if "!abs_path!" equ "" (
    echo>&2 ERROR: !runfile_path! not found in runfiles manifest
    exit 1
  )
 +rem The manifest of a launcher that was copied with its runfiles still has the
 +rem old paths. If they are gone, the copied directory is used.
-+if not exist "!abs_path!" if exist "%~f0.runfiles\!runfile_path:/=\!" (
-+  set RUNFILES_DIR=
-+  goto :rlocation_dir
++if not exist "!abs_path!" (
++  if defined RUNFILES_DIR if exist "!RUNFILES_DIR!\!runfile_path:/=\!" goto :rlocation_dir
++  if exist "%~f0.runfiles\!runfile_path:/=\!" (
++    set RUNFILES_DIR=
++    goto :rlocation_dir
++  )
 +)
 +set "%~2=!abs_path!"
 +exit /b 0
@@ -66,7 +69,7 @@ index bce53a3..a8803eb 100644
  exit /b 0
  :rlocation_end
 diff --git a/dotnet/private/launcher.bat.tpl b/dotnet/private/launcher.bat.tpl
-index 8e5a4fc..89c99f9 100644
+index 8e5a4fc..bf2bdd5 100644
 --- a/dotnet/private/launcher.bat.tpl
 +++ b/dotnet/private/launcher.bat.tpl
 @@ -6,8 +6,8 @@ rem Usage of rlocation function:
@@ -106,15 +109,18 @@ index 8e5a4fc..89c99f9 100644
  set abs_path=
  rem A manifest line is the runfiles path, a space, then the absolute path, which
  rem can contain spaces itself: split at the first space only.
-@@ -46,6 +40,25 @@ if "!abs_path!" equ "" (
+@@ -46,6 +40,28 @@ if "!abs_path!" equ "" (
    echo>&2 ERROR: !runfile_path! not found in runfiles manifest
    exit 1
  )
 +rem The manifest of a launcher that was copied with its runfiles still has the
 +rem old paths. If they are gone, the copied directory is used.
-+if not exist "!abs_path!" if exist "%~f0.runfiles\!runfile_path:/=\!" (
-+  set RUNFILES_DIR=
-+  goto :rlocation_dir
++if not exist "!abs_path!" (
++  if defined RUNFILES_DIR if exist "!RUNFILES_DIR!\!runfile_path:/=\!" goto :rlocation_dir
++  if exist "%~f0.runfiles\!runfile_path:/=\!" (
++    set RUNFILES_DIR=
++    goto :rlocation_dir
++  )
 +)
 +set "%~2=!abs_path!"
 +exit /b 0
@@ -133,7 +139,7 @@ index 8e5a4fc..89c99f9 100644
  exit /b 0
  :rlocation_end
 diff --git a/dotnet/private/launcher_netfx.bat.tpl b/dotnet/private/launcher_netfx.bat.tpl
-index 7679b27..afba001 100644
+index 7679b27..1d3db41 100644
 --- a/dotnet/private/launcher_netfx.bat.tpl
 +++ b/dotnet/private/launcher_netfx.bat.tpl
 @@ -6,8 +6,8 @@ rem Usage of rlocation function:
@@ -173,15 +179,18 @@ index 7679b27..afba001 100644
  set abs_path=
  rem A manifest line is the runfiles path, a space, then the absolute path, which
  rem can contain spaces itself: split at the first space only.
-@@ -46,6 +40,25 @@ if "!abs_path!" equ "" (
+@@ -46,6 +40,28 @@ if "!abs_path!" equ "" (
    echo>&2 ERROR: !runfile_path! not found in runfiles manifest
    exit 1
  )
 +rem The manifest of a launcher that was copied with its runfiles still has the
 +rem old paths. If they are gone, the copied directory is used.
-+if not exist "!abs_path!" if exist "%~f0.runfiles\!runfile_path:/=\!" (
-+  set RUNFILES_DIR=
-+  goto :rlocation_dir
++if not exist "!abs_path!" (
++  if defined RUNFILES_DIR if exist "!RUNFILES_DIR!\!runfile_path:/=\!" goto :rlocation_dir
++  if exist "%~f0.runfiles\!runfile_path:/=\!" (
++    set RUNFILES_DIR=
++    goto :rlocation_dir
++  )
 +)
 +set "%~2=!abs_path!"
 +exit /b 0
@@ -200,7 +209,7 @@ index 7679b27..afba001 100644
  exit /b 0
  :rlocation_end
 diff --git a/dotnet/private/nuget_push.bat.tpl b/dotnet/private/nuget_push.bat.tpl
-index 8eb27f8..f688c53 100644
+index 8eb27f8..e3e4964 100644
 --- a/dotnet/private/nuget_push.bat.tpl
 +++ b/dotnet/private/nuget_push.bat.tpl
 @@ -11,8 +11,8 @@ rem Usage of rlocation function:
@@ -240,15 +249,18 @@ index 8eb27f8..f688c53 100644
  set abs_path=
  rem A manifest line is the runfiles path, a space, then the absolute path, which
  rem can contain spaces itself: split at the first space only.
-@@ -51,6 +45,25 @@ if "!abs_path!" equ "" (
+@@ -51,6 +45,28 @@ if "!abs_path!" equ "" (
    echo>&2 ERROR: !runfile_path! not found in runfiles manifest
    exit 1
  )
 +rem The manifest of a launcher that was copied with its runfiles still has the
 +rem old paths. If they are gone, the copied directory is used.
-+if not exist "!abs_path!" if exist "%~f0.runfiles\!runfile_path:/=\!" (
-+  set RUNFILES_DIR=
-+  goto :rlocation_dir
++if not exist "!abs_path!" (
++  if defined RUNFILES_DIR if exist "!RUNFILES_DIR!\!runfile_path:/=\!" goto :rlocation_dir
++  if exist "%~f0.runfiles\!runfile_path:/=\!" (
++    set RUNFILES_DIR=
++    goto :rlocation_dir
++  )
 +)
 +set "%~2=!abs_path!"
 +exit /b 0
@@ -362,7 +374,7 @@ index 0000000..1346a7f
 +    }
 +}
 diff --git a/dotnet/private/tests/runfiles/RunfilesTest.cs b/dotnet/private/tests/runfiles/RunfilesTest.cs
-index f51a18b..12dd27f 100644
+index f51a18b..82e8697 100644
 --- a/dotnet/private/tests/runfiles/RunfilesTest.cs
 +++ b/dotnet/private/tests/runfiles/RunfilesTest.cs
 @@ -1,6 +1,9 @@
@@ -375,7 +387,7 @@ index f51a18b..12dd27f 100644
  
  [TestFixture]
  public sealed class RunfilesTest
-@@ -13,4 +16,50 @@ public sealed class RunfilesTest
+@@ -13,4 +16,54 @@ public sealed class RunfilesTest
          var data = File.ReadAllLines(dataFilePath)[0];
          Assert.AreEqual("SOME CRAZY DATA!", data);
      }
@@ -383,6 +395,8 @@ index f51a18b..12dd27f 100644
 +    [TestCase(true, false)]
 +    [TestCase(false, false)]
 +    [TestCase(false, true)]
++    // Like a launcher that another copied launcher starts.
++    [TestCase(true, true)]
 +    public void LauncherShouldFindRunfilesInDirectory(bool setRunfilesDir, bool staleManifest)
 +    {
 +        var extension = OperatingSystem.IsWindows() ? ".bat" : ".sh";
@@ -401,12 +415,14 @@ index f51a18b..12dd27f 100644
 +
 +        if (staleManifest)
 +        {
-+            // What Bazel writes there, but with the paths of a machine that is gone.
++            // What Bazel writes in and beside the directory, but with the paths of a machine that is gone.
 +            var gone = Path.Combine(root, "gone").Replace('\\', '/');
 +            var entries = Directory.EnumerateFiles(runfiles, "*", SearchOption.AllDirectories)
 +                .Select(file => Path.GetRelativePath(runfiles, file).Replace('\\', '/'))
 +                .Select(path => $"{path} {gone}/{path}");
-+            File.WriteAllText(Path.Combine(tree, "MANIFEST"), string.Join("\n", entries) + "\n");
++            var manifest = string.Join("\n", entries) + "\n";
++            File.WriteAllText(Path.Combine(tree, "MANIFEST"), manifest);
++            File.WriteAllText(tree + "_manifest", manifest);
 +        }
 +
 +        var start = new ProcessStartInfo(copy) { RedirectStandardOutput = true, WorkingDirectory = root };
@@ -427,7 +443,7 @@ index f51a18b..12dd27f 100644
 +    }
  }
 diff --git a/dotnet/private/tool_launcher.bat.tpl b/dotnet/private/tool_launcher.bat.tpl
-index 5a4d6f4..50ed2cf 100644
+index 5a4d6f4..4ddc843 100644
 --- a/dotnet/private/tool_launcher.bat.tpl
 +++ b/dotnet/private/tool_launcher.bat.tpl
 @@ -6,8 +6,8 @@ rem Usage of rlocation function:
@@ -467,15 +483,18 @@ index 5a4d6f4..50ed2cf 100644
  set abs_path=
  rem A manifest line is the runfiles path, a space, then the absolute path, which
  rem can contain spaces itself: split at the first space only.
-@@ -46,6 +40,25 @@ if "!abs_path!" equ "" (
+@@ -46,6 +40,28 @@ if "!abs_path!" equ "" (
    echo>&2 ERROR: !runfile_path! not found in runfiles manifest
    exit 1
  )
 +rem The manifest of a launcher that was copied with its runfiles still has the
 +rem old paths. If they are gone, the copied directory is used.
-+if not exist "!abs_path!" if exist "%~f0.runfiles\!runfile_path:/=\!" (
-+  set RUNFILES_DIR=
-+  goto :rlocation_dir
++if not exist "!abs_path!" (
++  if defined RUNFILES_DIR if exist "!RUNFILES_DIR!\!runfile_path:/=\!" goto :rlocation_dir
++  if exist "%~f0.runfiles\!runfile_path:/=\!" (
++    set RUNFILES_DIR=
++    goto :rlocation_dir
++  )
 +)
 +set "%~2=!abs_path!"
 +exit /b 0

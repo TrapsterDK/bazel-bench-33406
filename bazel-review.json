@@ -1,9 +1,16 @@
 [
- {
-  "name": "gazelle cel-go embed, ubuntu-24.04",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-cel-go-embed",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "dotnet-launcher-runfiles Windows",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-runfiles",
+    "os": "windows-2022"
+  },
+  {
+    "name": "dotnet-launcher-runfiles Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-runfiles",
+    "os": "ubuntu-24.04"
+  }
 ]
