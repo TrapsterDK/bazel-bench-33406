@@ -7,7 +7,11 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   cd examples/gem
   echo "$ruby" >.ruby-version
   must_pass b coverage //spec:add //spec:plain
-  must_fail 'no report' report
+  if [[ $RUNNER_OS == Windows ]]; then
+    must_pass report # without a sandbox the report of the test stays in place
+  else
+    must_fail 'no report' report
+  fi
 
   use split-coverage-postprocessing
   cd examples/gem

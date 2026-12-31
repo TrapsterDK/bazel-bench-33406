@@ -1,9 +1,16 @@
 [
   {
-    "name": "rules_go wasm constraints of platforms, base and patch, linux",
-    "repo": "bazel-contrib/rules_go",
-    "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-    "script": "rules-go-wasm-platform-constraints",
-    "os": "ubuntu-24.04"
+    "name": "rules_ruby launcher without a manifest, details, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-launcher-debug",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby split coverage, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-coverage",
+    "os": "windows-2022"
   }
 ]
