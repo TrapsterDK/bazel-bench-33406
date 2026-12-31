@@ -10,8 +10,9 @@ flags=(--noannounce_rc --lockfile_mode=off --nocache_test_results --test_output=
 if [[ $RUNNER_OS == Windows ]]; then
   startup=(--output_base=D:/b --windows_enable_symlinks)
   patches=$(cygpath -m "$patches")
-  # The preset turns it off, and Bazel 7 looks for collect_coverage.sh there on Windows.
-  flags+=(--enable_runfiles --legacy_external_runfiles)
+  # Bazel cannot start a test with coverage on Windows before 8.5.0 (bazelbuild/bazel#26927).
+  export USE_BAZEL_VERSION=8.9.0
+  flags+=(--enable_runfiles)
 fi
 # For Bazel's telemetry-collecting dependencies of rules_ts, and for e2e/coverage/test.sh.
 export DO_NOT_TRACK=1
@@ -36,6 +37,7 @@ must_pass() {
   echo "--- must pass: $*"
   "$@" >"$log" 2>&1 || { tail -n 150 "$log"; echo "WRONG: failed"; exit 1; }
   tail -n 6 "$log"
+  echo "RESULT passed as expected: $*"
 }
 
 must_fail() {
@@ -44,6 +46,7 @@ must_fail() {
   echo "--- must fail with '$pattern': $*"
   if "$@" >"$log" 2>&1; then tail -n 60 "$log"; echo "WRONG: passed"; exit 1; fi
   grep -E -m 5 -e "$pattern" "$log" || { tail -n 150 "$log"; echo "WRONG: other failure"; exit 1; }
+  echo "RESULT failed as expected: $*"
 }
 
 ts_workspace() {
@@ -146,6 +149,9 @@ if [[ $RUNNER_OS != Windows ]]; then
   use coverage-source-maps.test
   must_fail "expected 'FN:3,sourceMapCovered'" coverage //js/private/test/coverage:source_map
   must_fail "expected 'SF:js/private/test/coverage/multi_line.ts'" coverage //js/private/test/coverage:multi_line
+  must_fail "expected 'SF:js/private/test/coverage/downleveled.ts'" coverage //js/private/test/coverage:downleveled
+  must_fail "expected 'SF:js/private/test/coverage/shared_line.ts'" coverage //js/private/test/coverage:shared_line
+  must_fail "expected 'SF:js/private/test/coverage/hoisted.ts'" coverage //js/private/test/coverage:hoisted
 fi
 
 use
@@ -197,4 +203,4 @@ for change in coverage-source-maps coverage-real-paths-stacked; do
     must_pass ./test.sh
   fi
 done
-echo "ALL OK"
+echo "RESULT ALL OK"
