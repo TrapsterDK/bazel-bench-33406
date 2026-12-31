@@ -25,10 +25,10 @@ index ca87f5d0..e7510661 100644
  ### Include/exclude filters
  
 diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-index 6de69068..ff806f5c 100644
+index 6de69068..82390e42 100644
 --- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
 +++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-@@ -142,4 +142,133 @@ class AstUsedJarFinder(
+@@ -142,4 +142,134 @@ class AstUsedJarFinder(
      }
      jars.toMap
    }
@@ -76,7 +76,8 @@ index 6de69068..ff806f5c 100644
 +
 +    def recordAnnotation(annotation: AnnotationInfo): Unit = {
 +      recordType(annotation.atp, annotation.pos)
-+      annotation.scalaArgs.foreach(named.traverse)
++      // For named and default arguments, scalaArgs can hold only references to local values.
++      named.traverse(annotation.original)
 +      annotation.javaArgs.values.foreach(recordAnnotationArg(_, annotation.pos))
 +    }
 +

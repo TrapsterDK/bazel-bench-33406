@@ -161,7 +161,7 @@ index 9523d3c3..2945c28a 100644
    unusedDepsMode: AnalyzerMode,
    strictDepsMode: AnalyzerMode,
 diff --git a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
-index 6404e552..ef496a88 100644
+index 6404e552..d175bda5 100644
 --- a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
 +++ b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
 @@ -57,8 +57,11 @@ class AstUsedJarFinderTest extends AnyFunSuite {
@@ -192,7 +192,7 @@ index 6404e552..ef496a88 100644
                )
              )
          )
-@@ -810,6 +814,176 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+@@ -810,6 +814,181 @@ class AstUsedJarFinderTest extends AnyFunSuite {
      }
    }
  
@@ -323,7 +323,7 @@ index 6404e552..ef496a88 100644
 +      }
 +    }
 +
-+    test("strict deps include the names that scalac keeps only in the resolved type") {
++    test("strict deps include the names that scalac moves out of the typed tree") {
 +      withSandbox { sandbox =>
 +        sandbox.compileWithoutAnalyzer(
 +          """
@@ -334,6 +334,8 @@ index 6404e552..ef496a88 100644
 +            |class LambdaResult[A, B]
 +            |class LambdaArgument
 +            |object Singleton
++            |class Annotation(name: String, value: Class[_]) extends scala.annotation.StaticAnnotation
++            |class AnnotationArgument
 +            |class ValueType
 +            |object Values { val value: ValueType = new ValueType }
 +            |""".stripMargin
@@ -343,6 +345,7 @@ index 6404e552..ef496a88 100644
 +            """
 +              |import library._
 +              |
++              |@Annotation(value = classOf[AnnotationArgument], name = "")
 +              |class User {
 +              |  def bound(value: Class[_ <: Bound]): Int = 1
 +              |  def refinement(value: { def method(i: Int): MethodResult }): Int = 1
@@ -358,7 +361,9 @@ index 6404e552..ef496a88 100644
 +            "library/MethodResult",
 +            "library/LambdaResult",
 +            "library/LambdaArgument",
-+            "library/Singleton"
++            "library/Singleton",
++            "library/Annotation",
++            "library/AnnotationArgument"
 +          ),
 +          unreportedDeps = List("library/ValueType")
 +        )
