@@ -1,9 +1,9 @@
 [
- {
-  "name": "rules_haskell haskell_test with Bazel 9, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-coverage-bash-runfiles",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_haskell GHC libdir, only the changed tests, linux",
+    "repo": "tweag/rules_haskell",
+    "base": "4a7c826a71e62169504426aece2486c47363430b",
+    "script": "rules-haskell-relative-ghc-libdir-tests",
+    "os": "ubuntu-24.04"
+  }
 ]
