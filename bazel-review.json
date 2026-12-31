@@ -1,4 +1,4 @@
 [
- {"name": "genquery scope, related tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-related-tests", "os": "ubuntu-22.04"},
- {"name": "genquery scope, tests, windows", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "genquery-related-tests", "os": "windows-2022"}
+ {"name": "worker staging tests, windows", "repo": "TrapsterDK/bazel", "base": "888d03703324a7f37c0eff63dafba115efb849f3", "script": "worker-staging-tests", "os": "windows-2022"},
+ {"name": "worker staging tests, macos", "repo": "TrapsterDK/bazel", "base": "888d03703324a7f37c0eff63dafba115efb849f3", "script": "worker-staging-tests", "os": "macos-15"}
 ]
