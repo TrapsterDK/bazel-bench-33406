@@ -1,0 +1,64 @@
+diff --git a/dotnet/private/BUILD.bazel b/dotnet/private/BUILD.bazel
+index b6c7828..6146a21 100644
+--- a/dotnet/private/BUILD.bazel
++++ b/dotnet/private/BUILD.bazel
+@@ -216,18 +216,6 @@ filegroup(
+     }.items()
+ ]
+ 
+-# The pack with `blazor.webassembly.js`. From .NET 11 the application's own
+-# Microsoft.AspNetCore.Components.WebAssembly package has that script.
+-alias(
+-    name = "wasm_starter_assets",
+-    actual = select({
+-        "//dotnet:tfm_net10.0": ":internal_assets",
+-        "//conditions:default": ":no_pack",
+-    }),
+-    tags = ["manual"],
+-    visibility = ["//dotnet:__subpackages__"],
+-)
+-
+ # The Blazor scripts of a web application. Before .NET 10 the ASP.NET Core
+ # runtime serves them itself.
+ alias(
+diff --git a/dotnet/private/rules/blazor/common.bzl b/dotnet/private/rules/blazor/common.bzl
+index 74e7686..1fb3d50 100644
+--- a/dotnet/private/rules/blazor/common.bzl
++++ b/dotnet/private/rules/blazor/common.bzl
+@@ -393,7 +393,7 @@ ASSEMBLE_ATTRS = dicts.add(STATIC_WEB_ASSETS_ATTRS, {
+     ),
+     # Where the starter script comes from before .NET 11.
+     "_internal_assets": attr.label(
+-        default = "//dotnet/private:wasm_starter_assets",
++        default = "//dotnet/private:internal_assets",
+         allow_files = True,
+         cfg = wasm_pack_transition,
+     ),
+diff --git a/dotnet/private/rules/common/binary.bzl b/dotnet/private/rules/common/binary.bzl
+index 876899b..b49141d 100644
+--- a/dotnet/private/rules/common/binary.bzl
++++ b/dotnet/private/rules/common/binary.bzl
+@@ -272,20 +272,19 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
+         A pair of the `StaticWebAssetsInfo` and the staged files, as structs of
+         a `file` and the `publish_path` it takes inside a publish directory.
+     """
+-    static_web_assets_info = collect_static_web_assets(
++    static_web_assets_info = _add_web_framework_scripts(ctx, collect_static_web_assets(
+         label = ctx.label,
+         assembly_name = assembly_name,
+         files = ctx.files.static_web_assets,
+         deps = ctx.attr.deps,
+         is_application = True,
+         generated = generated_assets,
+-    )
++    ))
+     static_web_assets = plan_static_web_assets(
+         ctx.actions,
+         label = ctx.label,
+         out_dir = out_dir,
+-        # As in MSBuild, a target that depends on this one does not get the scripts.
+-        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info),
++        assets_info = static_web_assets_info,
+     )
+     if not static_web_assets:
+         return (static_web_assets_info, [])

@@ -1,11 +1,23 @@
 diff --git a/dotnet/private/BUILD.bazel b/dotnet/private/BUILD.bazel
-index 57136ae..6146a21 100644
+index 57136ae..b6c7828 100644
 --- a/dotnet/private/BUILD.bazel
 +++ b/dotnet/private/BUILD.bazel
-@@ -216,6 +216,20 @@ filegroup(
+@@ -216,6 +216,32 @@ filegroup(
      }.items()
  ]
  
++# The pack with `blazor.webassembly.js`. From .NET 11 the application's own
++# Microsoft.AspNetCore.Components.WebAssembly package has that script.
++alias(
++    name = "wasm_starter_assets",
++    actual = select({
++        "//dotnet:tfm_net10.0": ":internal_assets",
++        "//conditions:default": ":no_pack",
++    }),
++    tags = ["manual"],
++    visibility = ["//dotnet:__subpackages__"],
++)
++
 +# The Blazor scripts of a web application. Before .NET 10 the ASP.NET Core
 +# runtime serves them itself.
 +alias(
@@ -23,6 +35,19 @@ index 57136ae..6146a21 100644
  # The tools that run on the SDK's runtime, whatever the framework, so from its
  # own band, as the SDK bundles them.
  [
+diff --git a/dotnet/private/rules/blazor/common.bzl b/dotnet/private/rules/blazor/common.bzl
+index 1fb3d50..74e7686 100644
+--- a/dotnet/private/rules/blazor/common.bzl
++++ b/dotnet/private/rules/blazor/common.bzl
+@@ -393,7 +393,7 @@ ASSEMBLE_ATTRS = dicts.add(STATIC_WEB_ASSETS_ATTRS, {
+     ),
+     # Where the starter script comes from before .NET 11.
+     "_internal_assets": attr.label(
+-        default = "//dotnet/private:internal_assets",
++        default = "//dotnet/private:wasm_starter_assets",
+         allow_files = True,
+         cfg = wasm_pack_transition,
+     ),
 diff --git a/dotnet/private/rules/common/attrs.bzl b/dotnet/private/rules/common/attrs.bzl
 index b7a4cbf..3deff80 100644
 --- a/dotnet/private/rules/common/attrs.bzl
@@ -57,7 +82,7 @@ index b7a4cbf..3deff80 100644
  
  # These are attributes that are common across all the binary/library/test F# rules
 diff --git a/dotnet/private/rules/common/binary.bzl b/dotnet/private/rules/common/binary.bzl
-index c5a5735..b49141d 100644
+index c5a5735..876899b 100644
 --- a/dotnet/private/rules/common/binary.bzl
 +++ b/dotnet/private/rules/common/binary.bzl
 @@ -18,7 +18,7 @@ load(
@@ -90,23 +115,16 @@ index c5a5735..b49141d 100644
  def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
      """Lays out the servable tree next to the binary, so `bazel run` serves what a publish would.
  
-@@ -258,14 +272,14 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
-         A pair of the `StaticWebAssetsInfo` and the staged files, as structs of
-         a `file` and the `publish_path` it takes inside a publish directory.
-     """
--    static_web_assets_info = collect_static_web_assets(
-+    static_web_assets_info = _add_web_framework_scripts(ctx, collect_static_web_assets(
-         label = ctx.label,
-         assembly_name = assembly_name,
-         files = ctx.files.static_web_assets,
-         deps = ctx.attr.deps,
-         is_application = True,
-         generated = generated_assets,
--    )
-+    ))
-     static_web_assets = plan_static_web_assets(
+@@ -270,7 +284,8 @@ def _stage_static_web_assets(ctx, out_dir, assembly_name, generated_assets):
          ctx.actions,
          label = ctx.label,
+         out_dir = out_dir,
+-        assets_info = static_web_assets_info,
++        # As in MSBuild, a target that depends on this one does not get the scripts.
++        assets_info = _add_web_framework_scripts(ctx, static_web_assets_info),
+     )
+     if not static_web_assets:
+         return (static_web_assets_info, [])
 diff --git a/dotnet/private/sdk/README.md b/dotnet/private/sdk/README.md
 index 136400a..44bdf03 100644
 --- a/dotnet/private/sdk/README.md
@@ -349,3 +367,80 @@ index 0000000..29eca13
 +++ b/dotnet/private/tests/static_web_assets/scripts/staticwebassets/_framework/blazor.web.js
 @@ -0,0 +1 @@
 +// from the package
+diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/App.cs b/dotnet/private/tests/static_web_assets/two_frameworks/App.cs
+new file mode 100644
+index 0000000..8a1ec5f
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/two_frameworks/App.cs
+@@ -0,0 +1,6 @@
++internal static class App
++{
++    private static void Main()
++    {
++    }
++}
+diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/BUILD.bazel b/dotnet/private/tests/static_web_assets/two_frameworks/BUILD.bazel
+new file mode 100644
+index 0000000..cef1bc7
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/two_frameworks/BUILD.bazel
+@@ -0,0 +1,28 @@
++load("//dotnet:defs.bzl", "csharp_binary", "csharp_test")
++
++# The Blazor scripts of the two frameworks differ.
++[
++    csharp_binary(
++        name = name,
++        srcs = [
++            "App.cs",
++            "Page.razor",
++        ],
++        project_sdk = "web",
++        target_frameworks = [tfm],
++    )
++    for (name, tfm) in {
++        "app10": "net10.0",
++        "app11": "net11.0",
++    }.items()
++]
++
++csharp_test(
++    name = "two_frameworks",
++    srcs = ["Program.cs"],
++    target_frameworks = ["net11.0"],
++    deps = [
++        ":app10",
++        ":app11",
++    ],
++)
+diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/Page.razor b/dotnet/private/tests/static_web_assets/two_frameworks/Page.razor
+new file mode 100644
+index 0000000..738b08a
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/two_frameworks/Page.razor
+@@ -0,0 +1 @@
++<h1>a page</h1>
+diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/Program.cs b/dotnet/private/tests/static_web_assets/two_frameworks/Program.cs
+new file mode 100644
+index 0000000..2c847a2
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/two_frameworks/Program.cs
+@@ -0,0 +1,18 @@
++using System;
++using System.IO;
++
++// Only the application that has the `.razor` files serves the Blazor scripts.
++public static class Program
++{
++    public static int Main()
++    {
++        var framework = Path.Combine(AppContext.BaseDirectory, "wwwroot", "_framework");
++        if (Directory.Exists(framework))
++        {
++            Console.Error.WriteLine($"{framework} exists");
++            return 1;
++        }
++
++        return 0;
++    }
++}

@@ -1,37 +1,9 @@
 [
- {
-  "name": "rules_py extras without dependency groups, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py pytest config above the runfiles, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-pytest-config",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py pytest config above the runfiles, windows-2022",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-pytest-config",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_py machine paths in native sdists, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-native-sdist-paths",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py machine paths in native sdists, macos-15",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-native-sdist-paths",
-  "os": "macos-15"
- }
+  {
+    "name": "dotnet-web-framework-assets Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-web-framework-assets",
+    "os": "ubuntu-24.04"
+  }
 ]
