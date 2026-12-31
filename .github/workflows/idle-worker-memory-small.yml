@@ -1,0 +1,97 @@
+# Compares what a small local action costs with and without fix.patch.
+# A push that changes 34078.patch or small.py starts a run.
+name: idle-worker-memory-small
+
+on:
+  push:
+    branches: [platform-runs]
+    paths:
+      - bazel-review/idle-worker-memory-fix/34078.patch
+      - bazel-review/idle-worker-memory-fix/small.py
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # First, because it fails at once if the binaries have expired.
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+          run-id: 52913422559
+          github-token: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          path: check
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: 0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e
+          path: bazel
+          persist-credentials: false
+      - name: Build the missing binary
+        working-directory: bazel
+        run: |
+          git apply --verbose ../check/bazel-review/idle-worker-memory-fix/34078.patch
+          bazel build -c opt --curses=no --show_progress_rate_limit=60 //src:bazel
+          cp bazel-bin/src/bazel "$RUNNER_TEMP/binaries/34078"
+          cd "$RUNNER_TEMP/binaries"
+          sha256sum master 34078 fix
+          if cmp -s master 34078 || cmp -s 34078 fix; then echo "two binaries are the same"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: three-binaries
+          path: ${{ runner.temp }}/binaries
+          retention-days: 3
+
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04
+    # small.py stops by itself after about 20 minutes.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: three-binaries
+          path: ${{ runner.temp }}/binaries
+      - name: Measure
+        run: |
+          chmod +x "$RUNNER_TEMP"/binaries/*
+          lscpu | grep 'Model name'
+          python3 bazel-review/idle-worker-memory-fix/small.py measure "$RUNNER_TEMP/binaries" "$RUNNER_TEMP/out" ${{ matrix.runner }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: rounds-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out/rounds.json
+
+  summary:
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rounds-*
+          path: rounds
+      - name: Table
+        run: |
+          set -o pipefail
+          python3 bazel-review/idle-worker-memory-fix/small.py summary rounds/*/rounds.json | tee -a "$GITHUB_STEP_SUMMARY"

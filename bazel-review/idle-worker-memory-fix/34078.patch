@@ -1,0 +1,343 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/shell/JavaSubprocessFactory.java b/src/main/java/com/google/devtools/build/lib/shell/JavaSubprocessFactory.java
+index a7930308bf9..c33049e67b2 100644
+--- a/src/main/java/com/google/devtools/build/lib/shell/JavaSubprocessFactory.java
++++ b/src/main/java/com/google/devtools/build/lib/shell/JavaSubprocessFactory.java
+@@ -27,6 +27,7 @@ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+ import java.lang.ProcessBuilder.Redirect;
++import java.time.Duration;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.ExecutionException;
+ import java.util.concurrent.ExecutorService;
+@@ -56,6 +57,24 @@ public class JavaSubprocessFactory implements SubprocessFactory {
+       return true;
+     }
+ 
++    @Override
++    public void destroyAndWait(Duration gracePeriod) {
++      // Process.destroy() also flushes and closes stdin, so it blocks if the process doesn't read
++      // its input. Hence the timer starts first, and it kills through the ProcessHandle, which
++      // doesn't touch the streams.
++      var _ =
++          process
++              .onExit()
++              .orTimeout(gracePeriod.toNanos(), TimeUnit.NANOSECONDS)
++              .exceptionally(
++                  e -> {
++                    process.toHandle().destroyForcibly();
++                    return process;
++                  });
++      process.destroy();
++      waitForUninterruptibly();
++    }
++
+     @Override
+     public int exitValue() {
+       return process.exitValue();
+diff --git a/src/main/java/com/google/devtools/build/lib/shell/Subprocess.java b/src/main/java/com/google/devtools/build/lib/shell/Subprocess.java
+index b3a4a4b1339..4798378a49a 100644
+--- a/src/main/java/com/google/devtools/build/lib/shell/Subprocess.java
++++ b/src/main/java/com/google/devtools/build/lib/shell/Subprocess.java
+@@ -17,6 +17,7 @@ package com.google.devtools.build.lib.shell;
+ import java.io.Closeable;
+ import java.io.InputStream;
+ import java.io.OutputStream;
++import java.time.Duration;
+ import javax.annotation.Nullable;
+ 
+ /** A process started by Bazel. */
+@@ -107,4 +108,12 @@ public interface Subprocess extends Closeable {
+     destroy();
+     waitForUninterruptibly();
+   }
++
++  /**
++   * Like {@link #destroyAndWait()}, but if the subprocess can ignore {@link #destroy()} and hasn't
++   * ended after {@code gracePeriod}, kills it in a way that it can't ignore.
++   */
++  default void destroyAndWait(Duration gracePeriod) {
++    destroyAndWait();
++  }
+ }
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/SingleplexWorker.java b/src/main/java/com/google/devtools/build/lib/worker/SingleplexWorker.java
+index 233a1d9441e..b0ba9eb5ebb 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/SingleplexWorker.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/SingleplexWorker.java
+@@ -216,7 +216,7 @@ class SingleplexWorker extends Worker {
+     }
+     if (process != null) {
+       wasDestroyed = true;
+-      process.destroyAndWait();
++      process.destroyAndWait(TERMINATION_GRACE_PERIOD);
+     }
+     if (cgroupFactory != null) {
+       cgroupFactory.remove(workerId);
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/Worker.java b/src/main/java/com/google/devtools/build/lib/worker/Worker.java
+index 2709da26d1a..7846b960ed2 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/Worker.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/Worker.java
+@@ -25,6 +25,7 @@ import com.google.devtools.build.lib.vfs.PathFragment;
+ import com.google.devtools.build.lib.worker.WorkerProtocol.WorkRequest;
+ import com.google.devtools.build.lib.worker.WorkerProtocol.WorkResponse;
+ import java.io.IOException;
++import java.time.Duration;
+ import java.util.Optional;
+ import java.util.Set;
+ import java.util.SortedMap;
+@@ -36,6 +37,13 @@ import javax.annotation.Nullable;
+  */
+ public abstract class Worker {
+ 
++  /**
++   * How long a worker process may take to end by itself before it is killed. Locks are held in the
++   * meantime that the {@code ResourceManager} can need for any action, so without a limit, a process
++   * that doesn't end would keep all local actions from starting.
++   */
++  static final Duration TERMINATION_GRACE_PERIOD = Duration.ofSeconds(10);
++
+   /** An unique identifier of the work process. */
+   protected final WorkerKey workerKey;
+ 
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexer.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexer.java
+index 40024479356..c4fee0d9a90 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexer.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerMultiplexer.java
+@@ -313,21 +313,11 @@ public class WorkerMultiplexer {
+   }
+ 
+   /**
+-   * Destroys the worker subprocess. This might block forever if the subprocess refuses to die. It
+-   * is safe to call this multiple times.
++   * Destroys the worker subprocess and waits for its end. It is safe to call this multiple times.
+    */
+   private synchronized void destroyProcess() {
+-    boolean wasInterrupted = false;
+     try {
+-      this.process.destroy();
+-      while (true) {
+-        try {
+-          this.process.waitFor();
+-          return;
+-        } catch (InterruptedException ie) {
+-          wasInterrupted = true;
+-        }
+-      }
++      this.process.destroyAndWait(Worker.TERMINATION_GRACE_PERIOD);
+     } finally {
+       if (shutdownHook != null) {
+         try {
+@@ -350,10 +340,6 @@ public class WorkerMultiplexer {
+       for (Semaphore semaphore : responseChecker.values()) {
+         semaphore.release();
+       }
+-      // Read this for detailed explanation: http://www.ibm.com/developerworks/library/j-jtp05236/
+-      if (wasInterrupted) {
+-        Thread.currentThread().interrupt(); // preserve interrupted status
+-      }
+     }
+   }
+ 
+diff --git a/src/test/java/com/google/devtools/build/lib/shell/BUILD b/src/test/java/com/google/devtools/build/lib/shell/BUILD
+index 98a337bd94c..27773b431ef 100644
+--- a/src/test/java/com/google/devtools/build/lib/shell/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/shell/BUILD
+@@ -310,6 +310,7 @@ java_test(
+     deps = [
+         "//src/main/java/com/google/devtools/build/lib/shell",
+         "//src/main/java/com/google/devtools/build/lib/util:os",
++        "//src/test/java/com/google/devtools/build/lib/testutil:TestUtils",
+         "//third_party:guava",
+         "//third_party:junit4",
+         "//third_party:truth",
+diff --git a/src/test/java/com/google/devtools/build/lib/shell/JavaSubprocessFactoryTest.java b/src/test/java/com/google/devtools/build/lib/shell/JavaSubprocessFactoryTest.java
+index 5f39e240183..943139cb7a9 100644
+--- a/src/test/java/com/google/devtools/build/lib/shell/JavaSubprocessFactoryTest.java
++++ b/src/test/java/com/google/devtools/build/lib/shell/JavaSubprocessFactoryTest.java
+@@ -20,8 +20,11 @@ import static com.google.common.truth.Truth.assertThat;
+ 
+ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableMap;
++import com.google.devtools.build.lib.testutil.TestUtils;
+ import com.google.devtools.build.lib.util.OS;
++import java.io.IOException;
+ import java.nio.file.Path;
++import java.time.Duration;
+ import java.util.concurrent.ExecutorService;
+ import java.util.concurrent.Executors;
+ import jdk.jfr.Recording;
+@@ -86,4 +89,65 @@ public class JavaSubprocessFactoryTest {
+             .collect(onlyElement());
+     assertThat(forkThread.isDaemon()).isTrue();
+   }
++
++  @Test
++  public void destroyAndWait_processIgnoresSignal_isKilledAfterGracePeriod() throws Exception {
++    try (Subprocess process =
++        start("trap '' TERM; echo ready; while :; do /bin/sleep 0.1; done")) {
++      assertThat(process.getInputStream().read()).isEqualTo('r');
++
++      process.destroyAndWait(Duration.ofMillis(500));
++
++      assertThat(process.isAlive()).isFalse();
++      assertThat(process.exitValue()).isEqualTo(128 + 9);
++    }
++  }
++
++  @Test
++  public void destroyAndWait_processEndsByItself_isNotKilled() throws Exception {
++    try (Subprocess process =
++        start("trap 'exit 3' TERM; echo ready; while :; do /bin/sleep 0.1; done")) {
++      assertThat(process.getInputStream().read()).isEqualTo('r');
++
++      process.destroyAndWait(Duration.ofDays(1));
++
++      assertThat(process.exitValue()).isEqualTo(3);
++    }
++  }
++
++  @Test
++  public void destroyAndWait_processIgnoresSignalAndInput_isKilledAfterGracePeriod()
++      throws Exception {
++    try (Subprocess process =
++        start(
++            "trap '' TERM; head -c 1 >/dev/null; echo ready; while :; do /bin/sleep 0.1; done")) {
++      // Far more than a pipe holds, so this write is blocked once the process has read one byte.
++      Thread writer =
++          new Thread(
++              () -> {
++                try {
++                  process.getOutputStream().write(new byte[16 << 20]);
++                } catch (IOException e) {
++                  // Expected when the process is killed.
++                }
++              });
++      writer.setDaemon(true);
++      writer.start();
++      assertThat(process.getInputStream().read()).isEqualTo('r');
++
++      Thread destroyer = new Thread(() -> process.destroyAndWait(Duration.ofMillis(500)));
++      destroyer.setDaemon(true);
++      destroyer.start();
++      destroyer.join(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++
++      assertThat(destroyer.isAlive()).isFalse();
++      assertThat(process.exitValue()).isEqualTo(128 + 9);
++    }
++  }
++
++  private static Subprocess start(String script) throws IOException {
++    return new SubprocessBuilder(ImmutableMap.of(), JavaSubprocessFactory.INSTANCE)
++        .setArgv(ImmutableList.of("/bin/sh", "-c", script))
++        .start();
++  }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerMultiplexerTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerMultiplexerTest.java
+index f347c60e73a..2e5e89f84a1 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerMultiplexerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerMultiplexerTest.java
+@@ -32,6 +32,8 @@ import java.io.OutputStream;
+ import java.io.PipedInputStream;
+ import java.io.PipedOutputStream;
+ import java.lang.Thread.State;
++import java.time.Duration;
++import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.ExecutionException;
+ import java.util.concurrent.Executor;
+ import java.util.concurrent.Executors;
+@@ -246,4 +248,36 @@ public class WorkerMultiplexerTest {
+     multiplexer.destroyMultiplexer();
+     assertThat(workDir.exists()).isFalse();
+   }
++
++  @Test
++  public void destroyMultiplexer_processThatDoesNotEndByItself_isKilled() throws Exception {
++    WorkerKey workerKey = WorkerTestUtils.createWorkerKey(fileSystem, "test5", true, "fakeBinary");
++    WorkerMultiplexer multiplexer = WorkerMultiplexerManager.getInstance(workerKey, logPath);
++    CountDownLatch killed = new CountDownLatch(1);
++    PipedInputStream serverInputStream = new PipedInputStream();
++    try (var _ = new PipedOutputStream(serverInputStream)) {
++      multiplexer.setProcessFactory(
++          params ->
++              new FakeSubprocess(serverInputStream) {
++                @Override
++                public void waitFor() throws InterruptedException {
++                  killed.await();
++                }
++
++                @Override
++                public void destroyAndWait(Duration gracePeriod) {
++                  destroy();
++                  killed.countDown();
++                }
++              });
++      multiplexer.createProcess(workerKey.getExecRoot(), ImmutableMap.of());
++
++      Thread thread = new Thread(multiplexer::destroyMultiplexer);
++      thread.setDaemon(true);
++      thread.start();
++      thread.join(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++
++      assertThat(thread.isAlive()).isFalse();
++    }
++  }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerTest.java
+index 30d34f49489..6093ad7a7ab 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerTest.java
+@@ -42,6 +42,8 @@ import java.io.ByteArrayOutputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
++import java.time.Duration;
++import java.util.concurrent.atomic.AtomicReference;
+ import org.junit.After;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -71,13 +73,17 @@ public final class WorkerTest {
+ 
+   private TestWorker createTestWorker(byte[] outputStreamBytes, WorkerProtocolFormat protocolFormat)
+       throws IOException, InterruptedException, UserExecException {
++    return createTestWorker(new FakeSubprocess(outputStreamBytes), protocolFormat);
++  }
++
++  private TestWorker createTestWorker(
++      FakeSubprocess fakeSubprocess, WorkerProtocolFormat protocolFormat)
++      throws IOException, InterruptedException, UserExecException {
+     Preconditions.checkState(
+         workerForCleanup == null, "createTestWorker can only be called once per test");
+ 
+     WorkerKey key = WorkerTestUtils.createWorkerKey(protocolFormat, fs);
+ 
+-    FakeSubprocess fakeSubprocess = new FakeSubprocess(outputStreamBytes);
+-
+     Path workerBaseDir = fs.getPath("/outputbase/bazel-workers");
+     int workerId = 1;
+     Path logFile = workerBaseDir.getRelative("test-log-file.log");
+@@ -199,6 +205,25 @@ public final class WorkerTest {
+     assertThrows(IOException.class, () -> testWorker.putRequest(WorkRequest.getDefaultInstance()));
+   }
+ 
++  @Test
++  public void testDestroy_limitsWaitForEndOfProcess() throws Exception {
++    AtomicReference<Duration> limit = new AtomicReference<>();
++    TestWorker testWorker =
++        createTestWorker(
++            new FakeSubprocess(new byte[0]) {
++              @Override
++              public void destroyAndWait(Duration gracePeriod) {
++                limit.set(gracePeriod);
++                super.destroyAndWait(gracePeriod);
++              }
++            },
++            PROTO);
++
++    testWorker.destroy();
++
++    assertThat(limit.get()).isEqualTo(Worker.TERMINATION_GRACE_PERIOD);
++  }
++
+   @Test
+   public void testGetResponse_destroyedWorker_throws() throws Exception {
+     TestWorker testWorker = createTestWorker(new byte[0], PROTO);
