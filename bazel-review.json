@@ -1,4 +1,23 @@
 [
-  {"name": "important-outputs Linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "important-outputs", "os": "ubuntu-24.04"},
-  {"name": "important-outputs Windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "important-outputs", "os": "windows-2022"}
+ {
+  "name": "rules_js coverage of compiled files, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-coverage-source-maps",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_js coverage of compiled files, macos-15",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-coverage-source-maps",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_js coverage of compiled files, windows-2022",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-coverage-source-maps",
+  "os": "windows-2022"
+ }
 ]

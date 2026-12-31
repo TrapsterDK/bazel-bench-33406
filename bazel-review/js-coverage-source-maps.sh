@@ -152,6 +152,9 @@ if [[ $RUNNER_OS != Windows ]]; then
   must_fail "expected 'SF:js/private/test/coverage/downleveled.ts'" coverage //js/private/test/coverage:downleveled
   must_fail "expected 'SF:js/private/test/coverage/shared_line.ts'" coverage //js/private/test/coverage:shared_line
   must_fail "expected 'SF:js/private/test/coverage/hoisted.ts'" coverage //js/private/test/coverage:hoisted
+  must_fail "expected 'SF:js/private/test/coverage/byte_order_mark.ts'" coverage //js/private/test/coverage:byte_order_mark
+  must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:added_code
+  must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage //js/private/test/coverage:brackets
 fi
 
 use

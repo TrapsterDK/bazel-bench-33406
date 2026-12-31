@@ -31,10 +31,10 @@ index c1ee42588e4a2042fd0ac9ede97ef9c40583ff64..747812ab2c445e9c7126cf1b4eae4e2a
  js/private/watch/aspect_watch_protocol.mjs
  js/private/watch/aspect_watch_protocol.d.mts
 diff --git a/docs/troubleshooting.md b/docs/troubleshooting.md
-index 1e9873c1a3c63b69436c15e6394fd3a2cd1143d5..9050adcae6d78f74c55699fa5f9cafe2878de4b5 100644
+index 1e9873c1a3c63b69436c15e6394fd3a2cd1143d5..964b6a4203dc778646760c8a42b3c9ddc3186d61 100644
 --- a/docs/troubleshooting.md
 +++ b/docs/troubleshooting.md
-@@ -306,11 +306,22 @@ by another kind of test, such as an `sh_test`, and a custom test rule built on
+@@ -306,11 +306,23 @@ by another kind of test, such as an `sh_test`, and a custom test rule built on
  `js_binary_lib` without the rules_js reporter, such as a Jest or Vitest rule, are not
  profiled, unless a process that is collecting starts them.
  
@@ -44,9 +44,10 @@ index 1e9873c1a3c63b69436c15e6394fd3a2cd1143d5..9050adcae6d78f74c55699fa5f9cafe2
 +source map, and only for lines that have compiled code. A few lines can be wrong, since the
 +compiler moves and adds code. The first line of a function that was never called can count as
 +not covered although the code that defines it ran, and so can lines that ran in code minified
-+by swc. In minified code, and after a rejected `await` compiled to ES5, a line that did not run
-+can count as covered. `/* c8 ignore */` comments have no effect there. Bundles are not mapped
-+to their sources.
++by swc. A line that did not run can count as covered in minified code, after a rejected
++`await` compiled to ES5, and when the compiler adds code for newer syntax, such as a private
++class field. `/* c8 ignore */` comments have no effect there. Bundles are not mapped to their
++sources.
 +
  ### Coverage runs count against the test's timeout
  
@@ -72,7 +73,7 @@ index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a2682
      ],
      outs = ["bundle.js"],
 diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
-index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d7df11598 100644
+index 397dd0b3054f81fe4e226fe02060b59c5df04553..41b69c40165b101bbdd5cafa03783dd848018302 100644
 --- a/js/private/coverage/bundle/c8.js
 +++ b/js/private/coverage/bundle/c8.js
 @@ -1,6 +1,8 @@
@@ -118,7 +119,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d
      }
  
      globSync(cwd = this.root) {
-@@ -98,6 +112,132 @@ class ManifestExclude {
+@@ -98,6 +112,122 @@ class ManifestExclude {
      }
  }
  
@@ -132,10 +133,19 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d
 +
 +// c8's own mapping reports code that never ran as covered when the source map has gaps.
 +function compiledCoverage(functions, { data }, script, source) {
-+    const code = fs
-+        .readFileSync(script, 'utf8')
-+        .replace(/^\uFEFF/, '')
-+        .split(/\n|\u2028|\u2029/)
++    // Largest first. The first range is the whole script.
++    const allRanges = functions
++        .flatMap((f) => f.ranges)
++        .sort(
++            (a, b) =>
++                b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
++        )
++    let text = fs.readFileSync(script, 'utf8')
++    // Node removes the byte order mark of an ES module, but not of a CommonJS one.
++    if (text.startsWith('\uFEFF') && allRanges[0].endOffset < text.length) {
++        text = text.slice(1)
++    }
++    const code = text.split(/\n|\u2028|\u2029/)
 +
 +    const offsets = []
 +    const segments = []
@@ -148,11 +158,18 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d
 +                const [column] = segment
 +                // tsc also maps the end of a line, where there is no code.
 +                if (segment.length > 1 && column < code[i].length) {
-+                    const text = code[i].slice(column, line[j + 1]?.[0])
-+                    offsets.push(lineStart + column)
++                    // A `}`, an operator or a keyword such as `else` can be mapped to the code
++                    // before it.
++                    const start = code[i]
++                        .slice(column, line[j + 1]?.[0])
++                        .replace(/\b(else( if)?|finally|while)\b/g, (keyword) =>
++                            ' '.repeat(keyword.length)
++                        )
++                        .search(/[\w$'"`]|[^\0-\x7f]/)
++                    // esbuild maps the indentation too, which V8 counts with the code before it.
++                    offsets.push(lineStart + column + Math.max(start, 0))
 +                    segments.push(segment)
-+                    // A `}` or an operator can be mapped to the code next to it.
-+                    hasCode.push(/[\w$'"`]|[^\0-\x7f]/.test(text))
++                    hasCode.push(start >= 0)
 +                }
 +            })
 +            lineStart += code[i].length + 1
@@ -171,15 +188,9 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d
 +
 +    // The innermost range has the count, so it is written last.
 +    const counts = new Array(segments.length).fill(0)
-+    functions
-+        .flatMap((f) => f.ranges)
-+        .sort(
-+            (a, b) =>
-+                b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
-+        )
-+        .forEach((r) =>
-+            counts.fill(r.count, firstAt(r.startOffset), firstAt(r.endOffset))
-+        )
++    allRanges.forEach((r) =>
++        counts.fill(r.count, firstAt(r.startOffset), firstAt(r.endOffset))
++    )
 +
 +    const file = {
 +        path: source,
@@ -191,35 +202,15 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d
 +        b: [],
 +    }
 +    const position = ([, , line, column]) => ({ line: line + 1, column })
-+    // The compiler can put the code of one position in several places, such as a hoisted variable
-+    // and its value. A position ran if all of these places did, and a line if any position did.
-+    const lines = new Map()
-+    let place = 0
-+    segments.forEach((segment, i) => {
-+        const [, , line, column] = segment
-+        if (segments[i - 1]?.[2] !== line) place++
-+        if (!hasCode[i]) return
-+        if (!lines.has(line)) lines.set(line, new Map())
-+        const columns = lines.get(line)
-+        const known = columns.get(column)
-+        if (known?.place === place) {
-+            known.count = Math.max(known.count, counts[i])
-+        } else {
-+            const others = Math.min(
-+                known?.others ?? Infinity,
-+                known?.count ?? Infinity
-+            )
-+            columns.set(column, { place, count: counts[i], others })
-+        }
-+    })
-+    for (const [line, columns] of lines) {
++    // A line ran if any code mapped to it ran.
++    segments.forEach(([, , line, column], i) => {
++        const [, , lastLine, lastColumn] = segments[i - 1] ?? []
++        // Babel maps the code it adds to the end of the statement before it.
++        if (!hasCode[i] || (line === lastLine && column === lastColumn)) return
 +        const start = { line: line + 1, column: 0 }
 +        file.statementMap[line] = { start, end: start }
-+        file.s[line] = 0
-+        for (const { count, others } of columns.values()) {
-+            file.s[line] = Math.max(file.s[line], Math.min(count, others))
-+        }
-+    }
++        file.s[line] = Math.max(file.s[line] ?? 0, counts[i])
++    })
 +
 +    for (const { functionName, ranges } of functions) {
 +        ranges.forEach(({ startOffset, endOffset, count }, i) => {
@@ -251,7 +242,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..befc2931284a55bd8900828a2473880d
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -110,7 +250,51 @@ const report = new Report({
+@@ -110,7 +240,51 @@ const report = new Report({
      reporter: ['lcovonly'],
  })
  
@@ -317,7 +308,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
-index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e753609f2d51c1 100644
+index 222aa88557d332455b466ca48e0ad5a818763e1d..7dcce4609b3d9fa13b8737161c3aec46d258883a 100644
 --- a/js/private/coverage/coverage.js
 +++ b/js/private/coverage/coverage.js
 @@ -16,6 +16,105 @@ var require$$1$3 = require('url');
@@ -460,7 +451,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
      }
  
      globSync(cwd = this.root) {
-@@ -16163,6 +16274,132 @@ class ManifestExclude {
+@@ -16163,6 +16274,122 @@ class ManifestExclude {
      }
  }
  
@@ -474,10 +465,19 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
 +
 +// c8's own mapping reports code that never ran as covered when the source map has gaps.
 +function compiledCoverage(functions, { data }, script, source) {
-+    const code = fs
-+        .readFileSync(script, 'utf8')
-+        .replace(/^\uFEFF/, '')
-+        .split(/\n|\u2028|\u2029/);
++    // Largest first. The first range is the whole script.
++    const allRanges = functions
++        .flatMap((f) => f.ranges)
++        .sort(
++            (a, b) =>
++                b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
++        );
++    let text = fs.readFileSync(script, 'utf8');
++    // Node removes the byte order mark of an ES module, but not of a CommonJS one.
++    if (text.startsWith('\uFEFF') && allRanges[0].endOffset < text.length) {
++        text = text.slice(1);
++    }
++    const code = text.split(/\n|\u2028|\u2029/);
 +
 +    const offsets = [];
 +    const segments = [];
@@ -490,11 +490,18 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
 +                const [column] = segment;
 +                // tsc also maps the end of a line, where there is no code.
 +                if (segment.length > 1 && column < code[i].length) {
-+                    const text = code[i].slice(column, line[j + 1]?.[0]);
-+                    offsets.push(lineStart + column);
++                    // A `}`, an operator or a keyword such as `else` can be mapped to the code
++                    // before it.
++                    const start = code[i]
++                        .slice(column, line[j + 1]?.[0])
++                        .replace(/\b(else( if)?|finally|while)\b/g, (keyword) =>
++                            ' '.repeat(keyword.length)
++                        )
++                        .search(/[\w$'"`]|[^\0-\x7f]/);
++                    // esbuild maps the indentation too, which V8 counts with the code before it.
++                    offsets.push(lineStart + column + Math.max(start, 0));
 +                    segments.push(segment);
-+                    // A `}` or an operator can be mapped to the code next to it.
-+                    hasCode.push(/[\w$'"`]|[^\0-\x7f]/.test(text));
++                    hasCode.push(start >= 0);
 +                }
 +            });
 +            lineStart += code[i].length + 1;
@@ -513,15 +520,9 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
 +
 +    // The innermost range has the count, so it is written last.
 +    const counts = new Array(segments.length).fill(0);
-+    functions
-+        .flatMap((f) => f.ranges)
-+        .sort(
-+            (a, b) =>
-+                b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
-+        )
-+        .forEach((r) =>
-+            counts.fill(r.count, firstAt(r.startOffset), firstAt(r.endOffset))
-+        );
++    allRanges.forEach((r) =>
++        counts.fill(r.count, firstAt(r.startOffset), firstAt(r.endOffset))
++    );
 +
 +    const file = {
 +        path: source,
@@ -533,35 +534,15 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
 +        b: [],
 +    };
 +    const position = ([, , line, column]) => ({ line: line + 1, column });
-+    // The compiler can put the code of one position in several places, such as a hoisted variable
-+    // and its value. A position ran if all of these places did, and a line if any position did.
-+    const lines = new Map();
-+    let place = 0;
-+    segments.forEach((segment, i) => {
-+        const [, , line, column] = segment;
-+        if (segments[i - 1]?.[2] !== line) place++;
-+        if (!hasCode[i]) return
-+        if (!lines.has(line)) lines.set(line, new Map());
-+        const columns = lines.get(line);
-+        const known = columns.get(column);
-+        if (known?.place === place) {
-+            known.count = Math.max(known.count, counts[i]);
-+        } else {
-+            const others = Math.min(
-+                known?.others ?? Infinity,
-+                known?.count ?? Infinity
-+            );
-+            columns.set(column, { place, count: counts[i], others });
-+        }
-+    });
-+    for (const [line, columns] of lines) {
++    // A line ran if any code mapped to it ran.
++    segments.forEach(([, , line, column], i) => {
++        const [, , lastLine, lastColumn] = segments[i - 1] ?? [];
++        // Babel maps the code it adds to the end of the statement before it.
++        if (!hasCode[i] || (line === lastLine && column === lastColumn)) return
 +        const start = { line: line + 1, column: 0 };
 +        file.statementMap[line] = { start, end: start };
-+        file.s[line] = 0;
-+        for (const { count, others } of columns.values()) {
-+            file.s[line] = Math.max(file.s[line], Math.min(count, others));
-+        }
-+    }
++        file.s[line] = Math.max(file.s[line] ?? 0, counts[i]);
++    });
 +
 +    for (const { functionName, ranges } of functions) {
 +        ranges.forEach(({ startOffset, endOffset, count }, i) => {
@@ -593,7 +574,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -16175,7 +16412,51 @@ const report = new c8Exports.Report({
+@@ -16175,7 +16402,51 @@ const report = new c8Exports.Report({
      reporter: ['lcovonly'],
  });
  
@@ -646,8 +627,31 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..c8a1c1672d8e7afe9bf4d048f8e75360
  
  logDebug(
      `coverage manifest ${process.env.COVERAGE_MANIFEST}: ${include.length} entries`
+diff --git a/js/private/node-bootstrap/coverage.cjs b/js/private/node-bootstrap/coverage.cjs
+index 46ba328dcf7eca144973a2c16ccfce3d3a532959..92d24855a9a67d901bd0671c72bd76d126bb2a5c 100644
+--- a/js/private/node-bootstrap/coverage.cjs
++++ b/js/private/node-bootstrap/coverage.cjs
+@@ -187,6 +187,7 @@ function startCollection() {
+ // startCollection sets above before any of the program is compiled.
+ function sourceMapCache(result) {
+     const { findSourceMap } = require('node:module')
++    const { fileURLToPath } = require('node:url')
+     const cache = {}
+     for (const { url } of result) {
+         // Skip node's own builtins, and anything not compiled from a file.
+@@ -194,7 +195,9 @@ function sourceMapCache(result) {
+             continue
+         }
+         try {
+-            const map = findSourceMap(url)
++            // Node 24 encodes a name such as `[id].js` in the URL it keeps the map under, but
++            // not in the URL of the script. For an ES module both are the same.
++            const map = findSourceMap(url) ?? findSourceMap(fileURLToPath(url))
+             if (map) {
+                 cache[url] = { data: map.payload, lineLengths: map.lineLengths }
+             }
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf3fb0812e 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..7a88288edfc783bb6f5d18c4933f70a478a41110 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -657,7 +661,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
  load("//js/private/coverage:merger.bzl", "coverage_merger")
  load(":merger_test.bzl", "merger_test_suite")
 -load(":test.bzl", "coverage_child_test", "coverage_extensions_test", "coverage_keep_profiles_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_transpiled_test")
-+load(":test.bzl", "compiled_files", "coverage_bundle_test", "coverage_checked_in_test", "coverage_child_test", "coverage_downleveled_test", "coverage_extensions_test", "coverage_hoisted_test", "coverage_keep_profiles_test", "coverage_multi_line_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_shared_line_test", "coverage_source_map_test", "coverage_transpiled_test", "coverage_uncalled_test")
++load(":test.bzl", "compiled_files", "coverage_bundle_test", "coverage_byte_order_mark_test", "coverage_checked_in_test", "coverage_child_test", "coverage_downleveled_test", "coverage_extensions_test", "coverage_hoisted_test", "coverage_keep_profiles_test", "coverage_multi_line_test", "coverage_nested_bin_test", "coverage_nested_test_test", "coverage_no_report_test", "coverage_own_files_test", "coverage_pass_test", "coverage_preexisting_test", "coverage_shared_line_test", "coverage_source_map_test", "coverage_transpiled_test", "coverage_uncalled_test")
  
  package(default_testonly = True)
  
@@ -670,13 +674,17 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,451 @@ coverage_transpiled_test(
+@@ -180,6 +182,532 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
 +# Compiled files of source_map.ts.
 +_SOURCE_MAPS = {
 +    "source_map": {},
++    # Node 24 has the source map of this one under another URL than the script.
++    "[id]": {},
++    # Babel maps the code it adds to the end of the statement before it.
++    "added_code": {"mappings": "AAEA" + 5 * ";AACA" + 3 * ";AAAA"},
 +    "sources_content": {"sourcesContent": ["\n".join([
 +        "type Name = string",
 +        "",
@@ -712,7 +720,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +    for name in _SOURCE_MAPS
 +]
 +
-+# Generated line n is source line n + 2.
++# Unless set above, generated line n is source line n + 2.
 +[
 +    write_file(
 +        name = name + "_js_map",
@@ -774,6 +782,29 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +    data = [":sources_content_compiled"],
 +    enable_runfiles = _ENABLE_RUNFILES,
 +    entry_point = "sources_content.js",
++)
++
++coverage_source_map_test(
++    name = "added_code",
++    data = [":added_code_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "added_code.js",
++)
++
++write_file(
++    name = "brackets_js",
++    out = "brackets.js",
++    content = ["require('./[id].js')"],
++)
++
++coverage_source_map_test(
++    name = "brackets",
++    data = [
++        "brackets.js",
++        ":[id]_compiled",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "brackets.js",
 +)
 +
 +# Node before 20.5 does not report the line lengths of compiled files.
@@ -901,6 +932,10 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +        out = file,
 +    )
 +    for file in [
++        "byte_order_mark.js",
++        "byte_order_mark.js.map",
++        "byte_order_mark.mjs",
++        "byte_order_mark.mjs.map",
 +        "downleveled.js",
 +        "downleveled.js.map",
 +        "hoisted.js",
@@ -914,8 +949,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +    ]
 +]
 +
-+# Compiled by swc 1.16.32 with target es2016, which leaves parts of the function unmapped and
-+# hoists a variable for the class field on line 10.
++# Compiled by swc 1.16.32 with target es2016, which leaves parts of the function unmapped.
 +compiled_files(
 +    name = "uncalled_compiled",
 +    srcs = ["uncalled.ts"],
@@ -928,7 +962,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +coverage_merger(
 +    name = "uncalled_merger",
 +    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/uncalled.ts" "FNDA:0,uncalled" "DA:2,0" "DA:3,0" "DA:4,0" "DA:7,1" "DA:10,0"; do
++for expected in "SF:js/private/test/coverage/uncalled.ts" "FNDA:0,uncalled" "DA:2,0" "DA:3,0" "DA:4,0" "DA:7,1"; do
 +    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
 +        echo "expected '$expected' in the report, got:" >&2
 +        cat "$COVERAGE_OUTPUT_FILE" >&2
@@ -1040,7 +1074,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +)
 +
 +# Compiled by esbuild 0.28.2 with target es2017, which maps the variables it adds to line 1, also those
-+# of code that never ran.
++# of code that never ran, and `else` and `finally` to the code before them.
 +compiled_files(
 +    name = "hoisted_compiled",
 +    srcs = ["hoisted.ts"],
@@ -1053,7 +1087,55 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +coverage_merger(
 +    name = "hoisted_merger",
 +    merge_assertions = """\
-+for expected in "SF:js/private/test/coverage/hoisted.ts" "DA:1,1" "DA:4,0" "DA:9,1" "DA:10,1"; do
++for expected in "SF:js/private/test/coverage/hoisted.ts" "DA:1,1" "DA:4,0" "DA:9,1" "DA:10,1" "DA:17,1" "DA:19,0" "DA:20,1" "DA:23,1"; do
++    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
++        echo "expected '$expected' in the report, got:" >&2
++        cat "$COVERAGE_OUTPUT_FILE" >&2
++        exit 1
++    }
++done
++! grep -q "^DA:22," "$COVERAGE_OUTPUT_FILE" || {
++    echo "'} finally {' was reported:" >&2
++    cat "$COVERAGE_OUTPUT_FILE" >&2
++    exit 1
++}
++""",
++    visibility = ["//visibility:public"],
++)
++
++coverage_hoisted_test(
++    name = "hoisted",
++    data = [":hoisted_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "hoisted.js",
++)
++
++# Compiled by tsc 5.9.3 with target es2022. The offsets of the profile include the byte order mark of
++# byte_order_mark.js, but not the one of byte_order_mark.mjs.
++compiled_files(
++    name = "byte_order_mark_compiled",
++    srcs = ["byte_order_mark.ts"],
++    outs = [
++        "byte_order_mark.js",
++        "byte_order_mark.js.map",
++        "byte_order_mark.mjs",
++        "byte_order_mark.mjs.map",
++    ],
++)
++
++write_file(
++    name = "byte_order_mark_main_js",
++    out = "byte_order_mark_main.js",
++    content = [
++        "require('./byte_order_mark.js')",
++        "import('./byte_order_mark.mjs')",
++    ],
++)
++
++coverage_merger(
++    name = "byte_order_mark_merger",
++    merge_assertions = """\
++for expected in "SF:js/private/test/coverage/byte_order_mark.ts" "DA:2,2" "DA:4,0" "DA:6,2" "DA:7,0"; do
 +    grep -qxF "$expected" "$COVERAGE_OUTPUT_FILE" || {
 +        echo "expected '$expected' in the report, got:" >&2
 +        cat "$COVERAGE_OUTPUT_FILE" >&2
@@ -1064,11 +1146,14 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..40d5e394a380f53054d418325ca898cf
 +    visibility = ["//visibility:public"],
 +)
 +
-+coverage_hoisted_test(
-+    name = "hoisted",
-+    data = [":hoisted_compiled"],
++coverage_byte_order_mark_test(
++    name = "byte_order_mark",
++    data = [
++        "byte_order_mark_main.js",
++        ":byte_order_mark_compiled",
++    ],
 +    enable_runfiles = _ENABLE_RUNFILES,
-+    entry_point = "hoisted.js",
++    entry_point = "byte_order_mark_main.js",
 +)
 +
 +# The script is in the coverage manifest, the source its map names is not.
@@ -1136,6 +1221,22 @@ index 0000000000000000000000000000000000000000..e55b34e8a5d3567db17136ba0508cc05
 +++ b/js/private/test/coverage/bundle_b.ts
 @@ -0,0 +1 @@
 +console.log('bundle uncovered')
+diff --git a/js/private/test/coverage/byte_order_mark.ts b/js/private/test/coverage/byte_order_mark.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9940f45dbbbda28d96028766ce9dfe538238ca5
+--- /dev/null
++++ b/js/private/test/coverage/byte_order_mark.ts
+@@ -0,0 +1,10 @@
++function sign(value: number): number {
++    if (value < 0)
++        // Without braces.
++        return -1
++    return value > 0 // Not on one line.
++        ? 1
++        : 0
++}
++
++console.log(sign(1))
 diff --git a/js/private/test/coverage/checked_in.js b/js/private/test/coverage/checked_in.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..7b916b16ec435255a952d94a3366cde32ddaaf3b
@@ -1152,6 +1253,56 @@ index 0000000000000000000000000000000000000000..7b916b16ec435255a952d94a3366cde3
 +
 +checkedInCovered()
 +//# sourceMappingURL=checked_in.js.map
+diff --git a/js/private/test/coverage/compiled/byte_order_mark.js b/js/private/test/coverage/compiled/byte_order_mark.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..14d701d25bae799ed232458fb2e1685d36efb01f
+--- /dev/null
++++ b/js/private/test/coverage/compiled/byte_order_mark.js
+@@ -0,0 +1,10 @@
++﻿function sign(value) {
++    if (value < 0)
++        // Without braces.
++        return -1;
++    return value > 0 // Not on one line.
++        ? 1
++        : 0;
++}
++console.log(sign(1));
++//# sourceMappingURL=byte_order_mark.js.map
+\ No newline at end of file
+diff --git a/js/private/test/coverage/compiled/byte_order_mark.js.map b/js/private/test/coverage/compiled/byte_order_mark.js.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..8313159c09f3fc30012f63a8069b67380839bd38
+--- /dev/null
++++ b/js/private/test/coverage/compiled/byte_order_mark.js.map
+@@ -0,0 +1 @@
++{"version":3,"file":"byte_order_mark.js","sourceRoot":"","sources":["byte_order_mark.ts"],"names":[],"mappings":"AAAA,SAAS,IAAI,CAAC,KAAa;IACvB,IAAI,KAAK,GAAG,CAAC;QACT,kBAAkB;QAClB,OAAO,CAAC,CAAC,CAAA;IACb,OAAO,KAAK,GAAG,CAAC,CAAC,mBAAmB;QAChC,CAAC,CAAC,CAAC;QACH,CAAC,CAAC,CAAC,CAAA;AACX,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAA"}
+\ No newline at end of file
+diff --git a/js/private/test/coverage/compiled/byte_order_mark.mjs b/js/private/test/coverage/compiled/byte_order_mark.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ab84808ff1f94dcdade67ed1b037a5b199e12ca
+--- /dev/null
++++ b/js/private/test/coverage/compiled/byte_order_mark.mjs
+@@ -0,0 +1,10 @@
++﻿function sign(value) {
++    if (value < 0)
++        // Without braces.
++        return -1;
++    return value > 0 // Not on one line.
++        ? 1
++        : 0;
++}
++console.log(sign(1));
++//# sourceMappingURL=byte_order_mark.mjs.map
+\ No newline at end of file
+diff --git a/js/private/test/coverage/compiled/byte_order_mark.mjs.map b/js/private/test/coverage/compiled/byte_order_mark.mjs.map
+new file mode 100644
+index 0000000000000000000000000000000000000000..57d84ddede13771e1a085f3764f5bb87eee96447
+--- /dev/null
++++ b/js/private/test/coverage/compiled/byte_order_mark.mjs.map
+@@ -0,0 +1 @@
++{"version":3,"file":"byte_order_mark.mjs","sourceRoot":"","sources":["byte_order_mark.ts"],"names":[],"mappings":"AAAA,SAAS,IAAI,CAAC,KAAa;IACvB,IAAI,KAAK,GAAG,CAAC;QACT,kBAAkB;QAClB,OAAO,CAAC,CAAC,CAAA;IACb,OAAO,KAAK,GAAG,CAAC,CAAC,mBAAmB;QAChC,CAAC,CAAC,CAAC;QACH,CAAC,CAAC,CAAC,CAAA;AACX,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAA"}
+\ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/downleveled.js b/js/private/test/coverage/compiled/downleveled.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..c2daf6dc74e3b72c7f1b5b0888ede74aa4223950
@@ -1182,10 +1333,10 @@ index 0000000000000000000000000000000000000000..7ad341502a33f4c6d7ecd7c4c956bcaf
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/hoisted.js b/js/private/test/coverage/compiled/hoisted.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..493ced2c6b8f84f433892a775d3f143a14569164
+index 0000000000000000000000000000000000000000..b860c530e095f22b7d2eb566c952f7668c978f3c
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/hoisted.js
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,39 @@
 +var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
 +var __forAwait = (obj, it, method) => (it = obj[__knownSymbol("asyncIterator")]) ? it.call(obj) : (obj = obj[__knownSymbol("iterator")](), it = {}, method = (key, fn) => (fn = obj[key]) && (it[key] = (arg) => new Promise((yes, no, done) => (arg = fn.call(obj, arg), done = arg.done, Promise.resolve(arg.value).then((value) => yes({ value, done }), no)))), method("next"), method("return"), it);
 +const values = [{ first: 1 }];
@@ -1213,15 +1364,25 @@ index 0000000000000000000000000000000000000000..493ced2c6b8f84f433892a775d3f143a
 +  }
 +  return total;
 +}
-+sum().then((total) => console.log(total, typeof uncalled));
++function sign(value) {
++  try {
++    if (value < 0)
++      return "negative";
++    else if (value > 0) return "positive";
++    return "zero";
++  } finally {
++    console.log("sign");
++  }
++}
++sum().then((total) => console.log(total, sign(1), typeof uncalled));
 +//# sourceMappingURL=hoisted.js.map
 diff --git a/js/private/test/coverage/compiled/hoisted.js.map b/js/private/test/coverage/compiled/hoisted.js.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..20e9639d332d2d7b29dd79440ea056cf9f6080a1
+index 0000000000000000000000000000000000000000..8bb139589101fbe757c5c51d72d4c6a7e685584a
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/hoisted.js.map
 @@ -0,0 +1 @@
-+{"version":3,"sources":["hoisted.ts"],"mappings":";;AAAA,MAAM,SAA+B,CAAC,EAAE,OAAO,EAAE,CAAC;AAElD,SAAS,WAAmB;AAF5B;AAGI,UAAO,kBAAO,CAAC,MAAR,mBAAW,UAAX,YAAoB;AAC/B;AAEA,eAAe,MAAuB;AANtC;AAOI,MAAI,QAAQ;AACZ;AAAA,+BAA0B,SAA1B,0EAAkC;AAAvB,YAAM,QAAjB;AACI,gBAAS,WAAM,UAAN,YAAe;AAAA,IAC5B;AAAA,WAFA,MARJ;AAQI;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAGA,SAAO;AACX;AAEA,IAAI,EAAE,KAAK,CAAC,UAAU,QAAQ,IAAI,OAAO,OAAO,QAAQ,CAAC;","names":[]}
++{"version":3,"sources":["hoisted.ts"],"mappings":";;AAAA,MAAM,SAA+B,CAAC,EAAE,OAAO,EAAE,CAAC;AAElD,SAAS,WAAmB;AAF5B;AAGI,UAAO,kBAAO,CAAC,MAAR,mBAAW,UAAX,YAAoB;AAC/B;AAEA,eAAe,MAAuB;AANtC;AAOI,MAAI,QAAQ;AACZ;AAAA,+BAA0B,SAA1B,0EAAkC;AAAvB,YAAM,QAAjB;AACI,gBAAS,WAAM,UAAN,YAAe;AAAA,IAC5B;AAAA,WAFA,MARJ;AAQI;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAAA;AAGA,SAAO;AACX;AAEA,SAAS,KAAK,OAAuB;AACjC,MAAI;AACA,QAAI,QAAQ;AAER,aAAO;AAAA,aACF,QAAQ,EAAG,QAAO;AAC3B,WAAO;AAAA,EACX,UAAE;AACE,YAAQ,IAAI,MAAM;AAAA,EACtB;AACJ;AAEA,IAAI,EAAE,KAAK,CAAC,UAAU,QAAQ,IAAI,OAAO,KAAK,CAAC,GAAG,OAAO,QAAQ,CAAC;","names":[]}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/multi_line.js b/js/private/test/coverage/compiled/multi_line.js
 new file mode 100644
@@ -1283,10 +1444,10 @@ index 0000000000000000000000000000000000000000..2bd455d22c2c06577d4c6a78707c7969
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/uncalled.js b/js/private/test/coverage/compiled/uncalled.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..6b1aaa0f9307c917c041eb0e48cfc982f805f193
+index 0000000000000000000000000000000000000000..8e4359aa6263631daabca79ca8419a8024e4cc83
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/uncalled.js
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,47 @@
 +"use strict";
 +Object.defineProperty(exports, "__esModule", {
 +    value: true
@@ -1323,15 +1484,6 @@ index 0000000000000000000000000000000000000000..6b1aaa0f9307c917c041eb0e48cfc982
 +        });
 +    };
 +}
-+function _check_private_redeclaration(obj, privateCollection) {
-+    if (privateCollection.has(obj)) {
-+        throw new TypeError("Cannot initialize the same private elements twice on an object");
-+    }
-+}
-+function _class_private_field_init(obj, privateMap, value) {
-+    _check_private_redeclaration(obj, privateMap);
-+    privateMap.set(obj, value);
-+}
 +function uncalled(value) {
 +    return _async_to_generator(function*() {
 +        const next = value + 1;
@@ -1340,27 +1492,17 @@ index 0000000000000000000000000000000000000000..6b1aaa0f9307c917c041eb0e48cfc982
 +    })();
 +}
 +console.log('uncalled');
-+var _value = /*#__PURE__*/ new WeakMap();
-+class Uncalled {
-+    constructor(){
-+        _class_private_field_init(this, _value, {
-+            writable: true,
-+            value: 1
-+        });
-+    }
-+}
-+console.log(typeof Uncalled);
 +
 +
 +//# sourceMappingURL=uncalled.js.map
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/uncalled.js.map b/js/private/test/coverage/compiled/uncalled.js.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..2071ab379e4bc63e1c3cda2c3b2c067f06712cf4
+index 0000000000000000000000000000000000000000..4e8dd2fab99d9da01b3eb472986bb619ecc007be
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/uncalled.js.map
 @@ -0,0 +1 @@
-+{"version":3,"sources":["uncalled.ts"],"names":["uncalled","value","next","console","log","Uncalled"],"mappings":";;;;+BAAsBA;;;eAAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;AAAf,SAAeA,SAASC,KAAa;;QACxC,MAAMC,OAAOD,QAAQ;QACrB,MAAM;QACN,OAAOC;IACX;;AAEAC,QAAQC,GAAG,CAAC;IAGR;AADJ,MAAMC;;QACF,gCAAA;;mBAAS;;;AACb;AAEAF,QAAQC,GAAG,CAAC,OAAOC","file":"uncalled.js","sourcesContent":["export async function uncalled(value: number): Promise<number> {\n    const next = value + 1\n    await null\n    return next\n}\n\nconsole.log('uncalled')\n\nclass Uncalled {\n    #value = 1\n}\n\nconsole.log(typeof Uncalled)\n"]}
++{"version":3,"sources":["uncalled.ts"],"names":["uncalled","value","next","console","log"],"mappings":";;;;+BAAsBA;;;eAAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;;;AAAf,SAAeA,SAASC,KAAa;;QACxC,MAAMC,OAAOD,QAAQ;QACrB,MAAM;QACN,OAAOC;IACX;;AAEAC,QAAQC,GAAG,CAAC"}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/downleveled.ts b/js/private/test/coverage/downleveled.ts
 new file mode 100644
@@ -1382,10 +1524,10 @@ index 0000000000000000000000000000000000000000..77963a1bdbe437579cfcc7e9e48fe5ad
 +console.log(options.name, Constants.NAME)
 diff --git a/js/private/test/coverage/hoisted.ts b/js/private/test/coverage/hoisted.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..27ac802bc69c1f8225adcd65ed8d13006e9f94e7
+index 0000000000000000000000000000000000000000..28507b96039cc11a52324579f2d47d990c2d19d0
 --- /dev/null
 +++ b/js/private/test/coverage/hoisted.ts
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,27 @@
 +const values: { first?: number }[] = [{ first: 1 }]
 +
 +function uncalled(): number {
@@ -1400,7 +1542,19 @@ index 0000000000000000000000000000000000000000..27ac802bc69c1f8225adcd65ed8d1300
 +    return total
 +}
 +
-+sum().then((total) => console.log(total, typeof uncalled))
++function sign(value: number): string {
++    try {
++        if (value < 0)
++            // Without braces.
++            return 'negative'
++        else if (value > 0) return 'positive'
++        return 'zero'
++    } finally {
++        console.log('sign')
++    }
++}
++
++sum().then((total) => console.log(total, sign(1), typeof uncalled))
 diff --git a/js/private/test/coverage/multi_line.ts b/js/private/test/coverage/multi_line.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..1a36f038d4101a49adb315359b067a760e4d10c8
@@ -1465,10 +1619,10 @@ index 0000000000000000000000000000000000000000..063dc46c4d01711692e68eb4d0ad07cf
 +
 +sourceMapCovered('source map')
 diff --git a/js/private/test/coverage/test.bzl b/js/private/test/coverage/test.bzl
-index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..8ef154849cced1df41df8f60595267bf17c71f0e 100644
+index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..a9866eeebbbbb929bbac448a1046ddcc6e2d254d 100644
 --- a/js/private/test/coverage/test.bzl
 +++ b/js/private/test/coverage/test.bzl
-@@ -31,6 +31,30 @@ coverage_own_files_test = _coverage_test("own_files_merger")
+@@ -31,6 +31,31 @@ coverage_own_files_test = _coverage_test("own_files_merger")
  coverage_child_test = _coverage_test("child_merger")
  coverage_nested_bin_test = _coverage_test("nested_bin_merger")
  coverage_nested_test_test = _coverage_test("nested_test_merger")
@@ -1478,6 +1632,7 @@ index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..8ef154849cced1df41df8f60595267bf
 +coverage_downleveled_test = _coverage_test("downleveled_merger")
 +coverage_shared_line_test = _coverage_test("shared_line_merger")
 +coverage_hoisted_test = _coverage_test("hoisted_merger")
++coverage_byte_order_mark_test = _coverage_test("byte_order_mark_merger")
 +coverage_bundle_test = _coverage_test("bundle_merger")
 +coverage_checked_in_test = _coverage_test("checked_in_merger")
  coverage_transpiled_test = _coverage_test("transpiled_merger")
@@ -1501,10 +1656,10 @@ index 5409270b0c596ecbbbee1627c8562fa50ea9bf56..8ef154849cced1df41df8f60595267bf
 +)
 diff --git a/js/private/test/coverage/uncalled.ts b/js/private/test/coverage/uncalled.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..002b31c4bd8984373f130d6e886615dc5b764806
+index 0000000000000000000000000000000000000000..5f58aac5ea6bfc54d059f130e114a04414a5b341
 --- /dev/null
 +++ b/js/private/test/coverage/uncalled.ts
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,7 @@
 +export async function uncalled(value: number): Promise<number> {
 +    const next = value + 1
 +    await null
@@ -1512,12 +1667,6 @@ index 0000000000000000000000000000000000000000..002b31c4bd8984373f130d6e886615dc
 +}
 +
 +console.log('uncalled')
-+
-+class Uncalled {
-+    #value = 1
-+}
-+
-+console.log(typeof Uncalled)
 diff --git a/npm/private/test/snapshots/npm_defs-no_dev.bzl b/npm/private/test/snapshots/npm_defs-no_dev.bzl
 index 8f418a572b9403eff8b7c47d1a0e693590ea6d60..fef42fbdb9b5d1e945b3e934375d33b70c2c3a61 100644
 --- a/npm/private/test/snapshots/npm_defs-no_dev.bzl
