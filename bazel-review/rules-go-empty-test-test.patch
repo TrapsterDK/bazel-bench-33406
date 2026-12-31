@@ -16,10 +16,10 @@ index 64f9bd27..8df238da 100644
      srcs = ["testmain_without_exit_test.go"],
 diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
 new file mode 100644
-index 00000000..6a14aee6
+index 00000000..ea2c08e3
 --- /dev/null
 +++ b/tests/core/go_test/empty_test.go
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,224 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -158,7 +158,7 @@ index 00000000..6a14aee6
 +
 +import . "testing"
 +
-+func Benchmark(b *B) {}
++func BenchmarkDotImport(b *B) {}
 +
 +-- dot_import_test.go --
 +package dot_import
@@ -207,9 +207,6 @@ index 00000000..6a14aee6
 +import "testing"
 +
 +func Test(t *testing.T) {}
-+
-+// Not a test, since a lower-case letter follows "Test".
-+func Testify(t *T) {}
 +
 +-- example_test.go --
 +package example
