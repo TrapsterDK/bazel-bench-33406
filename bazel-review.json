@@ -1,4 +1,9 @@
 [
- {"name": "fork against 10.0.0rc5, time per step, windows", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-windows-speed", "os": "windows-2022"},
- {"name": "test of the speed script, ubuntu", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-speed-smoke", "os": "ubuntu-24.04"}
+  {
+    "name": "dotnet-web-framework-assets Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-web-framework-assets",
+    "os": "ubuntu-24.04"
+  }
 ]

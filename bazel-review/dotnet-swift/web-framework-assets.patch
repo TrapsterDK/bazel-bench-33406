@@ -317,10 +317,10 @@ index e67a603..b5670f3 100644
              Expect(conditional == HttpStatusCode.NotModified, $"conditional request: {conditional}");
 diff --git a/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel b/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel
 new file mode 100644
-index 0000000..d78ed19
+index 0000000..693212f
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/scripts/BUILD.bazel
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,35 @@
 +load("//dotnet:defs.bzl", "csharp_test", "import_library")
 +
 +# From .NET 11 `Microsoft.AspNetCore.App.Internal.Assets` serves its scripts from
@@ -352,14 +352,16 @@ index 0000000..d78ed19
 +    ],
 +    content_files = ["wwwroot/_framework/blazor.web.js"],
 +    project_sdk = "web",
++    # So that there is an endpoint manifest to read, even without any script.
++    static_web_assets = ["wwwroot/app.css"],
 +    target_frameworks = ["net11.0"],
 +)
 diff --git a/dotnet/private/tests/static_web_assets/scripts/ContentFiles.cs b/dotnet/private/tests/static_web_assets/scripts/ContentFiles.cs
 new file mode 100644
-index 0000000..8bf07c5
+index 0000000..82219ce
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/scripts/ContentFiles.cs
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,30 @@
 +using System;
 +using System.IO;
 +
@@ -376,11 +378,13 @@ index 0000000..8bf07c5
 +            return 1;
 +        }
 +
++        // Not the files on disk: an earlier build can leave some behind.
++        var manifest = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "content_files.staticwebassets.endpoints.json"));
 +        foreach (var name in new[] { "blazor.server.js", "blazor.server.js.map", "blazor.web.js.map" })
 +        {
-+            if (!File.Exists(Path.Combine(framework, name)))
++            if (!manifest.Contains($"\"_framework/{name}\""))
 +            {
-+                Console.Error.WriteLine($"{name} does not exist");
++                Console.Error.WriteLine($"{name} is not served");
 +                return 1;
 +            }
 +        }
@@ -397,10 +401,10 @@ index 0000000..738b08a
 +<h1>a page</h1>
 diff --git a/dotnet/private/tests/static_web_assets/scripts/Program.cs b/dotnet/private/tests/static_web_assets/scripts/Program.cs
 new file mode 100644
-index 0000000..b695749
+index 0000000..1d043a0
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/scripts/Program.cs
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,34 @@
 +using System;
 +using System.IO;
 +
@@ -418,15 +422,17 @@ index 0000000..b695749
 +            return 1;
 +        }
 +
-+        if (!File.Exists(Path.Combine(framework, "blazor.server.js")))
++        // Not the files on disk: an earlier build can leave some behind.
++        var manifest = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scripts.staticwebassets.endpoints.json"));
++        if (!manifest.Contains("\"_framework/blazor.server.js\""))
 +        {
-+            Console.Error.WriteLine("blazor.server.js does not exist");
++            Console.Error.WriteLine("blazor.server.js is not served");
 +            return 1;
 +        }
 +
-+        if (File.Exists(Path.Combine(framework, "blazor.server.js.map")))
++        if (manifest.Contains("\"_framework/blazor.server.js.map\""))
 +        {
-+            Console.Error.WriteLine("blazor.server.js.map exists");
++            Console.Error.WriteLine("blazor.server.js.map is served");
 +            return 1;
 +        }
 +
@@ -447,6 +453,13 @@ index 0000000..f02f3c4
 +++ b/dotnet/private/tests/static_web_assets/scripts/wwwroot/_framework/blazor.web.js
 @@ -0,0 +1 @@
 +// from content_files
+diff --git a/dotnet/private/tests/static_web_assets/scripts/wwwroot/app.css b/dotnet/private/tests/static_web_assets/scripts/wwwroot/app.css
+new file mode 100644
+index 0000000..6f5b686
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/scripts/wwwroot/app.css
+@@ -0,0 +1 @@
++body { color: black; }
 diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/App.cs b/dotnet/private/tests/static_web_assets/two_frameworks/App.cs
 new file mode 100644
 index 0000000..8a1ec5f
@@ -461,10 +474,10 @@ index 0000000..8a1ec5f
 +}
 diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/BUILD.bazel b/dotnet/private/tests/static_web_assets/two_frameworks/BUILD.bazel
 new file mode 100644
-index 0000000..cef1bc7
+index 0000000..93e7588
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/two_frameworks/BUILD.bazel
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,30 @@
 +load("//dotnet:defs.bzl", "csharp_binary", "csharp_test")
 +
 +# The Blazor scripts of the two frameworks differ.
@@ -487,6 +500,8 @@ index 0000000..cef1bc7
 +csharp_test(
 +    name = "two_frameworks",
 +    srcs = ["Program.cs"],
++    # So that there is an endpoint manifest to read, even without any script.
++    static_web_assets = ["wwwroot/app.css"],
 +    target_frameworks = ["net11.0"],
 +    deps = [
 +        ":app10",
@@ -502,10 +517,10 @@ index 0000000..738b08a
 +<h1>a page</h1>
 diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/Program.cs b/dotnet/private/tests/static_web_assets/two_frameworks/Program.cs
 new file mode 100644
-index 0000000..2c847a2
+index 0000000..87145c4
 --- /dev/null
 +++ b/dotnet/private/tests/static_web_assets/two_frameworks/Program.cs
-@@ -0,0 +1,18 @@
+@@ -0,0 +1,25 @@
 +using System;
 +using System.IO;
 +
@@ -514,13 +529,27 @@ index 0000000..2c847a2
 +{
 +    public static int Main()
 +    {
-+        var framework = Path.Combine(AppContext.BaseDirectory, "wwwroot", "_framework");
-+        if (Directory.Exists(framework))
++        // Not the files on disk: an earlier build can leave some behind.
++        var manifest = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "two_frameworks.staticwebassets.endpoints.json"));
++        if (!manifest.Contains("\"app.css\""))
 +        {
-+            Console.Error.WriteLine($"{framework} exists");
++            Console.Error.WriteLine("app.css is not served");
++            return 1;
++        }
++
++        if (manifest.Contains("\"_framework/"))
++        {
++            Console.Error.WriteLine("the scripts of an application in deps are served");
 +            return 1;
 +        }
 +
 +        return 0;
 +    }
 +}
+diff --git a/dotnet/private/tests/static_web_assets/two_frameworks/wwwroot/app.css b/dotnet/private/tests/static_web_assets/two_frameworks/wwwroot/app.css
+new file mode 100644
+index 0000000..6f5b686
+--- /dev/null
++++ b/dotnet/private/tests/static_web_assets/two_frameworks/wwwroot/app.css
+@@ -0,0 +1 @@
++body { color: black; }
