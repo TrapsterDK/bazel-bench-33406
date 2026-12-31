@@ -1,16 +1,23 @@
 [
   {
-    "name": "rules_haskell GHC libdir, tests with profiling, linux",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-relative-ghc-libdir",
+    "name": "rules_ruby gem install shebang, own gem, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-shebang-gem",
     "os": "ubuntu-24.04"
   },
   {
-    "name": "rules_haskell GHC libdir, tests with profiling, nixpkgs",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-relative-ghc-libdir-nix",
-    "os": "ubuntu-24.04"
+    "name": "rules_ruby gem install shebang, own gem, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-shebang-gem",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby gem install shebang, own gem, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-shebang-gem",
+    "os": "windows-2022"
   }
 ]

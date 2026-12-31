@@ -1,0 +1,73 @@
+diff --git a/examples/gem/executable/BUILD b/examples/gem/executable/BUILD
+new file mode 100644
+index 00000000..d9787403
+--- /dev/null
++++ b/examples/gem/executable/BUILD
+@@ -0,0 +1,19 @@
++load("@rules_ruby//ruby:defs.bzl", "rb_gem_build", "rb_gem_install")
++load("@rules_shell//shell:sh_test.bzl", "sh_test")
++
++rb_gem_build(
++    name = "gem-build",
++    data = ["bin/hello"],
++    gemspec = "executable.gemspec",
++)
++
++rb_gem_install(
++    name = "gem-install",
++    gem = ":gem-build",
++)
++
++sh_test(
++    name = "shebang_test",
++    srcs = ["shebang_test.sh"],
++    data = [":gem-install"],
++)
+diff --git a/examples/gem/executable/bin/hello b/examples/gem/executable/bin/hello
+new file mode 100755
+index 00000000..60531859
+--- /dev/null
++++ b/examples/gem/executable/bin/hello
+@@ -0,0 +1,4 @@
++#!/usr/bin/env ruby
++# frozen_string_literal: true
++
++puts 'Hello'
+diff --git a/examples/gem/executable/executable.gemspec b/examples/gem/executable/executable.gemspec
+new file mode 100644
+index 00000000..6b19500d
+--- /dev/null
++++ b/examples/gem/executable/executable.gemspec
+@@ -0,0 +1,16 @@
++# frozen_string_literal: true
++
++Gem::Specification.new do |s|
++  s.name = 'executable'
++  s.version = '0.1.0'
++
++  s.authors = ['Foo Bar']
++  s.license = 'MIT'
++  s.metadata['rubygems_mfa_required'] = 'true'
++
++  s.summary = 'Example gem with an executable'
++
++  s.bindir = 'bin'
++  s.executables = ['hello']
++  s.required_ruby_version = '>= 3.0'
++end
+diff --git a/examples/gem/executable/shebang_test.sh b/examples/gem/executable/shebang_test.sh
+new file mode 100755
+index 00000000..1a10f058
+--- /dev/null
++++ b/examples/gem/executable/shebang_test.sh
+@@ -0,0 +1,10 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++script=executable/gem-build/bin/hello
++cat "$script"
++
++if grep -qE '^#!.*[/\\][a-z]*ruby' "$script"; then
++    echo "$script starts with an absolute path to Ruby" >&2
++    exit 1
++fi
