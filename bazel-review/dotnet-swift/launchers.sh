@@ -1,6 +1,7 @@
 # Shared by the scripts for the rules_dotnet launchers.
 source ../bench/bazel-review/dotnet-swift/common.sh
 tests=//dotnet/private/tests
+launcher_tests=($tests/{runfiles,dotnet_tool,nuget_pack,binary_args,binary_envs,blazor_wasm,csharp_library_net48,file_path_with_spaces,netframework_binary,use_as_tool}/...)
 # D: has no short names, so Bazel can't start tests with long paths there. The
 # tests of the .NET Framework launcher are among them.
 [[ $RUNNER_OS != Windows ]] || startup=(--output_base=C:/b)
@@ -23,6 +24,14 @@ launcher() {
   launcher=$(b cquery "$1" --output=starlark \
     --starlark:expr='target.files_to_run.executable.path' 2>/dev/null | tr -d '\r' | tail -n 1)
   [[ -f $launcher ]] || { echo "WRONG: no launcher '$launcher'"; exit 1; }
+}
+
+# manifest <launcher>: the Windows path of its runfiles manifest.
+manifest() {
+  local file=$1.runfiles_manifest
+  [[ -f $file ]] || file=$1.runfiles/MANIFEST
+  [[ -f $file ]] || { echo "WRONG: no manifest for $1" >&2; return 1; }
+  cygpath -aw "$file"
 }
 
 # copy <label> <directory>: the launcher and its runfiles, without a manifest.

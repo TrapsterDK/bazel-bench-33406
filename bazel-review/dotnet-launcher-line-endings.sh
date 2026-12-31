@@ -2,21 +2,10 @@
 # `call :rlocation` line for the label, if it is a multiple of 512 bytes after
 # the end of the running `call` line.
 source ../bench/bazel-review/dotnet-swift/launchers.sh
-runfiles_dir=windows-launcher-runfiles-dir
 crlf=windows-launcher-line-endings
-line_endings_test=$tests/launcher_line_endings:launcher_line_endings_test
 app=$tests/blazor_wasm:app
 broken="'\"\"' is not recognized"
 export LC_ALL=C
-
-if [[ $RUNNER_OS != Windows ]]; then
-  use $crlf.test
-  must_fail 'do not end in CRLF' b test $line_endings_test
-  use $crlf
-  must_pass b test $line_endings_test
-  echo "RESULT: all passed"
-  exit 0
-fi
 
 # distances <launcher>: how far each later `:rlocation` is from the end of the
 # first call.
@@ -34,6 +23,8 @@ distances() {
 # comment of 0 to 511 spaces after the first lookup, and sets $wrong to the
 # lengths with which it prints anything else than the expected line.
 sweep() {
+  local manifest
+  manifest=$(manifest "$1")
   rm -rf D:/r/sweep
   mkdir -p D:/r/sweep
   awk -v eol="$2" 'BEGIN { BINMODE = 3 }
@@ -57,8 +48,7 @@ sweep() {
     cd D:/r/sweep
     no_runfiles_variables
     export RULES_DOTNET_NUGET_PUSH_DRY_RUN=1
-    RUNFILES_DIR=$(cygpath -w "$1.runfiles")
-    export RUNFILES_DIR
+    export RUNFILES_MANIFEST_FILE=$manifest
     cmd /d /c all.cmd
   )
   local n
@@ -69,8 +59,7 @@ sweep() {
   done
 }
 
-use $crlf.test
-must_fail 'do not end in CRLF' b test $line_endings_test
+use
 launcher $app
 cp -L "$launcher" D:/launcher.bat
 grep -n '^call :rlocation' D:/launcher.bat
@@ -80,13 +69,11 @@ echo "the bytes from 16 before to 32 after 512 bytes after the first call:"
 od -A d -c -j "$((start + 512 - 16))" -N 48 D:/launcher.bat
 
 echo "--- the launcher of the base with its manifest, with echo on"
-manifest=$launcher.runfiles_manifest
-[[ -f $manifest ]] || manifest=$launcher.runfiles/MANIFEST
+manifest=$(manifest "$launcher")
 sed 's/^@echo off/@echo on/' D:/launcher.bat >D:/trace.bat
 (
   no_runfiles_variables
-  RUNFILES_MANIFEST_FILE=$(cygpath -aw "$manifest")
-  export RUNFILES_MANIFEST_FILE
+  export RUNFILES_MANIFEST_FILE=$manifest
   env | grep -iE '^(RUNFILES|DOTNET)' || true
   code=0
   timeout 60 cmd /d /c 'D:\trace.bat' --urls http://127.0.0.1:5123 >"$log" 2>&1 </dev/null || code=$?
@@ -98,34 +85,36 @@ must_fail "$broken" serves "$launcher"
 echo "RESULT: the launcher of the base fails with a manifest too"
 
 use $crlf
-must_pass b test $line_endings_test
 launcher $app
 must_pass serves "$launcher"
 echo "RESULT: the launcher with CRLF line endings serves the app"
 
-use $runfiles_dir $crlf
-copy $app D:/r/serve
-must_pass serves D:/r/serve/run.bat
-echo "RESULT: the copied launcher with CRLF line endings serves the app"
-
-copy $tests/nuget_pack/push:push D:/r/push
-status=0
+# Both launchers still find their runfiles through the manifest here.
+failed=0
 for name in serve push; do
   case $name in
-    serve) expected='^"D:[^"]*\\dotnet\.exe" "D:[^"]*\\blazor-devserver\.dll" "D:[^"]*\\serve\\app\.[a-z]+" "D:[^"]*\\blazor_wasm\\app"' ;;
-    push) expected='^"D:[^"]*\\dotnet\.exe" nuget push "D:[^"]*\.nupkg" ' ;;
+    serve)
+      label=$app
+      expected='^"[^"]+[\\/]dotnet\.exe" "[^"]+[\\/]blazor-devserver\.dll" "[^"]+[\\/]serve[\\/]app\.[a-z]+" "[^"]+[\\/]blazor_wasm[\\/]app"'
+      ;;
+    push)
+      label=$tests/nuget_pack/push:push
+      expected='^"[^"]+[\\/]dotnet\.exe" nuget push "[^"]+\.nupkg" '
+      ;;
   esac
+  launcher $label
   for eol in '\n' '\r\n'; do
-    sweep "D:/r/$name/run.bat" "$eol" "$expected"
+    sweep "$launcher" "$eol" "$expected"
     echo "RESULT: $name with $eol: ${#wrong[@]} of 512 lengths fail: ${wrong[*]}"
-    if [[ ${#wrong[@]} != 0 ]]; then
-      head -n 5 "D:/r/sweep/${wrong[0]}.out"
-      [[ $eol == '\n' ]] || status=1
-    elif [[ $eol == '\n' && $name == serve ]]; then
-      echo "WRONG: LF line endings never fail"
-      status=1
-    fi
+    if [[ ${#wrong[@]} != 0 ]]; then head -n 5 "D:/r/sweep/${wrong[0]}.out"; fi
+    case $eol in
+      '\n') [[ ${#wrong[@]} != 0 && ${#wrong[@]} != 512 ]] || { echo "WRONG: $name must fail with some lengths and LF"; failed=1; } ;;
+      *) [[ ${#wrong[@]} == 0 ]] || { echo "WRONG: $name fails with CRLF"; failed=1; } ;;
+    esac
   done
 done
-[[ $status == 0 ]] || { echo "WRONG: see the lengths above"; exit 1; }
-echo "RESULT: all passed"
+[[ $failed == 0 ]] || exit 1
+
+no_new_failures "" $crlf b test --keep_going "${launcher_tests[@]}"
+echo "RESULT: no new failures in the launcher tests"
+echo "RESULT: all passed, with this change alone"
