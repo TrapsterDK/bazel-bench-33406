@@ -16,7 +16,7 @@ local_path_override(
 cuda = use_extension("@rules_cuda//cuda:extensions.bzl", "toolchain")
 cuda.redist_json(
     name = "cuda_redist",
-    components = ["cccl", "crt", "cudart", "cublas", "cufft", "curand", "nvcc", "nvvm"],
+    components = ["cccl", "crt", "cudart", "cublas", "cufft", "curand", "cusolver", "cusparse", "npp", "nvcc", "nvjitlink", "nvjpeg", "nvrtc", "nvvm"],
     platforms = ["windows-x86_64"],
     version = "13.4.2",
 )
@@ -79,3 +79,18 @@ echo "OK: no test starts without the fix"
 run test --test_output=all //...
 ls -l bazel-bin/ | grep -i dll
 echo "OK: all four tests pass with the fix"
+
+# Link the other components too. Their DLLs must be next to the binaries.
+mkdir link
+echo 'int main() { return 0; }' > link/main.cc
+echo 'load("@rules_cc//cc:cc_binary.bzl", "cc_binary")' > link/BUILD.bazel
+for lib in cusolver cusparse npp nvjitlink nvjpeg nvrtc; do
+  printf '\ncc_binary(\n    name = "%s_app",\n    srcs = ["main.cc"],\n    deps = ["@cuda//:%s"],\n)\n' "$lib" "$lib" >> link/BUILD.bazel
+done
+run build //link/...
+ls -l bazel-bin/link/ | grep -i '\.dll$'
+for dll in cusolver64_12 cusparse64_12 nvJitLink_130_0 nvjpeg64_13 nvrtc64_130_0 \
+  nppc64_13 nppial64_13 nppicc64_13 nppidei64_13 nppif64_13 nppig64_13 nppim64_13 nppist64_13 nppisu64_13 nppitc64_13 npps64_13; do
+  [ -e "bazel-bin/link/$dll.dll" ] || { echo "ERROR: no $dll.dll"; exit 1; }
+done
+echo "OK: the other six components link, with their DLLs"

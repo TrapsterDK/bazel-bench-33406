@@ -1,8 +1,51 @@
 [
-  {"name": "rules_ruby launcher without a manifest, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher", "os": "windows-2022"},
-  {"name": "rules_ruby file names of the archive, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-file-names", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby file names of the archive, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-file-names", "os": "windows-2022"},
-  {"name": "rules_ruby split coverage, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "windows-2022"},
-  {"name": "rules_ruby platform of native gems, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby platform of native gems, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "windows-2022"}
+ {
+  "name": "rules_android asset entry separators, windows-2022",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_android asset entry separators, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_android asset entry separators in an app, windows-2022",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators-app",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_android asset entry separators in an app, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators-app",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_flutter macro labels, macos-15",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-macro-labels",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_cuda component DLLs, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_cuda",
+  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+  "script": "cuda-component-dlls",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_cuda component DLLs in an app, windows-2022",
+  "repo": "bazel-contrib/rules_cuda",
+  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+  "script": "cuda-component-dlls-app",
+  "os": "windows-2022"
+ }
 ]

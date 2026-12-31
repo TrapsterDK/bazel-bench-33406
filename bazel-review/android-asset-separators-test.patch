@@ -1,24 +1,34 @@
 diff --git a/src/tools/javatests/com/google/devtools/build/android/aapt2/ResourceLinkerTest.java b/src/tools/javatests/com/google/devtools/build/android/aapt2/ResourceLinkerTest.java
-index 130854f..80c3b5b 100644
+index 130854f..a3a1b80 100644
 --- a/src/tools/javatests/com/google/devtools/build/android/aapt2/ResourceLinkerTest.java
 +++ b/src/tools/javatests/com/google/devtools/build/android/aapt2/ResourceLinkerTest.java
-@@ -306,6 +306,23 @@ public class ResourceLinkerTest {
+@@ -27,6 +27,7 @@ import com.google.common.io.RecursiveDeleteOption;
+ import com.google.common.util.concurrent.ListeningExecutorService;
+ import com.google.common.util.concurrent.MoreExecutors;
+ import com.google.devtools.build.android.AaptCommandBuilder;
++import java.io.File;
+ import java.io.FileOutputStream;
+ import java.io.IOException;
+ import java.nio.file.Files;
+@@ -306,6 +307,25 @@ public class ResourceLinkerTest {
          .isEqualTo(workingDir.resolve("bin." + ResourceLinker.PROTO_EXTENSION));
    }
  
 +  @Test
-+  public void testLink_backslashesInAssetNames_becomeSlashes() throws Exception {
++  public void testLink_backslashesInAssetNames_becomeSlashesOnlyOnWindows() throws Exception {
 +    PackagedResources packaged =
 +        ResourceLinker.create(AAPT2, executorService, workingDir)
 +            .aapt2Executor(new RecordingAapt2Executor())
 +            .aapt2CompatFlags(ImmutableMap.of("aapt2_proto_output_supported", "true"))
 +            .dependencies(ImmutableList.of(StaticLibrary.from(ANDROID_JAR)))
 +            .link(createCompiledResourcesWithManifest());
++    String asset =
++        File.separatorChar == '\\' ? "assets/dir/nested/file.txt" : "assets/dir\\nested\\file.txt";
 +
 +    for (Path apk : ImmutableList.of(packaged.apk(), packaged.proto())) {
 +      try (ZipFile zip = new ZipFile(apk.toFile())) {
 +        assertThat(zip.stream().map(ZipEntry::getName))
-+            .containsExactly("AndroidManifest.xml", "assets/dir/nested/file.txt", "resources.pb");
++            .containsExactly("AndroidManifest.xml", asset, "resources.pb");
 +      }
 +    }
 +  }
@@ -26,7 +36,7 @@ index 130854f..80c3b5b 100644
    private CompiledResources createCompiledResourcesWithManifest() throws IOException {
      Path manifest = tempDir.resolve("AndroidManifest.xml");
      Files.writeString(manifest, "<manifest package=\"com.test.pkg\"/>");
-@@ -342,10 +359,15 @@ public class ResourceLinkerTest {
+@@ -342,10 +362,15 @@ public class ResourceLinkerTest {
        return commands.stream().map(args -> args.get(1)).collect(toImmutableList());
      }
  

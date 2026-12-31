@@ -1,196 +1,350 @@
+diff --git a/cuda/defs.bzl b/cuda/defs.bzl
+index 8981f65..24a32ca 100644
+--- a/cuda/defs.bzl
++++ b/cuda/defs.bzl
+@@ -6,7 +6,7 @@ load("//cuda/private:defs.bzl", _requires_cuda = "requires_cuda")
+ load("//cuda/private:errors.bzl", _unsupported_cuda_platform = "unsupported_cuda_platform", _unsupported_cuda_version = "unsupported_cuda_version")
+ load("//cuda/private:macros/cuda_binary.bzl", _cuda_binary = "cuda_binary")
+ load("//cuda/private:macros/cuda_test.bzl", _cuda_test = "cuda_test")
+-load("//cuda/private:os_helpers.bzl", _cc_import_static_and_versioned_so = "cc_import_static_and_versioned_so", _cc_import_versioned_sos = "cc_import_versioned_sos", _if_linux = "if_linux", _if_windows = "if_windows")
++load("//cuda/private:os_helpers.bzl", _cc_import_dll = "cc_import_dll", _cc_import_static_and_versioned_so = "cc_import_static_and_versioned_so", _cc_import_versioned_sos = "cc_import_versioned_sos", _if_linux = "if_linux", _if_windows = "if_windows")
+ load("//cuda/private:providers.bzl", _CudaArchsInfo = "CudaArchsInfo", _cuda_archs = "cuda_archs")
+ load("//cuda/private:rules/cuda_library.bzl", _cuda_library = "cuda_library")
+ load("//cuda/private:rules/cuda_objects.bzl", _cuda_objects = "cuda_objects")
+@@ -45,6 +45,7 @@ cuda_test = _cuda_test
+ if_linux = _if_linux
+ if_windows = _if_windows
+ 
++cc_import_dll = _cc_import_dll
+ cc_import_versioned_sos = _cc_import_versioned_sos
+ cc_import_static_and_versioned_so = _cc_import_static_and_versioned_so
+ 
+diff --git a/cuda/private/os_helpers.bzl b/cuda/private/os_helpers.bzl
+index 7ba11a1..88af0e0 100644
+--- a/cuda/private/os_helpers.bzl
++++ b/cuda/private/os_helpers.bzl
+@@ -73,3 +73,24 @@ def cc_import_static_and_versioned_so(name, static_library, shared_library, **kw
+         shared_library = soname_versioned_so(shared_library),
+         **kwargs
+     )
++
++def cc_import_dll(name, interface_library, shared_library, **kwargs):
++    """Creates a cc_import with an import library and its DLL.
++
++    Bazel puts the DLL next to the binaries that link it. If no DLL matches, e.g.
++    because only the import library is installed, the system has to provide it.
++
++    Args:
++        name: Name of the cc_import.
++        interface_library: Path of the import library.
++        shared_library: Glob patterns of the DLL.
++        **kwargs: Additional arguments forwarded to cc_import.
++    """
++    dlls = native.glob(shared_library, allow_empty = True)
++    cc_import(
++        name = name,
++        interface_library = interface_library,
++        shared_library = dlls[0] if dlls else None,
++        system_provided = not dlls,
++        **kwargs
++    )
 diff --git a/cuda/private/templates/BUILD.cublas b/cuda/private/templates/BUILD.cublas
-index 61824ee..00e7cce 100644
+index 61824ee..302b7f4 100644
 --- a/cuda/private/templates/BUILD.cublas
 +++ b/cuda/private/templates/BUILD.cublas
-@@ -15,7 +15,11 @@ cc_import(
+@@ -8,25 +8,33 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libcublasLt.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "cublas_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cublas.lib",
          "%{component_name}/%{libpath}/arm64/cublas.lib",
          "%{component_name}/%{libpath}/cublas.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cublas64_*.dll",
 +        "%{component_name}/bin/arm64/cublas64_*.dll",
 +        "%{component_name}/bin/cublas64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
-@@ -26,7 +30,11 @@ cc_import(
+-cc_import(
++cc_import_dll(
+     name = "cublasLt_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cublasLt.lib",
          "%{component_name}/%{libpath}/arm64/cublasLt.lib",
          "%{component_name}/%{libpath}/cublasLt.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cublasLt64_*.dll",
 +        "%{component_name}/bin/arm64/cublasLt64_*.dll",
 +        "%{component_name}/bin/cublasLt64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
+diff --git a/cuda/private/templates/BUILD.cuda_shared b/cuda/private/templates/BUILD.cuda_shared
+index 2c8f2b9..8225a26 100644
+--- a/cuda/private/templates/BUILD.cuda_shared
++++ b/cuda/private/templates/BUILD.cuda_shared
+@@ -1,6 +1,6 @@
+ load("@bazel_skylib//rules:common_settings.bzl", "bool_setting")  # @unused
+ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_import", "cc_library")
+-load("@rules_cuda//cuda:defs.bzl", "cc_import_static_and_versioned_so", "cc_import_versioned_sos", "if_linux", "if_windows")  # @unused
++load("@rules_cuda//cuda:defs.bzl", "cc_import_dll", "cc_import_static_and_versioned_so", "cc_import_versioned_sos", "if_linux", "if_windows")  # @unused
+ 
+ package(
+     default_visibility = ["//visibility:public"],
 diff --git a/cuda/private/templates/BUILD.cudart b/cuda/private/templates/BUILD.cudart
-index 0448f26..2f0cd38 100644
+index 0448f26..418bea3 100644
 --- a/cuda/private/templates/BUILD.cudart
 +++ b/cuda/private/templates/BUILD.cudart
-@@ -39,7 +39,11 @@ cc_import(
+@@ -32,14 +32,18 @@ cc_library(
+     )
+ ]
+ 
+-cc_import(
++cc_import_dll(
+     name = "cudart_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cudart.lib",
          "%{component_name}/%{libpath}/arm64/cudart.lib",
          "%{component_name}/%{libpath}/cudart.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cudart64_*.dll",
 +        "%{component_name}/bin/arm64/cudart64_*.dll",
 +        "%{component_name}/bin/cudart64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.cufft b/cuda/private/templates/BUILD.cufft
-index c239a7d..5777d3a 100644
+index c239a7d..72eaa07 100644
 --- a/cuda/private/templates/BUILD.cufft
 +++ b/cuda/private/templates/BUILD.cufft
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libcufft.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "cufft_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cufft.lib",
          "%{component_name}/%{libpath}/arm64/cufft.lib",
          "%{component_name}/%{libpath}/cufft.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cufft64_*.dll",
 +        "%{component_name}/bin/arm64/cufft64_*.dll",
 +        "%{component_name}/bin/cufft64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
-@@ -26,7 +30,11 @@ cc_import(
+@@ -19,14 +23,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libcufftw.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "cufftw_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cufftw.lib",
          "%{component_name}/%{libpath}/arm64/cufftw.lib",
          "%{component_name}/%{libpath}/cufftw.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cufftw64_*.dll",
 +        "%{component_name}/bin/arm64/cufftw64_*.dll",
 +        "%{component_name}/bin/cufftw64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.curand b/cuda/private/templates/BUILD.curand
-index 79eb7bd..acb7923 100644
+index 79eb7bd..1aaf079 100644
 --- a/cuda/private/templates/BUILD.curand
 +++ b/cuda/private/templates/BUILD.curand
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libcurand.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "curand_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/curand.lib",
          "%{component_name}/%{libpath}/arm64/curand.lib",
          "%{component_name}/%{libpath}/curand.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/curand64_*.dll",
 +        "%{component_name}/bin/arm64/curand64_*.dll",
 +        "%{component_name}/bin/curand64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.cusolver b/cuda/private/templates/BUILD.cusolver
-index cce88c4..2c8ea3c 100644
+index cce88c4..ed57d60 100644
 --- a/cuda/private/templates/BUILD.cusolver
 +++ b/cuda/private/templates/BUILD.cusolver
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libcusolver.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "cusolver_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cusolver.lib",
          "%{component_name}/%{libpath}/arm64/cusolver.lib",
          "%{component_name}/%{libpath}/cusolver.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cusolver64_*.dll",
 +        "%{component_name}/bin/arm64/cusolver64_*.dll",
 +        "%{component_name}/bin/cusolver64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.cusparse b/cuda/private/templates/BUILD.cusparse
-index 69ae7ef..d37170a 100644
+index 69ae7ef..5b41f29 100644
 --- a/cuda/private/templates/BUILD.cusparse
 +++ b/cuda/private/templates/BUILD.cusparse
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libcusparse.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "cusparse_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/cusparse.lib",
          "%{component_name}/%{libpath}/arm64/cusparse.lib",
          "%{component_name}/%{libpath}/cusparse.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/cusparse64_*.dll",
 +        "%{component_name}/bin/arm64/cusparse64_*.dll",
 +        "%{component_name}/bin/cusparse64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.npp b/cuda/private/templates/BUILD.npp
-index 8e187fb..a7dd967 100644
+index 8e187fb..978a2e6 100644
 --- a/cuda/private/templates/BUILD.npp
 +++ b/cuda/private/templates/BUILD.npp
-@@ -42,7 +42,11 @@ _NPP_LIBS = {
+@@ -35,14 +35,18 @@ _NPP_LIBS = {
+ ]
+ 
+ [
+-    cc_import(
++    cc_import_dll(
+         name = name + "_lib",
+         interface_library = any_or_first(
+             "%{component_name}/%{libpath}/x64/{}.lib".format(name),
              "%{component_name}/%{libpath}/arm64/{}.lib".format(name),
              "%{component_name}/%{libpath}/{}.lib".format(name),
          ),
 -        system_provided = 1,
-+        shared_library = any_or_first(
++        shared_library = [
 +            "%{component_name}/bin/x64/{}64_*.dll".format(name),
 +            "%{component_name}/bin/arm64/{}64_*.dll".format(name),
 +            "%{component_name}/bin/{}64_*.dll".format(name),
-+        ),
++        ],
          target_compatible_with = ["@platforms//os:windows"],
      )
      for name in _NPP_LIBS.keys()
 diff --git a/cuda/private/templates/BUILD.nvjitlink b/cuda/private/templates/BUILD.nvjitlink
-index 2fd15ea..6e71420 100644
+index 2fd15ea..e4d9b0b 100644
 --- a/cuda/private/templates/BUILD.nvjitlink
 +++ b/cuda/private/templates/BUILD.nvjitlink
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libnvJitLink.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "nvJitLink_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/nvJitLink.lib",
          "%{component_name}/%{libpath}/arm64/nvJitLink.lib",
          "%{component_name}/%{libpath}/nvJitLink.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/nvJitLink_*.dll",
 +        "%{component_name}/bin/arm64/nvJitLink_*.dll",
 +        "%{component_name}/bin/nvJitLink_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.nvjpeg b/cuda/private/templates/BUILD.nvjpeg
-index 6a4a84a..68dca0d 100644
+index 6a4a84a..70c95ed 100644
 --- a/cuda/private/templates/BUILD.nvjpeg
 +++ b/cuda/private/templates/BUILD.nvjpeg
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libnvjpeg.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "nvjpeg_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/nvjpeg.lib",
          "%{component_name}/%{libpath}/arm64/nvjpeg.lib",
          "%{component_name}/%{libpath}/nvjpeg.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/nvjpeg64_*.dll",
 +        "%{component_name}/bin/arm64/nvjpeg64_*.dll",
 +        "%{component_name}/bin/nvjpeg64_*.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.nvrtc b/cuda/private/templates/BUILD.nvrtc
-index 2353454..10f7357 100644
+index 2353454..1e8c4c6 100644
 --- a/cuda/private/templates/BUILD.nvrtc
 +++ b/cuda/private/templates/BUILD.nvrtc
-@@ -10,7 +10,11 @@ cc_import(
+@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+     shared_library = "%{component_name}/%{libpath}/libnvrtc.so",
+ )
+ 
+-cc_import(
++cc_import_dll(
+     name = "nvrtc_lib",
+     interface_library = any_or_first(
+         "%{component_name}/%{libpath}/x64/nvrtc.lib",
          "%{component_name}/%{libpath}/arm64/nvrtc.lib",
          "%{component_name}/%{libpath}/nvrtc.lib",
      ),
 -    system_provided = 1,
-+    shared_library = any_or_first(
++    shared_library = [
 +        "%{component_name}/bin/x64/nvrtc64_*_0.dll",
 +        "%{component_name}/bin/arm64/nvrtc64_*_0.dll",
 +        "%{component_name}/bin/nvrtc64_*_0.dll",
-+    ),
++    ],
      target_compatible_with = ["@platforms//os:windows"],
  )
  
