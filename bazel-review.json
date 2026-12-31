@@ -7,6 +7,13 @@
     "os": "ubuntu-24.04"
   },
   {
+    "name": "rules_ruby all bundle changes, Ruby 4.0.7, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-bundle-all",
+    "os": "ubuntu-24.04"
+  },
+  {
     "name": "rules_ruby bundle logs on Windows, windows-2022",
     "repo": "bazel-contrib/rules_ruby",
     "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",

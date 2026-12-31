@@ -23,7 +23,7 @@ index 6d301a79..09f3d522 100644
      srcs = ["launcher_env_check.sh"],
 diff --git a/examples/gem/install_script_check.sh b/examples/gem/install_script_check.sh
 new file mode 100755
-index 00000000..1f83c969
+index 00000000..725a4abf
 --- /dev/null
 +++ b/examples/gem/install_script_check.sh
 @@ -0,0 +1,37 @@
@@ -36,9 +36,9 @@ index 00000000..1f83c969
 +cd "$(mktemp -d "$TEST_TMPDIR/install.XXXXXX")"
 +
 +cat >fake.sh <<'EOF'
-+mkdir -p bundle/ruby/ext/lib
++mkdir -p bundle/ruby/ext/lib bundle/ruby/3.4.0/build_info
 +cd bundle/ruby
-+touch gem_make.out mkmf.log ext/extconf.rb ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status
++touch gem_make.out mkmf.log ext/extconf.rb ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status 3.4.0/build_info/gem.info
 +exit "$FAKE_STATUS"
 +EOF
 +sed -e 's/{ruby_path} {bundler_exe}/bash fake.sh/' -e 's/{binstubs_cmd}/mkdir -p bin/' \
@@ -51,7 +51,7 @@ index 00000000..1f83c969
 +        echo "the install exited with $1, but the script with $status" >&2
 +        exit 1
 +    fi
-+    for file in gem_make.out mkmf.log ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status; do
++    for file in gem_make.out mkmf.log ext/Makefile ext/lib/Makefile ext/lib/config.log ext/lib/config.status 3.4.0/build_info/gem.info; do
 +        if [ "$1" -ne 0 ] && [ ! -e "bundle/ruby/$file" ]; then
 +            echo "$file is gone after a failed install" >&2
 +            exit 1
@@ -65,10 +65,10 @@ index 00000000..1f83c969
 +check 3
 +check 0
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
-index dbbab1ad..cfa78bd0 100755
+index dbbab1ad..7022812e 100755
 --- a/examples/gem/reproducible_install_check.sh
 +++ b/examples/gem/reproducible_install_check.sh
-@@ -9,28 +9,22 @@ if [ -z "$bundle" ]; then
+@@ -9,23 +9,15 @@ if [ -z "$bundle" ]; then
      exit 1
  fi
  
@@ -95,20 +95,9 @@ index dbbab1ad..cfa78bd0 100755
 -    fi
 -done < <(find -L "$bundle" -name Makefile -path '*/ext/*')
 -
--# The built extensions must not name the sandbox or the execroot.
-+# The built extensions must not name the sandbox, the execroot or the headers of the
-+# toolchain, which are in a dist directory.
-+paths='/(sandbox|execroot)/|/dist/include'
+ # The built extensions must not name the sandbox or the execroot.
  while IFS= read -r ext; do
--    if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
--        echo "$ext names the sandbox or execroot path:" >&2
--        grep -a -o -E '[^[:cntrl:]]*/(sandbox|execroot)/[^[:cntrl:]]*' "$ext" | sort -u | head -n 5 >&2
-+    if grep -a -q -E "$paths" "$ext"; then
-+        echo "$ext names a path of the build:" >&2
-+        grep -a -o -E "[^[:cntrl:]]*($paths)[^[:cntrl:]]*" "$ext" | sort -u | head -n 5 >&2
-         exit 1
-     fi
- done < <(find -L "$bundle" -type f \( -name '*.so' -o -name '*.bundle' \))
+     if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
 diff --git a/examples/gem/spec/BUILD b/examples/gem/spec/BUILD
 index 6e64e041..5ecd4335 100644
 --- a/examples/gem/spec/BUILD

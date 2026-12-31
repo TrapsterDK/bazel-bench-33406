@@ -1,8 +1,8 @@
 diff --git a/ruby/private/bundle_install/bundle_install.cmd.tpl b/ruby/private/bundle_install/bundle_install.cmd.tpl
-index 789a0531..dbc787ce 100644
+index 789a0531..35db5906 100644
 --- a/ruby/private/bundle_install/bundle_install.cmd.tpl
 +++ b/ruby/private/bundle_install/bundle_install.cmd.tpl
-@@ -3,6 +3,15 @@
+@@ -3,6 +3,16 @@
  {env}
  
  {ruby_path} {bundler_exe} install --standalone --local {extra_args}
@@ -13,6 +13,7 @@ index 789a0531..dbc787ce 100644
 +set "bundle_dir=%bundle_dir:/=\%"
 +for /r "%bundle_dir%" %%G in (gem_make.out mkmf.log) do if exist "%%G" del "%%G"
 +for /r "%bundle_dir%" %%G in (extconf.rb) do if exist "%%G" del /s /q "%%~dpGMakefile" "%%~dpGconfig.log" "%%~dpGconfig.status" >nul 2>&1
++for /d %%G in ("%bundle_dir%\*") do for /d %%H in ("%%G\*") do if exist "%%H\build_info\*.info" del /q "%%H\build_info\*.info"
 +
 +rem Last, as the exit code of this command is the exit code of the script.
  {binstubs_cmd}
