@@ -1,37 +1,16 @@
 [
  {
-  "name": "rules_android unread manifest merger log, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-merger-log",
+  "name": "rules_js grep under pipefail, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-pipefail-grep",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_cuda component DLLs, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_cuda",
-  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-  "script": "cuda-component-dlls",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_cuda component DLLs in an app, windows-2022",
-  "repo": "bazel-contrib/rules_cuda",
-  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-  "script": "cuda-component-dlls-app",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_android zip entry separators, windows-2022",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-zip-separators",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_android asset entry separators in an app, windows-2022",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-asset-separators-app",
-  "os": "windows-2022"
+  "name": "rules_js grep under pipefail, macos-15",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-pipefail-grep",
+  "os": "macos-15"
  }
 ]

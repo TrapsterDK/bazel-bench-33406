@@ -1,0 +1,59 @@
+diff --git a/e2e/npm_translate_lock_package_visibility/test.sh b/e2e/npm_translate_lock_package_visibility/test.sh
+index 77ecc326..abdb1c78 100755
+--- a/e2e/npm_translate_lock_package_visibility/test.sh
++++ b/e2e/npm_translate_lock_package_visibility/test.sh
+@@ -20,7 +20,7 @@ bazel clean --expunge 2>/dev/null || true
+ 
+ # Test that package_visibility restrictions are enforced for local node_modules references
+ build_output=$(bazel build //packages/from-local:from_local_lib 2>&1 || true)
+-if ! echo "$build_output" | grep -q "is not visible from"; then
++if ! grep -q "is not visible from" <<<"$build_output"; then
+     echo "ERROR: expected visibility error message 'is not visible from' but got:"
+     echo "$build_output"
+     exit 1
+diff --git a/e2e/npm_translate_lock_replace_packages/test.sh b/e2e/npm_translate_lock_replace_packages/test.sh
+index a5ed96cc..36be920b 100755
+--- a/e2e/npm_translate_lock_replace_packages/test.sh
++++ b/e2e/npm_translate_lock_replace_packages/test.sh
+@@ -31,7 +31,7 @@ npm_utils.npm_replace_package(\
+ # Build should fail with the expected error
+ output=$(bazel build //... 2>&1) || true
+ 
+-if echo "$output" | grep -q 'The "npm.npm_replace_package" tag can only be used in the root Bazel module'; then
++if grep -q 'The "npm.npm_replace_package" tag can only be used in the root Bazel module' <<<"$output"; then
+     echo "SUCCESS: Got expected error about npm_replace_package in non-root module"
+ else
+     echo "ERROR: Expected error message about npm_replace_package not found"
+diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
+index 880ad639..b432dce1 100644
+--- a/js/private/test/coverage/BUILD.bazel
++++ b/js/private/test/coverage/BUILD.bazel
+@@ -160,7 +160,7 @@ if [ -z "$record" ]; then
+     exit 1
+ fi
+ for expected in "FN:1,transpiledCovered" "FNDA:1,transpiledCovered" "FNDA:0,transpiledUncovered" "DA:5,0" "DA:8,1"; do
+-    echo "$record" | grep -qxF "$expected" || {
++    grep -qxF "$expected" <<<"$record" || {
+         echo "expected '$expected' in the report for transpiled_lib.js:" >&2
+         echo "$record" >&2
+         exit 1
+diff --git a/npm/private/test/npm_package_publish/pack_test.sh b/npm/private/test/npm_package_publish/pack_test.sh
+index db6bbcdb..dbba054b 100755
+--- a/npm/private/test/npm_package_publish/pack_test.sh
++++ b/npm/private/test/npm_package_publish/pack_test.sh
+@@ -11,13 +11,13 @@ for tarball in "$@"; do
+     contents=$(tar -tzf "$tarball")
+ 
+     # npm/pnpm pack everything under a top-level "package/" directory.
+-    echo "$contents" | grep -q '^package/package.json$' || {
++    grep -q '^package/package.json$' <<<"$contents" || {
+         echo "FAIL: expected package/package.json in $tarball, GOT:"
+         echo "$contents"
+         exit 1
+     }
+ 
+-    echo "$contents" | grep -q '^package/index.js$' || {
++    grep -q '^package/index.js$' <<<"$contents" || {
+         echo "FAIL: expected package/index.js in $tarball, GOT:"
+         echo "$contents"
+         exit 1
