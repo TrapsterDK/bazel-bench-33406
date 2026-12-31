@@ -1,0 +1,17 @@
+diff --git a/tests/integration/toolchain_windows_arm64/test.sh b/tests/integration/toolchain_windows_arm64/test.sh
+index dc69b16..a07df70 100644
+--- a/tests/integration/toolchain_windows_arm64/test.sh
++++ b/tests/integration/toolchain_windows_arm64/test.sh
+@@ -34,6 +34,12 @@ for target in cuda_runtime cudadevrt_lib cuda; do
+     [[ "$library" != *lib/x64/* ]]
+ done
+ 
++# Binaries that link a component need its DLL next to them.
++for target in cuda_runtime curand; do
++    dll=$(bazel query "filter(windows_arm64, labels(shared_library, deps(@cuda//:${target})))" --enable_bzlmod)
++    [[ "$dll" == *bin/arm64/*64_*.dll* ]]
++done
++
+ # Check default and versioned Windows registrations. Neither may require
+ # x86_64 on either the execution or target platform.
+ for target in \

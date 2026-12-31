@@ -1,0 +1,44 @@
+diff --git a/rules/busybox.bzl b/rules/busybox.bzl
+index d2feb84..40c16b8 100644
+--- a/rules/busybox.bzl
++++ b/rules/busybox.bzl
+@@ -909,7 +909,6 @@ def _mergee_manifests_flag(manifests, sort = True):
+ def _merge_manifests(
+         ctx,
+         out_file = None,
+-        out_log_file = None,
+         merge_type = "APPLICATION",
+         manifest = None,
+         mergee_manifests = depset(),
+@@ -923,7 +922,6 @@ def _merge_manifests(
+     Args:
+       ctx: The context.
+       out_file: A File. The output merged manifest.
+-      out_log_file: A File. The output log from the merge tool.
+       merge_type: A string, either APPLICATION or LIBRARY. Type of merging.
+       manifest: A File. The primary AndroidManifest.xml.
+       mergee_manifests: A depset of Files. All transitive manifests to be merged.
+@@ -979,9 +977,6 @@ def _merge_manifests(
+     if java_package:
+         args.add("--customPackage", java_package)
+     args.add("--manifestOutput", out_file)
+-    if out_log_file:
+-        args.add("--log", out_log_file)
+-        outputs.append(out_log_file)
+ 
+     _set_warning_level(ctx, args)
+ 
+diff --git a/rules/resources.bzl b/rules/resources.bzl
+index dc4f14e..3cb4027 100644
+--- a/rules/resources.bzl
++++ b/rules/resources.bzl
+@@ -670,9 +670,6 @@ def _package(
+             _busybox.merge_manifests(
+                 ctx,
+                 out_file = merged_manifest,
+-                out_log_file = ctx.actions.declare_file(
+-                    "_migrated/_merged/" + ctx.label.name + "/manifest_merger_log.txt",
+-                ),
+                 manifest = g3itr_manifest,
+                 mergee_manifests = mergee_manifests,
+                 manifest_values = manifest_values,

@@ -1,16 +1,72 @@
 [
-  {
-    "name": "dotnet-referenced-program Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-referenced-program",
-    "os": "windows-2022"
-  },
-  {
-    "name": "swift-response-file Windows",
-    "repo": "bazelbuild/rules_swift",
-    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
-    "script": "swift-response-file",
-    "os": "windows-2022"
-  }
+ {
+  "name": "rules_android asset entry separators, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_android asset entry separators in an app, windows-2022",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators-app",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_android asset entry separators in an app, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-asset-separators-app",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_android zip entry separators, windows-2022",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-zip-separators",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_android zip entry separators, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-zip-separators",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_android unread manifest merger log, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-merger-log",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_flutter macro labels, ubuntu-24.04",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-macro-labels",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_cuda component DLLs, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_cuda",
+  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+  "script": "cuda-component-dlls",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_cuda component DLLs in an app, windows-2022",
+  "repo": "bazel-contrib/rules_cuda",
+  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+  "script": "cuda-component-dlls-app",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_cuda LLVM coverage with nvcc, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_cuda",
+  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+  "script": "cuda-llvm-coverage",
+  "os": "ubuntu-24.04"
+ }
 ]

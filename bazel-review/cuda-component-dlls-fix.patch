@@ -1,0 +1,196 @@
+diff --git a/cuda/private/templates/BUILD.cublas b/cuda/private/templates/BUILD.cublas
+index 61824ee..00e7cce 100644
+--- a/cuda/private/templates/BUILD.cublas
++++ b/cuda/private/templates/BUILD.cublas
+@@ -15,7 +15,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cublas.lib",
+         "%{component_name}/%{libpath}/cublas.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cublas64_*.dll",
++        "%{component_name}/bin/arm64/cublas64_*.dll",
++        "%{component_name}/bin/cublas64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+@@ -26,7 +30,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cublasLt.lib",
+         "%{component_name}/%{libpath}/cublasLt.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cublasLt64_*.dll",
++        "%{component_name}/bin/arm64/cublasLt64_*.dll",
++        "%{component_name}/bin/cublasLt64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.cudart b/cuda/private/templates/BUILD.cudart
+index 0448f26..2f0cd38 100644
+--- a/cuda/private/templates/BUILD.cudart
++++ b/cuda/private/templates/BUILD.cudart
+@@ -39,7 +39,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cudart.lib",
+         "%{component_name}/%{libpath}/cudart.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cudart64_*.dll",
++        "%{component_name}/bin/arm64/cudart64_*.dll",
++        "%{component_name}/bin/cudart64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.cufft b/cuda/private/templates/BUILD.cufft
+index c239a7d..5777d3a 100644
+--- a/cuda/private/templates/BUILD.cufft
++++ b/cuda/private/templates/BUILD.cufft
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cufft.lib",
+         "%{component_name}/%{libpath}/cufft.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cufft64_*.dll",
++        "%{component_name}/bin/arm64/cufft64_*.dll",
++        "%{component_name}/bin/cufft64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+@@ -26,7 +30,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cufftw.lib",
+         "%{component_name}/%{libpath}/cufftw.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cufftw64_*.dll",
++        "%{component_name}/bin/arm64/cufftw64_*.dll",
++        "%{component_name}/bin/cufftw64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.curand b/cuda/private/templates/BUILD.curand
+index 79eb7bd..acb7923 100644
+--- a/cuda/private/templates/BUILD.curand
++++ b/cuda/private/templates/BUILD.curand
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/curand.lib",
+         "%{component_name}/%{libpath}/curand.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/curand64_*.dll",
++        "%{component_name}/bin/arm64/curand64_*.dll",
++        "%{component_name}/bin/curand64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.cusolver b/cuda/private/templates/BUILD.cusolver
+index cce88c4..2c8ea3c 100644
+--- a/cuda/private/templates/BUILD.cusolver
++++ b/cuda/private/templates/BUILD.cusolver
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cusolver.lib",
+         "%{component_name}/%{libpath}/cusolver.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cusolver64_*.dll",
++        "%{component_name}/bin/arm64/cusolver64_*.dll",
++        "%{component_name}/bin/cusolver64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.cusparse b/cuda/private/templates/BUILD.cusparse
+index 69ae7ef..d37170a 100644
+--- a/cuda/private/templates/BUILD.cusparse
++++ b/cuda/private/templates/BUILD.cusparse
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/cusparse.lib",
+         "%{component_name}/%{libpath}/cusparse.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/cusparse64_*.dll",
++        "%{component_name}/bin/arm64/cusparse64_*.dll",
++        "%{component_name}/bin/cusparse64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.npp b/cuda/private/templates/BUILD.npp
+index 8e187fb..a7dd967 100644
+--- a/cuda/private/templates/BUILD.npp
++++ b/cuda/private/templates/BUILD.npp
+@@ -42,7 +42,11 @@ _NPP_LIBS = {
+             "%{component_name}/%{libpath}/arm64/{}.lib".format(name),
+             "%{component_name}/%{libpath}/{}.lib".format(name),
+         ),
+-        system_provided = 1,
++        shared_library = any_or_first(
++            "%{component_name}/bin/x64/{}64_*.dll".format(name),
++            "%{component_name}/bin/arm64/{}64_*.dll".format(name),
++            "%{component_name}/bin/{}64_*.dll".format(name),
++        ),
+         target_compatible_with = ["@platforms//os:windows"],
+     )
+     for name in _NPP_LIBS.keys()
+diff --git a/cuda/private/templates/BUILD.nvjitlink b/cuda/private/templates/BUILD.nvjitlink
+index 2fd15ea..6e71420 100644
+--- a/cuda/private/templates/BUILD.nvjitlink
++++ b/cuda/private/templates/BUILD.nvjitlink
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/nvJitLink.lib",
+         "%{component_name}/%{libpath}/nvJitLink.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/nvJitLink_*.dll",
++        "%{component_name}/bin/arm64/nvJitLink_*.dll",
++        "%{component_name}/bin/nvJitLink_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.nvjpeg b/cuda/private/templates/BUILD.nvjpeg
+index 6a4a84a..68dca0d 100644
+--- a/cuda/private/templates/BUILD.nvjpeg
++++ b/cuda/private/templates/BUILD.nvjpeg
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/nvjpeg.lib",
+         "%{component_name}/%{libpath}/nvjpeg.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/nvjpeg64_*.dll",
++        "%{component_name}/bin/arm64/nvjpeg64_*.dll",
++        "%{component_name}/bin/nvjpeg64_*.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 
+diff --git a/cuda/private/templates/BUILD.nvrtc b/cuda/private/templates/BUILD.nvrtc
+index 2353454..10f7357 100644
+--- a/cuda/private/templates/BUILD.nvrtc
++++ b/cuda/private/templates/BUILD.nvrtc
+@@ -10,7 +10,11 @@ cc_import(
+         "%{component_name}/%{libpath}/arm64/nvrtc.lib",
+         "%{component_name}/%{libpath}/nvrtc.lib",
+     ),
+-    system_provided = 1,
++    shared_library = any_or_first(
++        "%{component_name}/bin/x64/nvrtc64_*_0.dll",
++        "%{component_name}/bin/arm64/nvrtc64_*_0.dll",
++        "%{component_name}/bin/nvrtc64_*_0.dll",
++    ),
+     target_compatible_with = ["@platforms//os:windows"],
+ )
+ 

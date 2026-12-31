@@ -1,0 +1,15 @@
+--- a/cuda/private/actions/compile.bzl
++++ b/cuda/private/actions/compile.bzl
+@@ -127,6 +127,12 @@
+ 
+         args = actions.args()
+         args.add_all(cmd)
++        if cuda_toolchain.toolchain_identifier == "nvcc" and cuda_helper.is_enabled(common.cuda_feature_config, "llvm_coverage_map_format"):
++            keep_dir = actions.declare_directory("{}/{}/{}.keep".format(_prefix, ctx.attr.name, filename))
++            outputs.append(keep_dir)
++            gcno_files.append(keep_dir)
++            args.add("--keep")
++            args.add("--keep-dir", keep_dir.path)
+ 
+         actions.run(
+             executable = cuda_compiler,
