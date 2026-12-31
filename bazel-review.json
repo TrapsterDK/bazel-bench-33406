@@ -1,9 +1,16 @@
 [
   {
-    "name": "rules_ruby macOS minimum version, macos-15",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-macos-minimum",
-    "os": "macos-15"
+    "name": "dotnet-launcher-runfiles Windows",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-runfiles",
+    "os": "windows-2022"
+  },
+  {
+    "name": "dotnet-launcher-runfiles Linux",
+    "repo": "bazelbuild/rules_dotnet",
+    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
+    "script": "dotnet-launcher-runfiles",
+    "os": "ubuntu-24.04"
   }
 ]

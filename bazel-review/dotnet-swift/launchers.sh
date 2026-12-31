@@ -38,25 +38,46 @@ manifest() {
   cygpath -aw "$file"
 }
 
-# copy <label> <directory>: the launcher and its runfiles, without a manifest.
+# copy <label> <directory>: the launcher and its runfiles, as on another machine:
+# the manifest that Bazel wrote is there, but the files it names are not.
 copy() {
   launcher "$1"
   rm -rf "$2"
   mkdir -p "$2"
   cp -L "$launcher" "$2/run.bat"
   cp -rL "$launcher.runfiles" "$2/run.bat.runfiles"
-  rm -f "$2/run.bat.runfiles/MANIFEST"
+  local copied=$2/run.bat.runfiles/MANIFEST
+  [[ -s $copied && ! -e D:/gone ]] || { echo "WRONG: no manifest in the copy, or D:/gone exists"; exit 1; }
+  sed -i -E 's#^( ?[^ ]+)( .*)?$#\1 D:/gone/file#' "$copied"
+  ! grep -vE ' D:/gone/file$' "$copied" || { echo "WRONG: old paths left in $copied"; exit 1; }
+  echo "the copy has a manifest of $(wc -l <"$copied") lines, such as: $(sed -n 1p "$copied")"
 }
+
+gone='cannot find the path specified|is not recognized'
 
 no_runfiles_variables() {
   unset RUNFILES_DIR RUNFILES_MANIFEST_FILE RUNFILES_MANIFEST_ONLY JAVA_RUNFILES
 }
 
+# run <directory> <arguments>: runs the copied launcher. A batch file whose last
+# command does not exist can still end with 0, so the message counts as well.
 run() (
   cd "$1"
   no_runfiles_variables
-  RULES_DOTNET_NUGET_PUSH_DRY_RUN=1 ./run.bat 2>&1
+  status=0
+  ./run.bat "${@:2}" >"$log.run" 2>&1 || status=$?
+  cat "$log.run"
+  ! grep -qE "$gone" "$log.run" || exit 1
+  exit $status
 )
+
+# pushes <directory>: the copied nuget_push puts its package into a folder.
+pushes() {
+  rm -rf D:/r/feed
+  mkdir -p D:/r/feed
+  run "$1" --source D:/r/feed || return 1
+  [[ $(find D:/r/feed -name '*.nupkg' | wc -l) == 1 ]] || { echo "WRONG: no package in the feed"; return 1; }
+}
 
 prints() {
   local expected=$1
