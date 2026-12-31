@@ -49,21 +49,19 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..3a197b57
+index 00000000..ccaa3b23
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,46 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
 +require 'bazel/runfiles'
-+require 'open3'
 +require 'tmpdir'
 +
-+RSpec.describe 'rules_ruby_coverage.rb' do
-+  let(:helper) { Bazel::Runfiles.create.rlocation(ENV.fetch('COVERAGE_HELPER')) }
-+
++module CoverageHelper
 +  def env(dir)
++    helper = Bazel::Runfiles.create.rlocation(ENV.fetch('COVERAGE_HELPER'))
 +    {
 +      'BAZEL_TARGET' => nil,
 +      'COVERAGE' => '1',
@@ -75,18 +73,30 @@ index 00000000..3a197b57
 +    }
 +  end
 +
++  # Returns the hits of the counted method in the report of each process.
++  def hits(files)
++    Dir.mktmpdir do |dir|
++      files = { 'counted.rb' => "def counted\n  1\nend\ncounted\n" }.merge(files)
++      files.each { |name, content| File.write(File.join(dir, name), content) }
++      system(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
++      Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report))[/^DA:2,(\d+)/, 1] }
++    end
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb' do
++  include CoverageHelper
++
 +  # SimpleCov names the first process "RSpec" because of its file name.
 +  it 'counts each process once' do
-+    Dir.mktmpdir do |dir|
-+      File.write(File.join(dir, 'counted.rb'), "def counted\n  1\nend\ncounted\n")
-+      File.write(File.join(dir, 'parent_spec.rb'), "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n")
-+      File.write(File.join(dir, 'child.rb'), "require_relative 'counted'\n")
++    expect(hits('parent_spec.rb' => "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n",
++                'child.rb' => "require_relative 'counted'\n")).to eq(%w[1 1])
++  end
 +
-+      output, = Open3.capture2e(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
-+      reports = Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report)) }
-+
-+      expect(reports.map { |report| report[/^DA:2,(\d+)/, 1] }).to eq(%w[1 1]), output
-+    end
++  it 'counts forked processes', if: Process.respond_to?(:fork) do
++    expect(hits('.simplecov' => "SimpleCov.enable_for_subprocesses true\n",
++                'parent_spec.rb' => "require_relative 'counted'\nProcess.wait(Process.fork { counted })\n"))
++      .to eq(%w[1 1])
 +  end
 +end
 diff --git a/ruby/private/coverage/BUILD b/ruby/private/coverage/BUILD
@@ -122,25 +132,41 @@ index 00000000..5f89c0c8
 +  cat "$report"
 +done >"$output_file"
 diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
-index c9cc8087..3229e943 100644
+index c9cc8087..816a0344 100644
 --- a/ruby/private/coverage/rules_ruby_coverage.rb
 +++ b/ruby/private/coverage/rules_ruby_coverage.rb
-@@ -18,7 +18,7 @@ if ENV['COVERAGE'] == '1'
+@@ -16,17 +16,31 @@ if ENV['COVERAGE'] == '1'
+     require 'simplecov'
+     require 'simplecov-lcov'
  
-     SimpleCov::Formatter::LcovFormatter.config do |config|
-       config.report_with_single_file = true
+-    SimpleCov::Formatter::LcovFormatter.config do |config|
+-      config.report_with_single_file = true
 -      config.single_report_path = ENV['COVERAGE_OUTPUT_FILE']
-+      config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), "ruby.#{Process.pid}.dat")
++    configure_report = lambda do |pid|
++      SimpleCov::Formatter::LcovFormatter.config do |config|
++        config.report_with_single_file = true
++        config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), "ruby.#{pid}.dat")
++      end
++      SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
      end
++    configure_report.call(Process.pid)
  
-     SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
-@@ -27,6 +27,10 @@ if ENV['COVERAGE'] == '1'
+-    SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
+     SimpleCov.command_name ENV['BAZEL_TARGET'] if ENV['BAZEL_TARGET']
+ 
      # SimpleCov 1.x deprecates add_filter in favor of skip, which 0.22 lacks.
      skip_filter = SimpleCov.respond_to?(:skip) ? :skip : :add_filter
  
 +    # The reports of all processes are joined later, so a merged one would count twice.
 +    # SimpleCov 1.x deprecates use_merging in favor of merging.
 +    SimpleCov.public_send(SimpleCov.respond_to?(:merging) ? :merging : :use_merging, false)
++
++    # SimpleCov's own hook leaves the report of a forked process to the merge.
++    at_fork = SimpleCov.at_fork
++    SimpleCov.at_fork do |pid|
++      at_fork.call(pid)
++      configure_report.call(pid)
++    end
 +
      SimpleCov.start do
        if RUBY_ENGINE == 'jruby'

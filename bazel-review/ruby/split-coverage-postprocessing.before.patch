@@ -49,21 +49,19 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..3a197b57
+index 00000000..ccaa3b23
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,46 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
 +require 'bazel/runfiles'
-+require 'open3'
 +require 'tmpdir'
 +
-+RSpec.describe 'rules_ruby_coverage.rb' do
-+  let(:helper) { Bazel::Runfiles.create.rlocation(ENV.fetch('COVERAGE_HELPER')) }
-+
++module CoverageHelper
 +  def env(dir)
++    helper = Bazel::Runfiles.create.rlocation(ENV.fetch('COVERAGE_HELPER'))
 +    {
 +      'BAZEL_TARGET' => nil,
 +      'COVERAGE' => '1',
@@ -75,18 +73,30 @@ index 00000000..3a197b57
 +    }
 +  end
 +
++  # Returns the hits of the counted method in the report of each process.
++  def hits(files)
++    Dir.mktmpdir do |dir|
++      files = { 'counted.rb' => "def counted\n  1\nend\ncounted\n" }.merge(files)
++      files.each { |name, content| File.write(File.join(dir, name), content) }
++      system(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
++      Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report))[/^DA:2,(\d+)/, 1] }
++    end
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb' do
++  include CoverageHelper
++
 +  # SimpleCov names the first process "RSpec" because of its file name.
 +  it 'counts each process once' do
-+    Dir.mktmpdir do |dir|
-+      File.write(File.join(dir, 'counted.rb'), "def counted\n  1\nend\ncounted\n")
-+      File.write(File.join(dir, 'parent_spec.rb'), "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n")
-+      File.write(File.join(dir, 'child.rb'), "require_relative 'counted'\n")
++    expect(hits('parent_spec.rb' => "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n",
++                'child.rb' => "require_relative 'counted'\n")).to eq(%w[1 1])
++  end
 +
-+      output, = Open3.capture2e(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
-+      reports = Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report)) }
-+
-+      expect(reports.map { |report| report[/^DA:2,(\d+)/, 1] }).to eq(%w[1 1]), output
-+    end
++  it 'counts forked processes', if: Process.respond_to?(:fork) do
++    expect(hits('.simplecov' => "SimpleCov.enable_for_subprocesses true\n",
++                'parent_spec.rb' => "require_relative 'counted'\nProcess.wait(Process.fork { counted })\n"))
++      .to eq(%w[1 1])
 +  end
 +end
 diff --git a/ruby/private/coverage/BUILD b/ruby/private/coverage/BUILD
