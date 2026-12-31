@@ -1,16 +1,9 @@
 [
- {
-  "name": "rules_oci #930 0142eb7 copies blobs on Windows, windows-2022",
-  "repo": "bazel-contrib/rules_oci",
-  "base": "35ddf5c9e6e889dcae35d6d410a106d82ef2e095",
-  "script": "oci-windows-exec-copy",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_oci #930 0142eb7 copies blobs on Windows, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_oci",
-  "base": "35ddf5c9e6e889dcae35d6d410a106d82ef2e095",
-  "script": "oci-windows-exec-copy",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_js shared package repositories, measured, ubuntu-24.04",
+    "repo": "aspect-build/rules_js",
+    "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+    "script": "rules-js-share-repos-measure",
+    "os": "ubuntu-24.04"
+  }
 ]

@@ -38,10 +38,11 @@ for version in 9.4.0 7.7.1; do
         mkdir "$contents"
         external=$(bazel info $flags output_base)/external
         start=$(date +%s%N)
-        bazel build $flags --nobuild //app1:all //app2:all
+        bazel build $flags --nobuild //app1:node_modules //app2:node_modules
         end=$(date +%s%N)
         size=$(du -smc "$external" "$contents" | tail -n 1 | cut -f 1)
-        copies=$(find "$external/" -maxdepth 1 -name '*lodash__4.17.21' | wc -l)
+        copies=$(find "$external/" -maxdepth 1 -name '*lodash__4.17.21*' | wc -l)
+        [ "$copies" != 0 ] || { echo "no package was fetched"; exit 1; }
         echo "RESULT $version $name $round ms=$(((end - start) / 1000000)) mb=$size lodash=$copies"
         bazel clean $flags --expunge
       ) > "$log" 2>&1
