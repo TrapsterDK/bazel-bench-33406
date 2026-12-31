@@ -25,3 +25,9 @@ rc=0; make -C lib/rs/test check > old.log 2>&1 || rc=$?
 grep -E '^error|expected|found' old.log | head -60 || true
 echo "RESULT old generator: make exit $rc (failure expected)"
 [ "$rc" != 0 ]
+make -C lib/rs/test_recursive clean >/dev/null 2>&1 || true
+git clean -fdxq lib/rs/test_recursive/src
+rc=0; make -C lib/rs/test_recursive check > old-recursive.log 2>&1 || rc=$?
+grep -E '^error|expected|found' old-recursive.log | head -30 || true
+echo "RESULT old generator, test_recursive: make exit $rc (failure expected)"
+[ "$rc" != 0 ]
