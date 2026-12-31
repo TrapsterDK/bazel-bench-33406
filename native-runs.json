@@ -1,11 +1,1 @@
-[
- {
-  "name": "rules_powershell-binding",
-  "ref": "upstream-test/native-rules_powershell-binding",
-  "os": "windows-2022",
-  "script": "rules_powershell.sh",
-  "args": "",
-  "bazel": "9.4.0",
-  "xcode": ""
- }
-]
+[{"name": "thrift", "ref": "upstream-test/native-thrift-2", "os": "ubuntu-24.04", "script": "thrift.sh", "args": "../scripts/native/thrift.patch", "bazel": "", "xcode": ""}]

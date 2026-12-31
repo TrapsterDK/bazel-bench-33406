@@ -1,1 +1,3 @@
-[{"name": "sandbox runner test on base and with the worker tracking change, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "sandbox-runner-base", "os": "ubuntu-24.04"}]
+[
+ {"name": "fork, time per remote cache test, windows", "repo": "devhusdk/bazel", "base": "c3896ec3d5132505a1cb93255778dd000a159351", "script": "fork-remote-cache-times", "os": "windows-2022"}
+]
