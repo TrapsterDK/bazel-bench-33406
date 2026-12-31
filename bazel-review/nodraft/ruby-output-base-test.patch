@@ -1,3 +1,68 @@
+diff --git a/examples/gem/BUILD b/examples/gem/BUILD
+index 6d301a79..09f3d522 100644
+--- a/examples/gem/BUILD
++++ b/examples/gem/BUILD
+@@ -56,6 +56,18 @@ sh_test(
+     }),
+ )
+ 
++sh_test(
++    name = "install_script_check_test",
++    srcs = ["install_script_check.sh"],
++    args = ["$(rootpath @rules_ruby//ruby/private/bundle_install:bundle_install.sh.tpl)"],
++    data = ["@rules_ruby//ruby/private/bundle_install:bundle_install.sh.tpl"],
++    target_compatible_with = select({
++        # The install script for Windows is not covered.
++        "@platforms//os:windows": ["@platforms//:incompatible"],
++        "//conditions:default": [],
++    }),
++)
++
+ sh_test(
+     name = "launcher_env_check_test",
+     srcs = ["launcher_env_check.sh"],
+diff --git a/examples/gem/install_script_check.sh b/examples/gem/install_script_check.sh
+new file mode 100755
+index 00000000..bf07b518
+--- /dev/null
++++ b/examples/gem/install_script_check.sh
+@@ -0,0 +1,36 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# Runs the script of `rb_bundle_install` with a fake `bundle install`. A failed install must fail
++# the script and keep the build logs; one that works must delete them.
++template="$PWD/$1"
++cd "$(mktemp -d "$TEST_TMPDIR/install.XXXXXX")"
++
++cat >fake.sh <<'EOF'
++mkdir -p bundle/ruby/ext
++touch bundle/ruby/gem_make.out bundle/ruby/mkmf.log bundle/ruby/ext/extconf.rb bundle/ruby/ext/Makefile
++exit "$FAKE_STATUS"
++EOF
++sed -e 's/{ruby_path} {bundler_exe}/bash fake.sh/' -e 's/{binstubs_cmd}/mkdir -p bin/' \
++    -e 's/{bundle_path}/bundle/' -e 's/{env}//' -e 's/{extra_args}//' "$template" >install.sh
++
++check() {
++    local status=0
++    FAKE_STATUS="$1" bash install.sh || status=$?
++    if [ "$status" -ne "$1" ]; then
++        echo "the install exited with $1, but the script with $status" >&2
++        exit 1
++    fi
++    for file in gem_make.out mkmf.log ext/Makefile; do
++        if [ "$1" -ne 0 ] && [ ! -e "bundle/ruby/$file" ]; then
++            echo "$file is gone after a failed install" >&2
++            exit 1
++        elif [ "$1" -eq 0 ] && [ -e "bundle/ruby/$file" ]; then
++            echo "$file is left after the install" >&2
++            exit 1
++        fi
++    done
++}
++
++check 3
++check 0
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
 index dbbab1ad..9025dced 100755
 --- a/examples/gem/reproducible_install_check.sh
@@ -43,3 +108,103 @@ index dbbab1ad..9025dced 100755
          exit 1
      fi
  done < <(find -L "$bundle" -type f \( -name '*.so' -o -name '*.bundle' \))
+diff --git a/examples/gem/spec/BUILD b/examples/gem/spec/BUILD
+index 6e64e041..5ecd4335 100644
+--- a/examples/gem/spec/BUILD
++++ b/examples/gem/spec/BUILD
+@@ -1,4 +1,6 @@
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
+ load("@rules_ruby//ruby:defs.bzl", "rb_library", "rb_test")
++load("@rules_ruby//ruby/private:bundle_install.bzl", "REPRODUCIBLE_PATHS_RB")  # buildifier: disable=bzl-visibility
+ 
+ package(default_visibility = ["//:__pkg__"])
+ 
+@@ -29,6 +31,27 @@ rb_test(
+     main = "plain_test.rb",
+ )
+ 
++write_file(
++    name = "reproducible_paths",
++    out = "reproducible_paths.rb",
++    content = [REPRODUCIBLE_PATHS_RB],
++)
++
++rb_test(
++    name = "native_extension",
++    size = "small",
++    timeout = "moderate",  # JRuby startup can be slow
++    srcs = ["native_extension_test.rb"],
++    args = ["$(rootpath :reproducible_paths)"],
++    data = [":reproducible_paths"],
++    main = "native_extension_test.rb",
++    target_compatible_with = select({
++        # The install script for Windows does not load the file.
++        "@platforms//os:windows": ["@platforms//:incompatible"],
++        "//conditions:default": [],
++    }),
++)
++
+ rb_library(
+     name = "env_spec",
+     srcs = ["env_spec.rb"],
+diff --git a/examples/gem/spec/native_extension_test.rb b/examples/gem/spec/native_extension_test.rb
+new file mode 100644
+index 00000000..df5427a6
+--- /dev/null
++++ b/examples/gem/spec/native_extension_test.rb
+@@ -0,0 +1,55 @@
++# frozen_string_literal: true
++
++# Runs an extconf.rb with the script that rb_bundle_install loads into Ruby, and checks which
++# RUNPATHs the Makefile keeps. JRuby has no mkmf, and TruffleRuby adds no RUNPATH to its lib.
++exit unless RUBY_ENGINE == 'ruby'
++
++require 'fileutils'
++require 'rbconfig'
++require 'tmpdir'
++
++script = File.expand_path(ARGV.fetch(0))
++
++# Ruby has no RPATHFLAG on macOS, so this sets one.
++EXTCONF = <<~'RUBY'
++  require 'mkmf'
++  abort 'ZERO_AR_DATE is not set' if RUBY_PLATFORM.include?('darwin') && ENV['ZERO_AR_DATE'] != '1'
++  RPATHFLAG.replace(' -Wl,-rpath,%1$-s') if RPATHFLAG.empty?
++  dir_config('foo')
++  dir_config('ruby-copy')
++  abort 'foo was not found' unless have_library('foo', 'foo')
++  # The program must find the shared library when it runs.
++  abort 'a program with foo does not run' unless try_run('int foo(void); int main(void) { return foo(); }')
++  $LIBPATH << '$(libdir)/sub'
++  create_makefile('example')
++RUBY
++
++def check(condition, message)
++  abort "#{message}:\n#{File.read('Makefile')[/^LIBPATH = .*/]}" unless condition
++end
++
++Dir.mktmpdir do |tmp|
++  root = File.realpath(tmp)
++  Dir.chdir(root)
++  FileUtils.mkdir_p(%w[foo/lib ruby-copy/lib])
++  %w[foo ruby-copy].each { |dir| File.write("#{dir}/lib/libruby-static.a", '') }
++  File.write('foo.c', 'int foo(void) { return 0; }')
++  soext = RbConfig::CONFIG['SOEXT']
++  library = "#{root}/foo/lib/libfoo.#{soext}"
++  name = soext == 'dylib' ? ['-install_name', '@rpath/libfoo.dylib'] : []
++  system('cc', '-shared', '-fPIC', *name, '-o', library, 'foo.c', exception: true)
++  File.delete('foo.c')
++  File.write('extconf.rb', EXTCONF)
++  env = { 'RULES_RUBY_BUILD_ROOT' => root, 'RULES_RUBY_BUNDLE_PATH' => "#{root}/bundle" }
++  system(env, RbConfig.ruby, '-r', script, 'extconf.rb', "--with-foo-dir=#{root}/foo",
++         "--with-ruby-copy-dir=#{root}/ruby-copy", exception: true)
++
++  rpaths = File.read('Makefile').scan(/-Wl,-rpath,(\S+)/).flatten
++  lib = Dir.children(RbConfig::CONFIG['libdir']).grep(/\.(so|dylib)/)
++  only_ruby = lib.all? { |file| file.start_with?('libruby') }
++  check(!only_ruby || !rpaths.include?('$(libdir)'), "Ruby's lib directory is still in the RUNPATH")
++  check(!rpaths.include?("#{root}/ruby-copy/lib"), 'the copy of Ruby is still in the RUNPATH')
++  check(rpaths.include?("#{root}/foo/lib"), 'a directory with another shared library is gone from the RUNPATH')
++  check(rpaths.include?('$(libdir)/sub'), 'a directory below that of Ruby is gone from the RUNPATH')
++  check(File.read('Makefile')[/^LIBPATH = .*/].include?('-L$(libdir) '), 'the -L flag of Ruby is gone')
++end

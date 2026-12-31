@@ -1,16 +1,163 @@
 [
   {
-    "name": "rules_rust wasm test Firefox, hb runner, macos-15",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-hb",
+    "name": "rules_ruby bundle output base, Ruby 4.0.7, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby bundle output base, Ruby 4.0.7, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base",
     "os": "macos-15"
   },
   {
-    "name": "rules_rust wasm test Firefox, bb runner, macos-15",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-wasm-firefox-bb",
+    "name": "rules_ruby bundle output base, Ruby 3.3.12, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-3.3",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby bundle output base, Ruby 3.3.12, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-3.3",
     "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby bundle output base, Ruby 3.4.11, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-3.4",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby bundle output base, Ruby 3.4.11, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-3.4",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby bundle output base, system Ruby, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-system",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby bundle output base, system Ruby, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-system",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby bundle output base, JRuby, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-jruby",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby bundle output base, TruffleRuby, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base-truffleruby",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby native_ext example, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-native-ext",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby jekyll example, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-jekyll",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby jekyll example, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-jekyll",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby deep_gem example, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-deep-gem",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby deep_gem example, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-deep-gem",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby deep_gem example, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-deep-gem",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby rails example, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-rails",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby rails example, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-rails",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby rails example, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-rails",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby proto example, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-proto",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby proto example, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-example-proto",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby bundle lint, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-lint",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby failed install on Windows, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-windows-failed-install",
+    "os": "windows-2022"
   }
 ]

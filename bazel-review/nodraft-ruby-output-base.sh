@@ -10,12 +10,28 @@ fi
 if [[ $ruby != jruby* && $ruby != system ]]; then
   start ruby-463 ruby-output-base-test
   must_fail 'build files were left' b test --test_output=errors //:reproducible_install_check_test
+  # The test does nothing with TruffleRuby.
+  [[ $ruby == truffleruby* ]] || must_fail 'still in the RUNPATH|ZERO_AR_DATE is not set' b test --test_output=errors //spec:native_extension
+  must_fail 'is gone after a failed install' b test --test_output=errors //:install_script_check_test
   start ruby-463
   compare "$ruby with #463" @bundle 'vendor/bundle$'
   (( differ > 0 )) || { echo "WRONG: no difference without the change"; exit 1; }
+  # The change without one part, so that the check of that part fails by itself.
+fi
+if [[ $ruby == [0-9]* ]]; then
+  start ruby-463 ruby-output-base-test ruby-output-base-fix
+  if [[ $RUNNER_OS == Linux ]]; then
+    sed -i 's/def create_makefile(/def not_create_makefile(/' "$root/ruby/private/bundle_install.bzl"
+    grep -q 'def not_create_makefile(' "$root/ruby/private/bundle_install.bzl"
+    must_fail 'names a path of the build' b test --test_output=errors //:reproducible_install_check_test
+    must_fail 'still in the RUNPATH' b test --test_output=errors //spec:native_extension
+  else
+    sed -i '/ENV."ZERO_AR_DATE"/d' "$root/ruby/private/bundle_install.bzl"
+    must_fail 'ZERO_AR_DATE is not set' b test --test_output=errors //spec:native_extension
+  fi
 fi
 start ruby-463 ruby-output-base-test ruby-output-base-fix
-must_pass b test --test_output=errors //:reproducible_install_check_test
+must_pass b test --test_output=errors //:reproducible_install_check_test //:install_script_check_test //spec:native_extension
 compare "$ruby with #463 and the change" @bundle 'vendor/bundle$'
 (( differ == 0 )) || { echo "WRONG: files still differ"; exit 1; }
 must_pass b test --test_output=errors ...

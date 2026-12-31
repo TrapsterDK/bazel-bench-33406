@@ -1,5 +1,5 @@
 diff --git a/ruby/private/bundle_install.bzl b/ruby/private/bundle_install.bzl
-index bd7c69aa..436a2db6 100644
+index bd7c69aa..2650c2c0 100644
 --- a/ruby/private/bundle_install.bzl
 +++ b/ruby/private/bundle_install.bzl
 @@ -11,7 +11,8 @@ load(
@@ -34,18 +34,28 @@ index bd7c69aa..436a2db6 100644
      cc = RbConfig::CONFIG["CC"].to_s
      flag = "-Wl,-oso_prefix,#{root}/"
      ok = Dir.mktmpdir do |dir|
-@@ -50,6 +58,14 @@ unless root.empty?
+@@ -50,6 +58,24 @@ unless root.empty?
      end
      config["DLDFLAGS"] = "#{config["DLDFLAGS"]} #{flag}" if ok
    end
 +
-+  # The RUNPATH to Ruby's own lib directory names the output base. Extensions do not need it:
-+  # the Ruby that loads them has libruby already. A RUNPATH below the build root, such as from
-+  # --with-openssl-dir, is gone with the sandbox. Others stay.
-+  rpath = %r{ ?-Wl,-rpath,(?:\\$[({]libdir[)}]|#{Regexp.escape(root)}(?:/\\S*)?(?= |\\z))}
-+  config.each { |key, value| config[key] = value.gsub(rpath, "") if key.start_with?("LIBRUBYARG") }
++  # A RUNPATH to Ruby's own lib directory names the output base or the sandbox. The Ruby that
++  # loads an extension has libruby already, so this drops the entry, unless the directory has other
++  # shared libraries. Only from the Makefile: programs that extconf.rb runs can need it.
 +  module MakeMakefile; end
-+  MakeMakefile.prepend(Module.new { define_method(:libpathflag) { |*args| super(*args).gsub(rpath, "") } })
++  MakeMakefile.prepend(Module.new do
++    def create_makefile(*)
++      created = super
++      makefile = File.binread("Makefile").gsub(/ ?-Wl,-rpath,(\\S+)/) do |entry|
++        dir = RbConfig.expand($1.dup)
++        files = Dir.exist?(dir) ? Dir.children(dir) : []
++        libruby, others = files.partition { |file| file.start_with?("libruby") }
++        libruby.any? && others.grep(/\\.(so|dylib)(\\.|\\z)/).empty? ? "" : entry
++      end
++      File.binwrite("Makefile", makefile)
++      created
++    end
++  end)
  end
  """
  

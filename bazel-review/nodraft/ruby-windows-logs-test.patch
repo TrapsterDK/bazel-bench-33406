@@ -1,8 +1,8 @@
 diff --git a/examples/gem/BUILD b/examples/gem/BUILD
-index 6d301a79..cbbe55db 100644
+index 09f3d522..8b42ad72 100644
 --- a/examples/gem/BUILD
 +++ b/examples/gem/BUILD
-@@ -49,11 +49,6 @@ sh_test(
+@@ -49,23 +49,21 @@ sh_test(
      name = "reproducible_install_check_test",
      srcs = ["reproducible_install_check.sh"],
      data = ["@bundle"],
@@ -10,10 +10,78 @@ index 6d301a79..cbbe55db 100644
 -        # The install script for Windows is not covered.
 -        "@platforms//os:windows": ["@platforms//:incompatible"],
 -        "//conditions:default": [],
--    }),
++)
++
++alias(
++    name = "install_script_template",
++    actual = select({
++        "@platforms//os:windows": "@rules_ruby//ruby/private/bundle_install:bundle_install.cmd.tpl",
++        "//conditions:default": "@rules_ruby//ruby/private/bundle_install:bundle_install.sh.tpl",
+     }),
  )
  
  sh_test(
+     name = "install_script_check_test",
+     srcs = ["install_script_check.sh"],
+-    args = ["$(rootpath @rules_ruby//ruby/private/bundle_install:bundle_install.sh.tpl)"],
+-    data = ["@rules_ruby//ruby/private/bundle_install:bundle_install.sh.tpl"],
+-    target_compatible_with = select({
+-        # The install script for Windows is not covered.
+-        "@platforms//os:windows": ["@platforms//:incompatible"],
+-        "//conditions:default": [],
+-    }),
++    args = ["$(rootpath :install_script_template)"],
++    data = [":install_script_template"],
+ )
+ 
+ sh_test(
+diff --git a/examples/gem/install_script_check.sh b/examples/gem/install_script_check.sh
+index bf07b518..c24ca539 100755
+--- a/examples/gem/install_script_check.sh
++++ b/examples/gem/install_script_check.sh
+@@ -6,17 +6,38 @@ set -euo pipefail
+ template="$PWD/$1"
+ cd "$(mktemp -d "$TEST_TMPDIR/install.XXXXXX")"
+ 
+-cat >fake.sh <<'EOF'
++case "$template" in
++    *.cmd.tpl)
++        install="call fake.cmd"
++        binstubs='if not exist "bin" mkdir "bin"'
++        script=install.cmd
++        run=(cmd.exe //c "$script")
++        # Bazel makes the output directories before the action.
++        mkdir bin
++        cat >fake.cmd <<'EOF'
++@if not exist bundle\ruby\ext mkdir bundle\ruby\ext
++@for %%F in (gem_make.out mkmf.log ext\extconf.rb ext\Makefile) do @echo x>bundle\ruby\%%F
++@exit /b %FAKE_STATUS%
++EOF
++        ;;
++    *)
++        install="bash fake.sh"
++        binstubs="mkdir -p bin"
++        script=install.sh
++        run=(bash "$script")
++        cat >fake.sh <<'EOF'
+ mkdir -p bundle/ruby/ext
+ touch bundle/ruby/gem_make.out bundle/ruby/mkmf.log bundle/ruby/ext/extconf.rb bundle/ruby/ext/Makefile
+ exit "$FAKE_STATUS"
+ EOF
+-sed -e 's/{ruby_path} {bundler_exe}/bash fake.sh/' -e 's/{binstubs_cmd}/mkdir -p bin/' \
+-    -e 's/{bundle_path}/bundle/' -e 's/{env}//' -e 's/{extra_args}//' "$template" >install.sh
++        ;;
++esac
++sed -e "s/{ruby_path} {bundler_exe}/$install/" -e "s/{binstubs_cmd}/$binstubs/" \
++    -e 's/{bundle_path}/bundle/' -e 's/{env}//' -e 's/{extra_args}//' "$template" >"$script"
+ 
+ check() {
+     local status=0
+-    FAKE_STATUS="$1" bash install.sh || status=$?
++    FAKE_STATUS="$1" "${run[@]}" || status=$?
+     if [ "$status" -ne "$1" ]; then
+         echo "the install exited with $1, but the script with $status" >&2
+         exit 1
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
 index 9025dced..589c73d0 100755
 --- a/examples/gem/reproducible_install_check.sh
