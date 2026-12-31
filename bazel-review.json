@@ -1,23 +1,30 @@
 [
- {
-  "name": "rules_go driver binaries, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_go",
-  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-  "script": "rules-go-driver-binaries",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_go driver binaries, Bazel 7, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_go",
-  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-  "script": "rules-go-driver-binaries-bazel7",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_go driver binaries, Bazel 8, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_go",
-  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-  "script": "rules-go-driver-binaries-bazel8",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_ruby install isolation, two output bases, windows-2025",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-install-isolation",
+    "os": "windows-2025"
+  },
+  {
+    "name": "rules_ruby install isolation, two output bases, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-install-isolation",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby install isolation, Rails example on Windows, base and fix",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-install-isolation-tests",
+    "os": "windows-2025"
+  },
+  {
+    "name": "rules_ruby install isolation, ruleset tests",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-install-isolation-ruleset",
+    "os": "ubuntu-latest"
+  }
 ]

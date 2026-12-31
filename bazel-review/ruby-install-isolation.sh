@@ -64,7 +64,7 @@ entry() {
 same_entry() { diff /tmp/entry <(entry); }
 no_entry() { [[ -z "$(entry | tr -d '\r\n')" ]] || { entry; return 1; }; }
 forget_ruby() {
-  powershell -NoProfile -Command "Remove-Item -Recurse -ErrorAction Stop '$key'"
+  powershell -NoProfile -Command "if (Test-Path '$key') { Remove-Item -Recurse -ErrorAction Stop '$key' }"
   rm -rf "$menu"/Ruby*
   no_entry || { echo "WRONG: a Ruby is still registered"; exit 1; }
 }
