@@ -37,7 +37,7 @@ index 00000000..fe80d204
 +
 +DEPENDENCIES
 diff --git a/ruby/private/download.bzl b/ruby/private/download.bzl
-index 416dd943..8a0fff01 100644
+index 416dd943..8368410e 100644
 --- a/ruby/private/download.bzl
 +++ b/ruby/private/download.bzl
 @@ -221,14 +221,19 @@ def _rb_download_impl(repository_ctx):
@@ -69,8 +69,8 @@ index 416dd943..8a0fff01 100644
 +def archive_program_names(name, windows_extension, engine, is_windows_target):
 +    """Returns the names of a program in `dist/bin` by the platform that selects it.
 +
-+    The toolchain selects for the execution platform, which can differ from the
-+    platform of this Ruby. Only JRuby's archive has the programs of every platform.
++    The build selects by its own platforms, which can differ from the platform of
++    this Ruby. Only JRuby's archive has the programs of every platform.
 +
 +    Args:
 +        name: name of the program without extension

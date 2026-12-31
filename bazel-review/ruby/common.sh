@@ -3,7 +3,10 @@ patches=$(cd ../bench/bazel-review/ruby && pwd)
 root=$PWD
 log=$(mktemp)
 startup=()
-if [[ ${RUNNER_OS:-} == Windows ]]; then startup=(--output_base=D:/b); fi
+if [[ ${RUNNER_OS:-} == Windows ]]; then
+  startup=(--output_base=D:/b)
+  patches=$(cygpath -m "$patches")
+fi
 
 b() { bazel ${startup[@]+"${startup[@]}"} "$@"; }
 

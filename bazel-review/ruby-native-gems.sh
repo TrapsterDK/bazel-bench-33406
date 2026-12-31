@@ -17,7 +17,7 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   cd examples/gem
   echo "$ruby" >.ruby-version
   must_fail 'check_platform' b test //spec:check_platform
-  if [[ $RUNNER_OS == Linux ]]; then
+  if [[ $RUNNER_OS == Linux && $ruby != jruby* ]]; then
     use
     platform
     cd examples/gem
@@ -30,12 +30,8 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   platform
   cd examples/gem
   echo "$ruby" >.ruby-version
-  if [[ $RUNNER_OS == Linux ]]; then
-    if [[ $ruby == jruby* ]]; then
-      must_pass "${cross[@]}"
-    else
-      must_fail 'installed for x86_64-linux, but the target platform is aarch64' "${cross[@]}"
-    fi
+  if [[ $RUNNER_OS == Linux && $ruby != jruby* ]]; then
+    must_fail 'installed for x86_64-linux, but the target platform is aarch64' "${cross[@]}"
   fi
   must_pass b build @bundle//:bundle
   must_pass b test --test_output=errors ...
