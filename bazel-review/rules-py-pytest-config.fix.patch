@@ -1,0 +1,67 @@
+diff --git a/py/private/pytest_main.py b/py/private/pytest_main.py
+index 8f001028..0c91c033 100644
+--- a/py/private/pytest_main.py
++++ b/py/private/pytest_main.py
+@@ -138,24 +138,30 @@ def _is_pytest_config(path: str) -> bool:
+         return False
+ 
+ 
+-def _config_in_runfiles(paths: list[str], runfiles_root: str) -> bool:
+-    """Whether pytest's upward config search from `paths` stops inside `runfiles_root`."""
++def _find_pytest_config(paths: list[str]) -> str | None:
++    """The config file pytest's upward search from `paths` finds, in or above the runfiles."""
+     try:
+-        start = os.path.commonpath([p if os.path.isdir(p) else os.path.dirname(p) for p in paths])
+-        if os.path.commonpath([start, runfiles_root]) != runfiles_root:
+-            return False
++        current = os.path.commonpath([p if os.path.isdir(p) else os.path.dirname(p) for p in paths])
+     except ValueError:
+         # Paths on different drives.
+-        return False
+-    current = start
++        return None
+     while True:
+         for name in _PYTEST_CONFIG_FILES:
+             candidate = os.path.join(current, name)
+             if os.path.isfile(candidate) and _is_pytest_config(candidate):
+-                return True
+-        if current == runfiles_root:
+-            return False
+-        current = os.path.dirname(current)
++                return candidate
++        parent = os.path.dirname(current)
++        if parent == current:
++            return None
++        current = parent
++
++
++def _is_inside(path: str | None, directory: str) -> bool:
++    try:
++        return path is not None and os.path.commonpath([path, directory]) == directory
++    except ValueError:
++        # Paths on different drives.
++        return False
+ 
+ 
+ def main() -> int:
+@@ -217,9 +223,19 @@ def main() -> int:
+     # files and fails with FileNotFoundError on Windows. A config file the
+     # target ships in its runfiles already keeps the rootdir inside the tree,
+     # and its relative paths (testpaths, --deselect) assume its own directory.
+-    if not _config_in_runfiles(test_paths or [os.getcwd()], runfiles_root):
++    config = _find_pytest_config(test_paths or [os.getcwd()])
++    if not _is_inside(config, runfiles_root):
+         args.append(f"--rootdir={runfiles_root}")
+ 
++    # A config file or conftest.py above the runfiles tree is not an input of
++    # the test. Other repositories' runfiles are siblings of the root. An empty
++    # config file is passed only when needed, since relative paths in `-o`
++    # resolve against its directory.
++    if not _is_inside(config, os.path.dirname(runfiles_root)):
++        args.append(f"--confcutdir={runfiles_root}")
++        if config is not None:
++            args.extend(["-c", os.devnull])
++
+     # Ignore the legacy external/ symlink tree that Bazel may create
+     # in WORKSPACE mode or as a compat shim under bzlmod.
+     if os.path.isdir("external"):

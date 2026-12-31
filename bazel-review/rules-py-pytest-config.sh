@@ -1,0 +1,9 @@
+# pytest must not read a config file or conftest.py above the runfiles tree.
+NAME=rules-py-pytest-config
+. ../bench/bazel-review/rules-py-common.sh
+must_fail 'pytest_config_above_runfiles_test.*FAILED' . //py/tests/pytest-rootdir:pytest_config_above_runfiles_test
+git apply "$patches/$NAME.fix.patch" || exit 1
+must_pass . //py/tests/pytest-rootdir/...
+must_pass . //py/tests/...
+[ "$RUNNER_OS" = Windows ] || must_pass e2e/cases //pytest-main-867/... //pytest-subdir-imports/... //pytest-xdist-integration/... //pytest-anyio-plugin/... //pytest-mock-530/...
+finish

@@ -1,0 +1,114 @@
+diff --git a/docs/uv.md b/docs/uv.md
+index a7fa6b1b..052c907a 100644
+--- a/docs/uv.md
++++ b/docs/uv.md
+@@ -106,11 +106,12 @@ use_repo(uv, "pypi")
+ We can configure a default dependency group by setting the `dep_group` flag on
+ our hub as part of the `.bazelrc`. Each entry in `[dependency-groups]` of the
+ `pyproject.toml` is registered as a named dependency group. Requirements in
+-`project.dependencies` remain available in every named group; each dependency
+-group adds its own requirements to that shared base. Set
+-`include_project_dependencies = False` on `uv.project()` when named groups
+-should expose only their own requirements. If no dependency groups are listed,
+-an implicit default group with the name of the project itself is created.
++`project.dependencies` and the members of a uv workspace remain available in
++every named group; each dependency group adds its own requirements to that
++shared base. Set `include_project_dependencies = False` on `uv.project()` when
++named groups should expose only their own requirements. If no dependency groups
++are listed, an implicit default group with the name of the project itself is
++created.
+ 
+ ```
+ # .bazelrc
+diff --git a/uv/private/extension/defs.bzl b/uv/private/extension/defs.bzl
+index 89b4c06a..76ee1ccf 100644
+--- a/uv/private/extension/defs.bzl
++++ b/uv/private/extension/defs.bzl
+@@ -1149,9 +1149,9 @@ _project_tag = tag_class(
+         ),
+         "include_project_dependencies": attr.bool(
+             default = True,
+-            doc = "Whether `project.dependencies` remain available in every explicit " +
+-                  "dependency group. Set to false to make selected groups expose only " +
+-                  "their own requirements.",
++            doc = "Whether `project.dependencies` and the workspace members remain " +
++                  "available in every explicit dependency group. Set to false to make " +
++                  "selected groups expose only their own requirements.",
+         ),
+     },
+     doc = """Register a `pyproject.toml` + `uv.lock` pair into a hub, resolving the project's locked dependency graph.""",
+diff --git a/uv/private/extension/projectfile.bzl b/uv/private/extension/projectfile.bzl
+index 366cb5f2..ac77a42f 100644
+--- a/uv/private/extension/projectfile.bzl
++++ b/uv/private/extension/projectfile.bzl
+@@ -241,6 +241,30 @@ def _add_minimal_clause(clauses, candidate):
+     clauses[candidate] = 1
+     return True
+ 
++def _workspace_member_specs(project_data, lock_data):
++    """Lists the workspace members that every explicit dependency group offers.
++
++    The root project is left out, and so is a member that `[tool.uv] conflicts`
++    names as a whole, since its versions can exclude those of a group.
++
++    Args:
++        project_data: The parsed content of the `pyproject.toml` file.
++        lock_data: The parsed content of the `uv.lock` file.
++
++    Returns:
++        A list of requirement strings.
++    """
++    excluded = {normalize_name(project_data.get("project", {}).get("name", "")): True}
++    for conflict_set in lock_data.get("conflicts", []):
++        for item in conflict_set:
++            if "extra" not in item and "group" not in item:
++                excluded[normalize_name(item["package"])] = True
++    return [
++        member
++        for member in lock_data.get("manifest", {}).get("members", [])
++        if normalize_name(member) not in excluded
++    ]
++
+ def collect_activated_extras(
+         projectfile,
+         lock_id,
+@@ -263,9 +287,9 @@ def collect_activated_extras(
+             version dependency tuples.
+         graph: The dependency graph, as returned by `build_marker_graph`.
+         include_project_dependencies: Whether requirements from
+-            `project.dependencies` are included in every explicit dependency
+-            group. Set to false to make named groups expose only their own
+-            resolved requirements.
++            `project.dependencies` and the workspace members are included in
++            every explicit dependency group. Set to false to make named groups
++            expose only their own resolved requirements.
+ 
+     Returns:
+         A tuple containing:
+@@ -277,8 +301,8 @@ def collect_activated_extras(
+     """
+ 
+     # If no dependency-groups are specified, use the lock members manifest, or just the self-list.
+-    # Otherwise, project dependencies are the common base of every explicit group
+-    # unless the project explicitly opts out.
++    # Otherwise, project dependencies and workspace members are the common base of
++    # every explicit group unless the project explicitly opts out.
+     # PEP 735 groups add requirements to a project; they do not replace
+     # `project.dependencies`.
+     if "dependency-groups" in project_data:
+@@ -289,9 +313,12 @@ def collect_activated_extras(
+                 project_data["project"]["name"],
+             ]),
+         }
+-    default_specs = project_data.get("project", {}).get("dependencies", []) if (
+-        include_project_dependencies and "dependency-groups" in project_data
+-    ) else []
++    default_specs = []
++    if include_project_dependencies and "dependency-groups" in project_data:
++        default_specs = (
++            project_data.get("project", {}).get("dependencies", []) +
++            _workspace_member_specs(project_data, lock_data)
++        )
+ 
+     # {configuration: {dep: {clause: 1}}}, each an antichain of minimal
+     # conjunction clauses under which dep is reachable.

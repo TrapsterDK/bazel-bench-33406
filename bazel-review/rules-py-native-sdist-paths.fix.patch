@@ -1,0 +1,104 @@
+diff --git a/uv/private/pep517_whl/tools/build_helper.py b/uv/private/pep517_whl/tools/build_helper.py
+index 0076a24f..c31e40dc 100644
+--- a/uv/private/pep517_whl/tools/build_helper.py
++++ b/uv/private/pep517_whl/tools/build_helper.py
+@@ -55,7 +55,7 @@ filtered_args = [arg for arg in sys.argv[1:] if arg != "{debug_flag}"]
+ sysroot = {sysroot!r}
+ if sysroot and "-isysroot" not in filtered_args:
+     filtered_args = ["-isysroot", sysroot] + filtered_args
+-os.execv("{compiler_path}", ["{compiler_path}"] + filtered_args)
++os.execv("{compiler_path}", ["{compiler_path}"] + filtered_args + {path_flags!r})
+ """
+ 
+ 
+@@ -129,6 +129,7 @@ def _make_compiler_wrapper(
+     name: str,
+     compiler_path: str,
+     sysroot: str | None = None,
++    path_flags: list[str] | None = None,
+ ) -> str:
+     wrapper = path.join(tmpdir, ".rules_py_compilers", name)
+     makedirs(path.dirname(wrapper), exist_ok=True)
+@@ -137,11 +138,24 @@ def _make_compiler_wrapper(
+             debug_flag=_DEBUG_FLAG,
+             compiler_path=compiler_path,
+             sysroot=sysroot,
++            path_flags=list(path_flags or []),
+         ))
+     chmod(wrapper, 0o755)
+     return wrapper
+ 
+ 
++def _path_flags(execroot: str, interpreter: str) -> list[str]:
++    """Flags that map machine paths out of `__FILE__` and debug info."""
++    return [
++        "-ffile-prefix-map=" + execroot + "=.",
++        # Its headers can lie outside the execroot. The last match wins.
++        "-ffile-prefix-map=" + interpreter + "=python",
++        # clang maps `#include __FILE__` too and then only finds the file from
++        # the execroot.
++        "-idirafter" + execroot,
++    ]
++
++
+ _AR_LIBTOOL_WRAPPER = """#!/usr/bin/env python3
+ import os
+ import subprocess
+@@ -399,7 +413,7 @@ elif is_link and exe_link_flags:
+         filtered.extend(static_runtime_archives)
+ 
+ real = {compiler_path!r}
+-os.execv(real, [real] + wrapper_flags + filtered)
++os.execv(real, [real] + wrapper_flags + filtered + {path_flags!r})
+ """
+ 
+ 
+@@ -411,6 +425,7 @@ def _make_cross_compiler_wrapper(
+     is_darwin: bool = False,
+     static_runtime_archives: list[str] | None = None,
+     exe_link_flags: list[str] | None = None,
++    path_flags: list[str] | None = None,
+ ) -> str:
+     wrapper = path.join(tmpdir, ".rules_py_compilers", name)
+ 
+@@ -436,6 +451,7 @@ def _make_cross_compiler_wrapper(
+             is_darwin=is_darwin,
+             static_runtime_archives=list(static_runtime_archives or []),
+             exe_link_flags=list(exe_link_flags or []),
++            path_flags=list(path_flags or []),
+         ),
+         executable=True,
+     )
+@@ -902,6 +918,7 @@ def _compiler_env(
+         cxx_path = _local_cxx_companion(env.get("CXX"), cxx_path)
+ 
+     sysroot = _darwin_sysroot()
++    path_flags = _path_flags(os.getcwd(), sys.base_prefix)
+     toolchain_flags = toolchain_flags or cross
+ 
+     if toolchain_flags:
+@@ -952,11 +969,11 @@ def _compiler_env(
+         runtime_rank = {"libc++.a": 0, "libc++abi.a": 1, "libunwind.a": 2}
+         static_runtime.sort(key=lambda p: runtime_rank.get(path.basename(p), 3))
+ 
+-        cc = _make_cross_compiler_wrapper(tmpdir, "cc", cc_path, wrapper_flags, is_darwin=is_darwin_target, static_runtime_archives=static_runtime, exe_link_flags=exe_link_flags)
+-        cxx = _make_cross_compiler_wrapper(tmpdir, "c++", cxx_path, wrapper_flags, is_darwin=is_darwin_target, static_runtime_archives=static_runtime, exe_link_flags=exe_link_flags)
++        cc = _make_cross_compiler_wrapper(tmpdir, "cc", cc_path, wrapper_flags, is_darwin=is_darwin_target, static_runtime_archives=static_runtime, exe_link_flags=exe_link_flags, path_flags=path_flags)
++        cxx = _make_cross_compiler_wrapper(tmpdir, "c++", cxx_path, wrapper_flags, is_darwin=is_darwin_target, static_runtime_archives=static_runtime, exe_link_flags=exe_link_flags, path_flags=path_flags)
+     else:
+-        cc = _make_compiler_wrapper(tmpdir, "cc", cc_path, sysroot)
+-        cxx = _make_compiler_wrapper(tmpdir, "c++", cxx_path, sysroot)
++        cc = _make_compiler_wrapper(tmpdir, "cc", cc_path, sysroot, path_flags)
++        cxx = _make_compiler_wrapper(tmpdir, "c++", cxx_path, sysroot, path_flags)
+ 
+     env.setdefault("CC", cc)
+     env.setdefault("CXX", cxx)
+@@ -1009,7 +1026,7 @@ def _compiler_env(
+     # a system mpicc exists, wrapped to keep the debug-flag stripping.
+     mpicc_path = shutil.which("mpicc", path=env["PATH"])
+     if mpicc_path:
+-        env.setdefault("MPICC", _make_compiler_wrapper(tmpdir, "mpicc", mpicc_path, sysroot))
++        env.setdefault("MPICC", _make_compiler_wrapper(tmpdir, "mpicc", mpicc_path, sysroot, path_flags))
+     # $AR consumers (meson, distutils, CMake) all invoke it with ar-style
+     # args, but the llvm toolchain's cpp_link_static_library tool on a darwin
+     # exec host is llvm-libtool-darwin, which only accepts libtool-style

@@ -1,0 +1,72 @@
+diff --git a/docs/uv.md b/docs/uv.md
+index a7fa6b1b..2c2d36b9 100644
+--- a/docs/uv.md
++++ b/docs/uv.md
+@@ -117,6 +117,10 @@ an implicit default group with the name of the project itself is created.
+ common --@pypi//dep_group=dummy
+ ```
+ 
++The implicit group also offers what the extras in `project.optional-dependencies`
++need, except extras listed under `conflicts` in `[tool.uv]`. A named group offers
++an extra when it lists `project[extra]`.
++
+ Individual targets can request different dependency groups if multiple dependency groups are configured.
+ 
+ ```
+diff --git a/uv/private/extension/projectfile.bzl b/uv/private/extension/projectfile.bzl
+index 366cb5f2..1c0cd934 100644
+--- a/uv/private/extension/projectfile.bzl
++++ b/uv/private/extension/projectfile.bzl
+@@ -154,6 +154,35 @@ def _and_markers(left, right):
+         return left
+     return "({}) and ({})".format(left, right)
+ 
++def _extra_requirements(members, lock_data, graph):
++    """Lists what the extras of the workspace members require.
++
++    An extra that `[tool.uv] conflicts` names is left out, since its versions
++    can exclude those of the other extras.
++
++    Args:
++        members: The names of the workspace members.
++        lock_data: The parsed content of the `uv.lock` file.
++        graph: The dependency graph, as returned by `build_marker_graph`.
++
++    Returns:
++        A list of `(Dependency, {marker: 1})` tuples.
++    """
++    members = {normalize_name(member): True for member in members}
++    conflicting = {
++        (normalize_name(item["package"]), normalize_name(item["extra"])): True
++        for conflict_set in lock_data.get("conflicts", [])
++        for item in conflict_set
++        if "extra" in item
++    }
++    return [
++        (dep, markers)
++        for (_lock_id, name, _version, extra), deps in graph.items()
++        if name in members and extra != "__base__" and (name, normalize_name(extra)) not in conflicting
++        for dep, markers in deps.items()
++        if dep[1] not in members
++    ]
++
+ def _extract_lockfile_group_versions(lock_id, lock_data):
+     """Extracts the versions each package is locked at per dependency group.
+ 
+@@ -358,6 +387,16 @@ def collect_activated_extras(
+                 clauses = reachable_clauses.setdefault(group_name, {}).setdefault(dep, {})
+                 _add_minimal_clause(clauses, _marker_clause(marker))
+ 
++    # Explicit groups ask for an extra with `project[extra]`; without groups there
++    # is no place to do so. The extras stay inactive on the members themselves, so
++    # depending on a member doesn't pull them in.
++    if "dependency-groups" not in project_data:
++        for group_name, members in dep_groups.items():
++            group_clauses = reachable_clauses.setdefault(group_name, {})
++            for dep, markers in _extra_requirements(members, lock_data, graph):
++                for marker in simplify_conflict_markers(markers, conflict_extras.get(group_name)):
++                    _add_minimal_clause(group_clauses.setdefault(dep, {}), _marker_clause(marker))
++
+     for group_name, group_clauses in reachable_clauses.items():
+         worklist = [
+             (dep, clause)

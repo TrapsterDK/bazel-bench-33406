@@ -1,5 +1,51 @@
 [
- {"name": "rules_julia library data, ubuntu-24.04", "repo": "periareon/rules_julia", "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091", "script": "julia-library-data", "os": "ubuntu-24.04"},
- {"name": "rules_julia library data, macos-15", "repo": "periareon/rules_julia", "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091", "script": "julia-library-data", "os": "macos-15"},
- {"name": "rules_julia library data, windows-2022", "repo": "periareon/rules_julia", "base": "08fe9b33b67a2486a428bfd6d8b7041b72c8a091", "script": "julia-library-data", "os": "windows-2022"}
+ {
+  "name": "rules_py native sdist with a path mapped toolchain, linux",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-cc-layer-path-mapping",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py extras without dependency groups, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py workspace members with dependency groups, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-workspace-members",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py pytest config above the runfiles, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-pytest-config",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py pytest config above the runfiles, windows-2022",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-pytest-config",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "macos-15"
+ }
 ]

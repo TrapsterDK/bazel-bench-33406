@@ -1,0 +1,30 @@
+diff --git a/uv/private/pep517_whl/cc_layer.bzl b/uv/private/pep517_whl/cc_layer.bzl
+index 9c246746..7bd78a94 100644
+--- a/uv/private/pep517_whl/cc_layer.bzl
++++ b/uv/private/pep517_whl/cc_layer.bzl
+@@ -206,7 +206,10 @@ def extract_cc_layer(ctx, cc_toolchain):
+             feature_configuration = feature_configuration,
+             action_name = action_name,
+         ):
+-            execution_requirements[requirement] = ""
++            # The flags and env above name files by their unmapped paths, so
++            # the native build can't be path mapped even when compiles are.
++            if requirement != "supports-path-mapping":
++                execution_requirements[requirement] = ""
+ 
+     needs_pic = cc_common.action_is_enabled(
+         feature_configuration = feature_configuration,
+diff --git a/uv/private/pep517_whl/tests/env_cc_toolchain.bzl b/uv/private/pep517_whl/tests/env_cc_toolchain.bzl
+index 718e89e6..ea566767 100644
+--- a/uv/private/pep517_whl/tests/env_cc_toolchain.bzl
++++ b/uv/private/pep517_whl/tests/env_cc_toolchain.bzl
+@@ -45,7 +45,8 @@ def _env_cc_toolchain_config_impl(ctx):
+                 enabled = True,
+                 tools = [tool(
+                     path = "/stub/wrapped_clang",
+-                    execution_requirements = ENV_CC_TOOLCHAIN_EXECUTION_REQUIREMENTS,
++                    # Only the toolchain's own actions support path mapping.
++                    execution_requirements = ENV_CC_TOOLCHAIN_EXECUTION_REQUIREMENTS + ["supports-path-mapping"],
+                 )],
+             )
+             for action_name in _ACTIONS
