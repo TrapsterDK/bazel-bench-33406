@@ -1,5 +1,5 @@
 diff --git a/scala/private/rule_impls.bzl b/scala/private/rule_impls.bzl
-index f55f6dca..13c3b997 100644
+index f55f6dca..218c34e1 100644
 --- a/scala/private/rule_impls.bzl
 +++ b/scala/private/rule_impls.bzl
 @@ -99,7 +99,15 @@ def compile_scala(
@@ -19,7 +19,7 @@ index f55f6dca..13c3b997 100644
      args.add_all("--SourceJars", all_srcjars)
  
      if dependency_info.need_direct_info:
-@@ -126,7 +134,12 @@ def compile_scala(
+@@ -126,7 +134,14 @@ def compile_scala(
      # TODO: scalac worker is run with @bazel_tools//tools/jdk:runtime_toolchain_type
      # which is different from rules_java where compilation runtime is used from
      # @bazel_tools//tools/jdk:toolchain_type
@@ -27,13 +27,15 @@ index f55f6dca..13c3b997 100644
 +    final_scalac_jvm_flags = expand_location(ctx, first_non_empty(scalac_jvm_flags, toolchain.scalac_jvm_flags))
 +
 +    unmappable = [opt.replace(output_root, "") for opt in scalacopts_expanded] + final_scalac_jvm_flags
++    if enable_diagnostics_report:
++        unmappable += [source.path for source in sources]
 +    execution_requirements = {"supports-workers": "1"}
-+    if not any(["bazel-out/" in opt for opt in unmappable]):
++    if not any(["bazel-out/" in value for value in unmappable]):
 +        execution_requirements["supports-path-mapping"] = "1"
  
      ctx.actions.run(
          inputs = ins,
-@@ -135,7 +148,7 @@ def compile_scala(
+@@ -135,7 +150,7 @@ def compile_scala(
          exec_group = "scalac",
          mnemonic = "Scalac",
          progress_message = "scala %s" % target_label,
@@ -42,8 +44,12 @@ index f55f6dca..13c3b997 100644
          #  when we run with a worker, the `@argfile.path` is removed and passed
          #  line by line as arguments in the protobuf. In that case,
          #  the rest of the arguments are passed to the process that
-@@ -146,7 +159,7 @@ def compile_scala(
+@@ -144,9 +159,11 @@ def compile_scala(
+         # In either case (worker or not), they will be jvm flags which will
+         # be correctly handled since the executable is a jvm app that will
          # consume the flags on startup.
++
++        # Path mapping gives every Scala version the same scalac path; this keeps their workers apart.
          arguments = [
              "--jvm_flag=%s" % f
 -            for f in expand_location(ctx, final_scalac_jvm_flags)
@@ -51,8 +57,24 @@ index f55f6dca..13c3b997 100644
          ] + [args],
      )
  
+diff --git a/test/diagnostics_reporter/BUILD b/test/diagnostics_reporter/BUILD
+index 18465506..e8ceae2e 100644
+--- a/test/diagnostics_reporter/BUILD
++++ b/test/diagnostics_reporter/BUILD
+@@ -4,6 +4,11 @@ load("//scala:scala.bzl", "scala_library")
+ load("//scala:scala_cross_version_select.bzl", "select_for_scala_version")
+ load("//scala:scala_toolchain.bzl", "scala_toolchain")
+ 
++exports_files(
++    ["BUILD"],
++    visibility = ["//test/path_mapping:__pkg__"],
++)
++
+ java_binary(
+     name = "diagnostics_reporter_test",
+     srcs = [
 diff --git a/test/path_mapping/BUILD b/test/path_mapping/BUILD
-index e7f44116..d41a9016 100644
+index e7f44116..7104be65 100644
 --- a/test/path_mapping/BUILD
 +++ b/test/path_mapping/BUILD
 @@ -1,5 +1,6 @@
@@ -63,7 +85,7 @@ index e7f44116..d41a9016 100644
  
  scala_binary(
      name = "binary",
-@@ -7,25 +8,91 @@ scala_binary(
+@@ -7,25 +8,113 @@ scala_binary(
      main_class = "scalarules.test.path_mapping.Main",
  )
  
@@ -78,6 +100,19 @@ index e7f44116..d41a9016 100644
 +    name = "jvm_flag_names_output_root",
 +    srcs = ["Main.scala"],
 +    scalac_jvm_flags = ["-Dfile=bazel-out/other/bin/file"],
++    tags = ["manual"],
++)
++
++genrule(
++    name = "generated",
++    srcs = ["Main.scala"],
++    outs = ["Generated.scala"],
++    cmd = "cp $< $@",
++)
++
++scala_library(
++    name = "generated_source",
++    srcs = ["Generated.scala"],
 +    tags = ["manual"],
 +)
 +
@@ -136,8 +171,11 @@ index e7f44116..d41a9016 100644
 +        data = [
 +            "//:MODULE.bazel",
 +            "//scala/private:phases/phase_merge_jars.bzl",
++            "//scala/private:phases/phase_semanticdb.bzl",
 +            "//scala/private:rule_impls.bzl",
++            "//test/diagnostics_reporter:BUILD",
 +            "//test/expect_build_failure:nested_bazel.sh",
++            "//test/semanticdb:BUILD",
 +        ] + glob(["*"]),
 +        tags = [
 +            "local",
@@ -172,6 +210,12 @@ index e7f44116..d41a9016 100644
 +            "unmapped",
 +            "Scalac",
 +            "//test/path_mapping:jvm_flag_names_output_root",
++        ],
++        "scalac_diagnostics_test": [
++            "unmapped",
++            "Scalac",
++            "//test/path_mapping:generated_source",
++            "--extra_toolchains=//test/diagnostics_reporter:diagnostics_reporter_toolchain",
 +        ],
 +    }.items()
 +]
@@ -258,3 +302,19 @@ index 00000000..c38a27f6
 +    _worker_key_test,
 +    attrs = {"scala_version": attr.string(mandatory = True)},
 +)
+diff --git a/test/semanticdb/BUILD b/test/semanticdb/BUILD
+index 48294c5a..3c607c08 100644
+--- a/test/semanticdb/BUILD
++++ b/test/semanticdb/BUILD
+@@ -9,6 +9,11 @@ load(
+ load("//test/semanticdb:rules.bzl", "semanticdb_vars_script")
+ load("//test/expect_build_failure:toolchain_transition.bzl", "toolchain_build_test")
+ 
++exports_files(
++    ["BUILD"],
++    visibility = ["//test/path_mapping:__pkg__"],
++)
++
+ scala_toolchain(
+     name = "semanticdb_bundle_toolchain_impl",
+     enable_semanticdb = True,
