@@ -22,7 +22,7 @@ must_pass() {
   echo "--- must pass: $*"
   "$@" >"$log" 2>&1 || { tail -n 150 "$log"; echo "WRONG: failed"; exit 1; }
   tail -n 6 "$log"
-  if [[ "$1 ${2:-}" == "b test" ]]; then
+  if [[ "$*" =~ ^(b|on\ with|on\ without)\ test\  ]]; then
     grep -qE 'out of [1-9][0-9]* tests?: .*pass' "$log" || { echo "WRONG: no tests ran"; exit 1; }
   fi
   echo "RESULT pass: $*"

@@ -1,29 +1,3 @@
---- a/haskell/experimental/private/module.bzl
-+++ b/haskell/experimental/private/module.bzl
-@@ -248,7 +248,9 @@
-     optp_args.add_all(cc.cpp_flags)
-     optp_args.set_param_file_format("multiline")
-     hs.actions.write(optp_args_file, optp_args)
--    args.add(optp_args_file, format = "-optP@%s")
-+    # GHC records this path in the interface file, and it names the output directory of the configuration.
-+    if cc.cpp_flags:
-+        args.add(optp_args_file, format = "-optP@%s")
- 
-     args.add_all(cc.include_args)
- 
---- a/haskell/private/actions/compile.bzl
-+++ b/haskell/private/actions/compile.bzl
-@@ -186,7 +186,9 @@
-     optp_args.add_all(cc.cpp_flags)
-     optp_args.set_param_file_format("multiline")
-     hs.actions.write(optp_args_file, optp_args)
--    compile_flags.append("-optP@" + optp_args_file.path)
-+    # GHC records this path in the interface file, and it names the output directory of the configuration.
-+    if cc.cpp_flags:
-+        compile_flags.append("-optP@" + optp_args_file.path)
- 
-     compile_flags += cc.include_args
- 
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
 @@ -105,6 +105,15 @@

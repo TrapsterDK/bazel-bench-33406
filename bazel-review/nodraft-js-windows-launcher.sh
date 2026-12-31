@@ -28,11 +28,18 @@ if (process.argv[2]) require('fs').writeFileSync(process.argv[2], 'ok')
 console.log('program ran')
 EOF
 hermetic=--@rules_js//js:use_hermetic_launcher
+wrong=0
+# try <works|fails> <name> <command>: records the result, and that it is not what the issue says.
 try() {
-  local name=$1 code=0
-  shift
+  local expected=$1 name=$2 code=0 actual=works
+  shift 2
   "$@" >"$log" 2>&1 || code=$?
-  if [[ $code == 0 ]]; then result "$name" "works"; return; fi
+  [[ $code == 0 ]] || actual=fails
+  if [[ $actual != "$expected" ]]; then
+    wrong=$((wrong + 1))
+    echo "WRONG: expected that it $expected: $name"
+  fi
+  if [[ $actual == works ]]; then result "$name" "works"; return; fi
   result "$name" "fails, exit $code"
   grep -iE 'error|fatal|cannot|not found|no such' "$log" | tail -n 6 | cut -c1-300 || true
 }
@@ -44,13 +51,16 @@ for kind in bash hermetic; do
   for tree in enable noenable; do
     flags=("--${tree}_runfiles")
     [[ $kind == bash ]] || flags+=("$hermetic")
+    # The issue: only the hermetic launcher without a runfiles tree fails, and not in a build action.
+    expected=works
+    [[ $kind-$tree != hermetic-noenable ]] || expected=fails
     what="$kind launcher, --${tree}_runfiles"
-    try "$what, build action" b build "${flags[@]}" //probe:action
-    try "$what, bazel test" b test "${flags[@]}" --test_output=errors //probe:test
-    try "$what, bazel run" b run "${flags[@]}" //probe:tool
+    try works "$what, build action" b build "${flags[@]}" //probe:action
+    try $expected "$what, bazel test" b test "${flags[@]}" --test_output=errors //probe:test
+    try $expected "$what, bazel run" b run "${flags[@]}" //probe:tool
     must_pass b build "${flags[@]}" //probe:tool
     exe=$(launcher "${flags[@]}")
-    try "$what, started directly" direct
+    try $expected "$what, started directly" direct
     if direct >/dev/null 2>&1; then
       begin=$(date +%s%N)
       for _ in {1..20}; do direct >/dev/null; done
@@ -64,3 +74,4 @@ if [[ -n $node ]]; then
   for _ in {1..20}; do "$node" probe/tool.js >/dev/null; done
   result "node alone, one start" "$(( ($(date +%s%N) - begin) / 20000000 )) ms"
 fi
+(( wrong == 0 )) || { echo "WRONG: $wrong results are not what the issue says"; exit 1; }

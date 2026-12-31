@@ -3,7 +3,7 @@ source "$(dirname "$0")/nodraft/common.sh"
 sections=(--no-root --no-none --no-rules --no-components --no-redist --no-redist-multi --no-redist-collision
   --no-redist-version-gate --no-versioned-headers --no-redist-rdc-culibos --no-windows-arm64)
 use cuda-profiler-api-test
-must_fail "invalid component 'profiler_api'" bash tests/integration/test_all.sh "${sections[@]}"
+must_fail 'key "profiler_api" not found in dictionary' bash tests/integration/test_all.sh "${sections[@]}"
 result "component without the change" "rejected"
 use cuda-profiler-api-test cuda-profiler-api-fix
 must_pass bash tests/integration/test_all.sh "${sections[@]}"
