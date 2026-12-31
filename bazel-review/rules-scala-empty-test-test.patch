@@ -1,3 +1,47 @@
+diff --git a/test/aspect/BUILD b/test/aspect/BUILD
+index 8cd95c7f..a4ec6e0b 100644
+--- a/test/aspect/BUILD
++++ b/test/aspect/BUILD
+@@ -29,7 +29,10 @@ sh_test(
+ 
+ scala_library(name = "scala_library")
+ 
+-scala_test(name = "scala_test")
++scala_test(
++    name = "scala_test",
++    srcs = ["FakeScalaTest.scala"],
++)
+ 
+ scala_junit_test(
+     name = "scala_junit_test",
+diff --git a/test/aspect/FakeScalaTest.scala b/test/aspect/FakeScalaTest.scala
+new file mode 100644
+index 00000000..19ba8d91
+--- /dev/null
++++ b/test/aspect/FakeScalaTest.scala
+@@ -0,0 +1,7 @@
++package test.aspect
++
++import org.scalatest.funsuite.AnyFunSuite
++
++class FakeScalaTest extends AnyFunSuite {
++  test("fake test") {}
++}
+diff --git a/test/scala_test/A.scala b/test/scala_test/A.scala
+index 4245a26b..e5ae3bbc 100644
+--- a/test/scala_test/A.scala
++++ b/test/scala_test/A.scala
+@@ -6,4 +6,8 @@ abstract class A extends AnyFunSuite {
+   test("number is positive") {
+     assert(Number > 0)
+   }
+-}
+\ No newline at end of file
++}
++
++class PositiveNumber extends A {
++  override val Number: Int = 1
++}
 diff --git a/test/scala_test_without_tests/BUILD b/test/scala_test_without_tests/BUILD
 new file mode 100644
 index 00000000..1347d0c7
