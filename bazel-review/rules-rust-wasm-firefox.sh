@@ -3,6 +3,7 @@
 #   home: Firefox gets a home directory it can use
 # `runner` is bb (the runner of this checkout) or hb (the one of hermeticbuild/rules_rust, which has
 # the same interface but no module with browser tests of its own).
+# `part` selects the checks on Windows, which has one row for each: bat, exe or rest.
 set -eu
 export USE_BAZEL_VERSION=9.1.0
 bench="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -115,28 +116,36 @@ finish() {
   exit "$status"
 }
 
-windows() {
+install_firefox() {
   # The hash is from SHA256SUMS of the release.
   local setup="$temp/firefox-setup"
-  mkdir -p "$setup"
+  # The installer contains a setup.exe too, so it can't be unpacked next to itself.
+  local files="$temp/firefox-files"
+  mkdir "$setup"
   curl -fsSL --retry 5 -o "$setup/setup.exe" \
     'https://ftp.mozilla.org/pub/firefox/releases/136.0/win64/en-US/Firefox%20Setup%20136.0.exe'
   (cd "$setup" && echo '901ad0b5b2415194a92aff386dc1a463138c4ca7a9f596aae3cf53c5e5bdc8ff *setup.exe' | sha256sum -c -)
-  7z x -y -bso0 "-o$setup" "$setup/setup.exe"
-  mv "$setup/core" C:/firefox
+  7z x -y -bso0 "-o$files" "$setup/setup.exe"
+  mv "$files/core" C:/firefox
+  [ -f C:/firefox/firefox.exe ]
   cp -r C:/firefox extensions/wasm_bindgen/firefox_exe
   echo 'exports_files(["firefox.exe"])' > extensions/wasm_bindgen/firefox_exe/BUILD.bazel
   export FIREFOX_BINARY='C:\firefox\firefox.exe'
+}
 
-  # geckodriver gets a --profile-root without backslashes.
-  local lost="Unable to write to temporary directory"
+# geckodriver gets a --profile-root without backslashes.
+lost="Unable to write to temporary directory"
+
+windows_bat() {
   # As the module does it on Windows: firefox.bat calls FIREFOX_BINARY. Only shown, because the
   # batch file can have faults of its own.
   use
   fails "firefox.bat, base" firefox "$lost"
   use args home
   browser_tests "firefox.bat, args and home" firefox
+}
 
+windows_exe() {
   # firefox.exe itself, where each fix must be needed.
   firefox_exe=yes
   use
@@ -199,7 +208,14 @@ linux() {
 }
 
 case "$RUNNER_OS" in
-  Windows) windows ;;
+  Windows)
+    case "$part" in
+      bat | exe) install_firefox; "windows_$part" ;;
+      rest) ;;
+      *) echo "unknown part $part"; exit 1 ;;
+    esac
+    [ "$part" = rest ] || finish
+    ;;
   macOS) macos ;;
   Linux) linux ;;
 esac

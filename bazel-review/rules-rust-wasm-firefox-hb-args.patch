@@ -7,7 +7,7 @@ index 7c6758647..19329634a 100644
  }
  
 +/// Joins arguments for `GECKODRIVER_ARGS`, which `wasm-bindgen-test-runner` splits like a shell.
-+/// Versions before 0.2.102 keep both `\` of an escaped one, which Windows accepts in a path.
++/// Versions before 0.2.102 keep both `\` of an escaped one, which Windows accepts in a drive path.
 +fn escape_args(args: &[String]) -> String {
 +    let escape = |arg: &String| {
 +        let mut escaped = String::new();
