@@ -2,18 +2,22 @@
 source "$(dirname "$0")/nodraft/common.sh"
 cd e2e/bzlmod
 b() { bazel "${startup[@]}" "$1" --lockfile_mode=off "${@:2}"; }
+# Programs that Git Bash starts for a user do not have these two, and the bash launcher needs the
+# paths it gives to node converted. Labels must not be converted, so flags with a label go in .bazelrc.
+as_user() { (unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL; "$@"); }
+printf '\nbuild:hermetic --@rules_js//js:use_hermetic_launcher\n' >>.bazelrc
 mkdir probe
 cat >probe/BUILD.bazel <<'EOF'
 load("@rules_js//js:defs.bzl", "js_binary", "js_run_binary", "js_test")
 
 js_binary(
     name = "tool",
-    entry_point = "tool.js",
+    entry_point = "tool.cjs",
 )
 
 js_test(
     name = "test",
-    entry_point = "tool.js",
+    entry_point = "tool.cjs",
 )
 
 js_run_binary(
@@ -23,11 +27,10 @@ js_run_binary(
     tool = ":tool",
 )
 EOF
-cat >probe/tool.js <<'EOF'
+cat >probe/tool.cjs <<'EOF'
 if (process.argv[2]) require('fs').writeFileSync(process.argv[2], 'ok')
 console.log('program ran')
 EOF
-hermetic=--@rules_js//js:use_hermetic_launcher
 # What a launcher prints when it looks for node in an execroot that it was not started in.
 no_execroot="node binary '.*' not found"
 wrong=0
@@ -50,25 +53,25 @@ try() {
   fi
 }
 launcher() {
-  printf '%s/%s' "$PWD" "$(b cquery "$@" --output=starlark --starlark:expr='target.files_to_run.executable.path' //probe:tool 2>/dev/null | tr -d '\r')"
+  printf '%s/%s' "$PWD" "$(b cquery "$@" --output=starlark --starlark:expr='target.files_to_run.executable.path' 'config(//probe:tool, target)' 2>/dev/null | tr -d '\r')"
 }
-direct() { (cd "$1" && "$exe"); }
+direct() { (cd "$1" && as_user "$exe"); }
 execroot=$(b info execution_root 2>/dev/null | tr -d '\r')
 for kind in bash hermetic; do
   for tree in enable noenable; do
     flags=("--${tree}_runfiles")
-    [[ $kind == bash ]] || flags+=("$hermetic")
+    [[ $kind == bash ]] || flags+=(--config=hermetic)
     # The issue: without a runfiles tree, the hermetic launcher works only in the execroot. The bash
-    # launcher also works in the runfiles directory, where `bazel test` and `bazel run` start.
-    in_runfiles=works elsewhere=works
+    # launcher also works where `bazel test` starts, in <runfiles>/_main. `bazel run` starts in <runfiles>.
+    in_test=works in_run=works elsewhere=works
     if [[ $tree == noenable ]]; then
-      elsewhere=fails
-      [[ $kind == bash ]] || in_runfiles=fails
+      in_run=fails elsewhere=fails
+      [[ $kind == bash ]] || in_test=fails
     fi
     what="$kind launcher, --${tree}_runfiles"
     try works "$what, build action" b build "${flags[@]}" //probe:action
-    try $in_runfiles "$what, bazel test" b test "${flags[@]}" --test_output=errors //probe:test
-    try $in_runfiles "$what, bazel run" b run "${flags[@]}" //probe:tool
+    try $in_test "$what, bazel test" b test "${flags[@]}" --test_output=errors //probe:test
+    try $in_run "$what, bazel run" as_user b run "${flags[@]}" probe:tool
     must_pass b build "${flags[@]}" //probe:tool
     exe=$(launcher "${flags[@]}")
     try works "$what, started directly in the execroot" direct "$execroot"
@@ -83,7 +86,7 @@ done
 node=$(ls -d D:/b/external/*nodejs_windows_amd64*/bin/nodejs/node.exe D:/b/external/*nodejs_windows_amd64*/node.exe 2>/dev/null | head -n 1) || true
 if [[ -n $node ]]; then
   begin=$(date +%s%N)
-  for _ in {1..20}; do "$node" probe/tool.js >/dev/null; done
+  for _ in {1..20}; do "$node" probe/tool.cjs >/dev/null; done
   result "node alone, one start" "$(( ($(date +%s%N) - begin) / 20000000 )) ms"
 fi
 (( wrong == 0 )) || { echo "WRONG: $wrong results are not what the issue says"; exit 1; }

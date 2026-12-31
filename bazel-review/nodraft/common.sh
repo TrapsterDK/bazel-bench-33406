@@ -37,11 +37,13 @@ must_fail() {
   echo "RESULT fails as expected: $*"
 }
 
-# A second output base, to compare what two builds wrote.
+# A second output base, to compare what two builds wrote. Two output bases on one machine share the
+# repo contents cache, and with it the path of Ruby. Another machine has its own cache, so this does too.
 other() {
   local base=$HOME/other-base
   [[ ${RUNNER_OS:-} != Windows ]] || base=D:/o
-  bazel "--output_base=$base" "$@"
+  echo "common --repo_contents_cache=$base-contents" >"$base.bazelrc"
+  bazel "--output_base=$base" "--bazelrc=$base.bazelrc" "$@"
 }
 
 result() { echo "RESULT $1: $2"; }

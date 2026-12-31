@@ -4,7 +4,7 @@ start() { use "$@"; cd examples/gem; echo "$ruby" >.ruby-version; }
 for ruby in ${rubies:-4.0.7}; do
   if [[ $ruby != jruby* ]]; then
     start ruby-463 ruby-output-base-test
-    must_fail 'build files were left|names a path of the output base' b test --test_output=errors //:reproducible_install_check_test
+    must_fail 'build files were left|names a path of the build' b test --test_output=errors //:reproducible_install_check_test
     start ruby-463
     compare "$ruby with #463" @bundle 'vendor/bundle$'
     (( differ > 0 )) || { echo "WRONG: no difference without the change"; exit 1; }

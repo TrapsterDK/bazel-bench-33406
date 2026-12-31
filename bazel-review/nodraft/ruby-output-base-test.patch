@@ -1,8 +1,8 @@
 diff --git a/examples/gem/reproducible_install_check.sh b/examples/gem/reproducible_install_check.sh
-index dbbab1ad..4a2cc0d0 100755
+index dbbab1ad..044131db 100755
 --- a/examples/gem/reproducible_install_check.sh
 +++ b/examples/gem/reproducible_install_check.sh
-@@ -9,28 +9,19 @@ if [ -z "$bundle" ]; then
+@@ -9,28 +9,22 @@ if [ -z "$bundle" ]; then
      exit 1
  fi
  
@@ -11,8 +11,9 @@ index dbbab1ad..4a2cc0d0 100755
 -if [ -n "$logs" ]; then
 -    echo "build logs were left in the installed bundle:" >&2
 -    echo "$logs" >&2
-+# The build logs and Makefiles of native extensions name the sandbox, a temporary directory and the toolchain.
-+leftovers="$(find -L "$bundle" \( -name gem_make.out -o -name mkmf.log -o -name Makefile -path '*/ext/*' \))"
++# The build logs, Makefiles and build flags of native extensions name the sandbox, a temporary
++# directory and the toolchain.
++leftovers="$(find -L "$bundle" \( -name gem_make.out -o -name mkmf.log -o -name Makefile -path '*/ext/*' -o -path '*/build_info/*.info' \))"
 +if [ -n "$leftovers" ]; then
 +    echo "build files were left in the installed bundle:" >&2
 +    echo "$leftovers" >&2
@@ -29,14 +30,16 @@ index dbbab1ad..4a2cc0d0 100755
 -done < <(find -L "$bundle" -name Makefile -path '*/ext/*')
 -
 -# The built extensions must not name the sandbox or the execroot.
-+# The built extensions must not name the sandbox, the execroot or the toolchain.
++# The built extensions must not name the sandbox, the execroot or the toolchain. The toolchain can
++# be in the repo contents cache, where only its dist directory is a known name.
++paths='/(sandbox|execroot|external)/|/dist/(lib|include)'
  while IFS= read -r ext; do
 -    if grep -a -q -E '/(sandbox|execroot)/' "$ext"; then
 -        echo "$ext names the sandbox or execroot path:" >&2
 -        grep -a -o -E '[^[:cntrl:]]*/(sandbox|execroot)/[^[:cntrl:]]*' "$ext" | sort -u | head -n 5 >&2
-+    if grep -a -q -E '/(sandbox|execroot|external)/' "$ext"; then
-+        echo "$ext names a path of the output base:" >&2
-+        grep -a -o -E '[^[:cntrl:]]*/(sandbox|execroot|external)/[^[:cntrl:]]*' "$ext" | sort -u | head -n 5 >&2
++    if grep -a -q -E "$paths" "$ext"; then
++        echo "$ext names a path of the build:" >&2
++        grep -a -o -E "[^[:cntrl:]]*($paths)[^[:cntrl:]]*" "$ext" | sort -u | head -n 5 >&2
          exit 1
      fi
  done < <(find -L "$bundle" -type f \( -name '*.so' -o -name '*.bundle' \))

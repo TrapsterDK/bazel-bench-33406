@@ -6,13 +6,15 @@ if [[ $RUNNER_OS == Windows ]]; then
   cd examples/gem
   echo jruby-10.1.2.0 >.ruby-version
   must_fail 'files with ri docs' b test --test_output=errors //:ruby_files_check_test
+  # JRuby's ri looks in share/ri/4.0.0, but the archive has share/ri/3.4.0: it never shows docs.
+  must_fail 'Nothing known about' b run @ruby//:ri -- -T 'Array#pack'
   use ruby-ri-docs-test ruby-ri-docs-fix
   cd examples/gem
   echo jruby-10.1.2.0 >.ruby-version
   must_pass b test --test_output=errors //:ruby_files_check_test
-  must_pass b run @ruby//:ri -- -T 'Array#pack'
+  must_fail 'Nothing known about' b run @ruby//:ri -- -T 'Array#pack'
   must_pass b test --test_output=errors ...
-  result "JRuby" "ri docs left out, all tests of examples/gem passed"
+  result "JRuby" "ri finds no docs with or without the change, ri docs left out, all tests of examples/gem passed"
   # rules_ruby installs RubyInstaller without its component "rdoc", so there are no docs to leave out.
   use ruby-ri-docs-test ruby-ri-docs-fix
   cd examples/gem

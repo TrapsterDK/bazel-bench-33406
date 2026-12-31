@@ -1,9 +1,10 @@
-# The scripts of an installed gem must not name the output base.
+# The scripts of an installed gem must not name the path of Ruby.
 source "$(dirname "$0")/nodraft/common.sh"
 start() { use "$@"; cd examples/gem; echo "$ruby" >.ruby-version; }
 for ruby in 4.0.7 jruby-10.1.2.0; do
   start ruby-shebang-test
-  must_fail 'names a path of the output base' b test --test_output=errors //:gem_install_check_test
+  must_fail 'starts with an absolute path to Ruby' b test --test_output=errors //:gem_install_check_test
+  result "$ruby without the change, first line for Ruby" "$(grep -m 1 -E '^#!.*ruby' "$log")"
   compare "$ruby without the change" @bundle//:bundler-2.6.9 'bundler-2\.6\.9$'
   (( differ > 0 )) || { echo "WRONG: no difference without the change"; exit 1; }
   start ruby-shebang-test ruby-shebang-fix

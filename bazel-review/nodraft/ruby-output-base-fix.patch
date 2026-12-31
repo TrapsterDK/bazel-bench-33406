@@ -39,10 +39,10 @@ index bd7c69aa..16218b1d 100644
  """
  
 diff --git a/ruby/private/bundle_install/bundle_install.sh.tpl b/ruby/private/bundle_install/bundle_install.sh.tpl
-index 98b4a91c..bd8b21fe 100644
+index 98b4a91c..b753f853 100644
 --- a/ruby/private/bundle_install/bundle_install.sh.tpl
 +++ b/ruby/private/bundle_install/bundle_install.sh.tpl
-@@ -14,8 +14,10 @@ install_status=$?
+@@ -14,8 +14,12 @@ install_status=$?
  {binstubs_cmd}
  binstubs_status=$?
  
@@ -52,6 +52,8 @@ index 98b4a91c..bd8b21fe 100644
 +# the Ruby toolchain. mkmf writes each Makefile next to its extconf.rb; nothing reads it after the build.
 +find "{bundle_path}" \( -name gem_make.out -o -name mkmf.log \) -delete
 +find "{bundle_path}" -name extconf.rb | while IFS= read -r extconf; do rm -f "${extconf%/*}/Makefile"; done
++# The build flags of each gem, such as the --with-libyaml-dir of psych. Only a rebuild reads them.
++rm -f "{bundle_path}"/*/*/build_info/*.info
  
  # The script has no `set -e`: report the first failure, not the cleanup's status.
  if [ "$install_status" -ne 0 ]; then exit "$install_status"; fi

@@ -17,7 +17,7 @@ index a40c96f1..66d58124 100644
      srcs = ["launcher_env_check.sh"],
 diff --git a/examples/gem/gem_install_check.sh b/examples/gem/gem_install_check.sh
 new file mode 100755
-index 00000000..73feed56
+index 00000000..b8fc1a04
 --- /dev/null
 +++ b/examples/gem/gem_install_check.sh
 @@ -0,0 +1,14 @@
@@ -30,8 +30,8 @@ index 00000000..73feed56
 +    exit 1
 +fi
 +
-+# An absolute path to Ruby is different in each output base.
-+if grep -E '/(sandbox|execroot|external)/' "$script" >&2; then
-+    echo "$script names a path of the output base" >&2
++# The path of Ruby is in the output base or the repo contents cache, so it differs between machines.
++if grep -E '^#!.*[/\\][a-z]*ruby' "$script" >&2; then
++    echo "$script starts with an absolute path to Ruby" >&2
 +    exit 1
 +fi
