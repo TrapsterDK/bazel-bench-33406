@@ -25,7 +25,7 @@ rb_binary(name = "sum", main = "sum.rb", srcs = ["sum.rb"])
 EOF
 }
 w() { local name=$1; shift; (cd "D:/w/$name" && bazel "--output_base=D:/o/$name" "$@"); }
-dist() { echo "D:/o/$1/external/rules_ruby++ruby+ruby_x86_64_windows/dist"; }
+dist() { echo "D:/o/$1/external/"rules_ruby*ruby_x86_64_windows/dist; }
 
 files() { (cd "$1" && find . -path ./msys64 -prune -o -type f -print | sort); }
 fetch() {
@@ -50,10 +50,23 @@ intact() {
 sum_is_3() { [[ "$(w "$1" run //:sum -- 1 2 | tr -d '\r')" == 3 ]] || { echo "did not print 3"; return 1; }; }
 
 key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RubyInstaller-*'
+menu="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs"
 registered() { powershell -NoProfile -Command "(Get-ItemProperty '$key').UninstallString"; }
+shortcuts() {
+  powershell -NoProfile -Command "Get-ChildItem '$(cygpath -w "$menu")' -Filter 'Ruby*' -Recurse -Include *.lnk |
+    ForEach-Object { \$_.Name + ' opens ' + (New-Object -ComObject WScript.Shell).CreateShortcut(\$_.FullName).TargetPath }"
+}
+# What Windows shows of the installed Ruby: the installed app and the Start menu.
+entry() {
+  powershell -NoProfile -Command "Get-ItemProperty '$key' | Select-Object * -ExcludeProperty PS*Path, PSDrive, PSProvider | Format-List | Out-String -Width 400"
+  shortcuts
+}
+same_entry() { diff /tmp/entry <(entry); }
+no_entry() { [[ -z "$(entry | tr -d '\r\n')" ]] || { entry; return 1; }; }
 forget_ruby() {
   powershell -NoProfile -Command "Remove-Item -Recurse -ErrorAction Stop '$key'"
-  [[ -z "$(registered | tr -d '\r\n')" ]] || { echo "WRONG: a Ruby is still registered"; exit 1; }
+  rm -rf "$menu"/Ruby*
+  no_entry || { echo "WRONG: a Ruby is still registered"; exit 1; }
 }
 
 # Reports what Bazel does with a repository whose files are gone.
@@ -66,11 +79,6 @@ build_again() {
   echo "RESULT info: $2: build exit $status, ruby.exe is $found"
 }
 
-# What the list of installed apps shows for the registered Ruby.
-entry() { powershell -NoProfile -Command "Get-ItemProperty '$key' | Select-Object * -ExcludeProperty PS*Path, PSDrive, PSProvider | ConvertTo-Json"; }
-same_entry() { diff /tmp/entry <(entry); }
-not_registered() { [[ -z "$(registered | tr -d '\r\n')" ]] || { registered; return 1; }; }
-
 # The user installs Ruby $2 in D:/$1.
 own() {
   local name=$1 version=$2
@@ -81,25 +89,24 @@ own() {
   [[ $(wc -l <"/tmp/$name.files") -gt 1000 ]] || { echo "WRONG: few files in D:/$name"; exit 1; }
   registered | grep -iF "D:\\$name\\" || { echo "WRONG: D:/$name is not registered"; exit 1; }
   entry >/tmp/entry
+  cat /tmp/entry
+  grep -F "opens D:\\$name\\" /tmp/entry || { echo "WRONG: D:/$name is not in the Start menu"; exit 1; }
 }
-key_is() { grep -F "\"PSChildName\":" /tmp/entry | grep -F "\"$1\""; }
+https() { "$1/bin/ruby.exe" -ropen-uri -e 'puts URI.open("https://rubygems.org/api/v1/versions/rake/latest.json").read'; }
+native_gem() { "$1/bin/gem.cmd" install racc -v 1.8.1 --platform=ruby --no-document; }
+gcc() { "$1/bin/ridk.cmd" exec gcc --version; }
+same_files() { diff <(grep -v '^./unins000' "/tmp/$1.files") "/tmp/$2.files"; }
 
 bazel --version
-echo "=== names of the registry keys"
-forget_ruby
-own own30 3.0.7
-must_pass key_is RubyInstaller-3.0-x64-mingw32_is1
-forget_ruby
-
 ruby=4.0.7
+forget_ruby
 use
 own own1 "$ruby"
-must_pass key_is RubyInstaller-4.0-x64-mingw-ucrt_is1
 must_pass runs D:/own1
 fetch base1
 must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact own1 D:/own1
 must_fail 'Ruby does not run' runs D:/own1
-registered
+must_fail 'opens D:.o.base1' same_entry
 echo "=== base, but the first Ruby is not registered any more"
 forget_ruby
 fetch base2
@@ -110,22 +117,24 @@ w base2 shutdown
 fetch base3
 must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact base2 "$(dist base2)"
 must_fail 'Ruby does not run' runs "$(dist base2)"
+must_pass gcc "$(dist base3)"
 build_again base2 "files lost while no server ran"
-for name in base1 base2 base3; do w "$name" shutdown; done
+for name in base1 base2 base3; do w "$name" clean --expunge; done
 forget_ruby
 
 use windows-install-isolation
-own own2 "$ruby"
 fetch fix1
+must_pass no_entry
+own own2 "$ruby"
+fetch fix2
 must_pass intact own2 D:/own2
 must_pass same_entry
-forget_ruby
-fetch fix2
-must_pass not_registered
 must_pass intact fix1 "$(dist fix1)"
-must_pass intact own2 D:/own2
 must_pass sum_is_3 fix1
 must_pass sum_is_3 fix2
+must_pass gcc "$(dist fix2)"
+must_pass https "$(dist fix2)"
+must_pass native_gem "$(dist fix2)"
 
 echo "=== files deleted by hand"
 rm "$(dist fix1)/bin/ruby.exe"
@@ -133,4 +142,25 @@ build_again fix1 "ruby.exe deleted while the server ran"
 w fix2 shutdown
 rm "$(dist fix2)/bin/ruby.exe"
 build_again fix2 "ruby.exe deleted while no server ran"
-for name in fix1 fix2; do w "$name" shutdown; done
+for name in fix1 fix2; do w "$name" clean --expunge; done
+
+echo "=== older versions of Ruby, with the newer compiler"
+for ruby in 3.0.7 3.2.9; do
+  new "old$ruby"
+  if w "old$ruby" build //:sum >"$log" 2>&1 && native_gem "$(dist "old$ruby")" >>"$log" 2>&1; then found=works; else found=fails; fi
+  tail -n 40 "$log"
+  echo "RESULT info: Ruby $ruby with a native gem $found"
+  w "old$ruby" clean --expunge
+done
+
+ruby=4.0.7
+for version in 7.x 8.x; do
+  export USE_BAZEL_VERSION=$version
+  echo "=== Bazel $version"
+  fetch "bazel$version"
+  must_pass sum_is_3 "bazel$version"
+  w "bazel$version" clean --expunge
+done
+unset USE_BAZEL_VERSION
+must_pass same_entry
+must_pass same_files base1 fix1

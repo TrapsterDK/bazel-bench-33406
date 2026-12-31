@@ -1,99 +1,77 @@
 diff --git a/ruby/private/download.bzl b/ruby/private/download.bzl
-index 416dd943..d6beb56f 100644
+index 416dd943..35ee6a3b 100644
 --- a/ruby/private/download.bzl
 +++ b/ruby/private/download.bzl
-@@ -307,6 +307,19 @@ def is_reproducible(version, portable_ruby, is_windows_target, platform, sha256)
-         return False
-     return True
+@@ -11,7 +11,9 @@ RUBY_BUILD_VERSION = "20260924"
  
-+def rubyinstaller_registry_key(version):
-+    """Returns the registry key where RubyInstaller registers a Ruby for the current user.
+ _JRUBY_BINARY_URL = "https://repo1.maven.org/maven2/org/jruby/jruby-dist/{version}/jruby-dist-{version}-bin.tar.gz"
+ _RUBY_BUILD_URL = "https://github.com/rbenv/ruby-build/archive/refs/tags/v{version}.tar.gz"
+-_RUBY_INSTALLER_URL = "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-{version}-1/rubyinstaller-devkit-{version}-1-x64.exe"
++_RUBY_INSTALLER_URL = "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-{version}-1/rubyinstaller-{version}-1-x64.7z"
++_MSYS2_URL = "https://github.com/msys2/msys2-installer/releases/download/2026-12-16/msys2-base-x86_64-20261216.tar.xz"
++_MSYS2_SHA256 = "4fc0648206189b7a97146dcd52ab305e26f64475910d7933f2e905d3d5c2b702"
+ _PORTABLE_RUBY_NAME = "ruby-{version}.{platform}.tar.gz"
+ _PORTABLE_RUBY_URL = "https://github.com/bazel-contrib/portable-ruby/releases/download/{release}/{name}"
+ 
+@@ -355,24 +357,36 @@ def _install_jruby(repository_ctx, version):
+ 
+     return sha256
+ 
+-# https://github.com/oneclick/rubyinstaller2/wiki/FAQ#q-how-do-i-perform-a-silentunattended-install-with-the-rubyinstaller
++# Unpacks the archives of RubyInstaller and MSYS2. The installer would uninstall the Ruby of the same
++# x.y version that is registered on this machine, and replace its Start menu entry.
+ def _install_via_rubyinstaller(repository_ctx, version):
++    repository_ctx.report_progress("Downloading MSYS2")
++    repository_ctx.download_and_extract(
++        url = _MSYS2_URL,
++        sha256 = _MSYS2_SHA256,
++        output = "dist/msys64",
++        stripPrefix = "msys64",
++    )
 +
-+    Args:
-+        version: Ruby version string
-+
-+    Returns:
-+        the key, which all x64 releases of the same x.y version share
-+    """
-+    major, minor = version.split(".")[:2]
-+    arch = "x64-mingw32" if (int(major), int(minor)) < (3, 1) else "x64-mingw-ucrt"
-+    return "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\RubyInstaller-{}.{}-{}_is1".format(major, minor, arch)
-+
- def _read_version_from_file(repository_ctx):
-     version = repository_ctx.read(repository_ctx.attr.version_file).strip("\r\n")
-     if repository_ctx.attr.version_file.name == ".tool-versions":
-@@ -363,15 +376,33 @@ def _install_via_rubyinstaller(repository_ctx, version):
-         output = "ruby-installer.exe",
+     repository_ctx.report_progress("Downloading RubyInstaller")
+     repository_ctx.download(
+         url = _RUBY_INSTALLER_URL.format(version = version),
+-        output = "ruby-installer.exe",
++        output = "ruby.7z",
      )
  
-+    # RubyInstaller first uninstalls the Ruby that this key names, which can belong to the user or to
-+    # another output base. Hide the key from it and put it back afterwards, also when the install fails.
-+    key = rubyinstaller_registry_key(version)
-+    registered = repository_ctx.execute(["reg.exe", "query", key]).return_code == 0
-+    if registered:
-+        _execute_command(repository_ctx, ["reg.exe", "export", key, "registered.reg", "/y"], quiet = True)
-+        _execute_command(repository_ctx, ["reg.exe", "delete", key, "/f"], quiet = True)
-+
++    # Bazel unpacks .7z only since 9.0; the tar.exe of Windows can do it too.
      repository_ctx.report_progress("Installing Ruby %s" % version)
--    _execute_command(repository_ctx, [
-+    install = repository_ctx.execute([
-         "./ruby-installer.exe",
-         "/components=ruby,msys2",
-         "/currentuser",
-         "/dir=dist",
-         "/tasks=nomodpath,noassocfiles",
-         "/verysilent",
--    ])
-+    ], quiet = False)
-+    repository_ctx.execute(["reg.exe", "delete", key, "/f"])
-+    if registered:
-+        _execute_command(repository_ctx, ["reg.exe", "import", "registered.reg"], quiet = True)
-+        repository_ctx.delete("registered.reg")
-+    if install.return_code != 0:
-+        fail("RubyInstaller failed ({code} exit code):\n{stdout}\n{stderr}".format(
-+            code = install.return_code,
-+            stdout = install.stdout,
-+            stderr = install.stderr,
-+        ))
-     repository_ctx.delete("ruby-installer.exe")
+     _execute_command(repository_ctx, [
+-        "./ruby-installer.exe",
+-        "/components=ruby,msys2",
+-        "/currentuser",
+-        "/dir=dist",
+-        "/tasks=nomodpath,noassocfiles",
+-        "/verysilent",
++        "tar.exe",
++        "-xf",
++        "ruby.7z",
++        "-C",
++        "dist",
++        "--strip-components=1",
++        "--exclude=*/share/doc",
++        "--exclude=*/share/ri",
+     ])
+-    repository_ctx.delete("ruby-installer.exe")
++    repository_ctx.delete("ruby.7z")
  
      _execute_command(repository_ctx, ["./dist/bin/ridk.cmd", "install", "1", "3"])
-diff --git a/ruby/tests/download_tests.bzl b/ruby/tests/download_tests.bzl
-index 648db35a..c25a743a 100644
---- a/ruby/tests/download_tests.bzl
-+++ b/ruby/tests/download_tests.bzl
-@@ -5,6 +5,7 @@ load(
-     "//ruby/private:download.bzl",
-     _is_reproducible = "is_reproducible",
-     _portable_ruby_bundle_build_env = "portable_ruby_bundle_build_env",
-+    _rubyinstaller_registry_key = "rubyinstaller_registry_key",
- )
  
- def _portable_ruby_bundle_build_env_test_impl(ctx):
-@@ -62,12 +63,26 @@ def _is_reproducible_test_impl(ctx):
- 
-     return unittest.end(env)
- 
-+def _rubyinstaller_registry_key_test_impl(ctx):
-+    env = unittest.begin(ctx)
-+
-+    for version, name in {
-+        "3.0.7": "RubyInstaller-3.0-x64-mingw32_is1",
-+        "3.1.0": "RubyInstaller-3.1-x64-mingw-ucrt_is1",
-+        "4.0.7": "RubyInstaller-4.0-x64-mingw-ucrt_is1",
-+    }.items():
-+        asserts.equals(env, name, _rubyinstaller_registry_key(version).split("\\")[-1])
-+
-+    return unittest.end(env)
-+
- portable_ruby_bundle_build_env_test = unittest.make(_portable_ruby_bundle_build_env_test_impl)
- is_reproducible_test = unittest.make(_is_reproducible_test_impl)
-+rubyinstaller_registry_key_test = unittest.make(_rubyinstaller_registry_key_test_impl)
- 
- def download_test_suite():
-     unittest.suite(
-         "download_tests",
-         portable_ruby_bundle_build_env_test,
-         is_reproducible_test,
-+        rubyinstaller_registry_key_test,
-     )
+diff --git a/ruby/private/download/BUILD.tpl b/ruby/private/download/BUILD.tpl
+index 145bc14d..54883000 100644
+--- a/ruby/private/download/BUILD.tpl
++++ b/ruby/private/download/BUILD.tpl
+@@ -28,10 +28,9 @@ filegroup(
+     srcs = glob(
+         ["dist/**/*"],
+         allow_empty = True,
+-        # RubyInstaller's MSYS2 setup writes files that differ on every fetch (random pacman keyring, install
++        # The MSYS2 setup writes files that differ on every fetch (random pacman keyring, install
+         # dates, logs, copies of the host's /etc files); as inputs they would change every action's cache key.
+         exclude = [
+-            "dist/unins*.dat",
+             "dist/msys64/etc/hosts",
+             "dist/msys64/etc/networks",
+             "dist/msys64/etc/protocols",
