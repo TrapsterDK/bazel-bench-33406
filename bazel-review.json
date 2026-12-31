@@ -1,4 +1,6 @@
 [
- {"name": "deep dependency chain, tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "proof-deep-chain", "os": "ubuntu-latest"},
- {"name": "genquery scope, tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "proof-genquery-scope", "os": "ubuntu-latest"}
+ {"name": "tests of depth-bounded queries, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "bounded-query-tests", "os": "windows-2022"},
+ {"name": "tests of depth-bounded queries, macos", "repo": "bazelbuild/bazel", "base": "d748002913640f4c7b46db0e52b2931acb008be5", "script": "bounded-query-tests", "os": "macos-15"},
+ {"name": "tests of depth-bounded queries, linux", "repo": "bazelbuild/bazel", "base": "d748002913640f4c7b46db0e52b2931acb008be5", "script": "bounded-query-tests", "os": "ubuntu-24.04"},
+ {"name": "benchmark of depth-bounded queries", "repo": "bazelbuild/bazel", "base": "d748002913640f4c7b46db0e52b2931acb008be5", "script": "bounded-query-bench", "os": "ubuntu-24.04"}
 ]
