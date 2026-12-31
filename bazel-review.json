@@ -1,30 +1,5 @@
 [
-  {
-    "name": "rules_ruby install isolation, two output bases, windows-2025",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2025"
-  },
-  {
-    "name": "rules_ruby install isolation, two output bases, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_ruby install isolation, Windows tests",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation-tests",
-    "os": "windows-2025"
-  },
-  {
-    "name": "rules_ruby install isolation, ruleset tests",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-install-isolation-ruleset",
-    "os": "ubuntu-latest"
-  }
+ {"name": "expunge pid file, server tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "expunge-pid-tests", "os": "ubuntu-24.04"},
+ {"name": "expunge pid file, server tests, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "expunge-pid-tests", "os": "windows-2022"},
+ {"name": "expunge pid file, repeated expunge, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "expunge-pid-race", "os": "windows-2022"}
 ]
