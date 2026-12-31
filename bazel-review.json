@@ -1,37 +1,9 @@
 [
-  {
-    "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-analyzer",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, tests, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-tests",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-2, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-thirdparty-2",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-3-lts, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-thirdparty-3-lts",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-3-new, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-thirdparty-3-new",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "rules_flutter cdp drop race, windows-2025",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-cdp-drop-race",
+  "os": "windows-2025"
+ }
 ]
