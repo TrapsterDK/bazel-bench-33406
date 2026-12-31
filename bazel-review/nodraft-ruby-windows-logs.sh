@@ -19,7 +19,7 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   else
     (( differ < without )) || { echo "WRONG: no gain, $differ files differ, $without without the change"; exit 1; }
   fi
-  result "$ruby, files that differ" "$without without the change, $differ with it"
+  result "$ruby, NUMBER OF DIFFERENT FILES" "$without without the change, $differ with it"
   must_pass b test --test_output=errors ...
   result "$ruby, all tests of examples/gem" "passed"
 done

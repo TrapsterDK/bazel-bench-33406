@@ -139,10 +139,10 @@ index 6e64e041..5ecd4335 100644
      srcs = ["env_spec.rb"],
 diff --git a/examples/gem/spec/native_extension_test.rb b/examples/gem/spec/native_extension_test.rb
 new file mode 100644
-index 00000000..8e4801d1
+index 00000000..b4b3a5b7
 --- /dev/null
 +++ b/examples/gem/spec/native_extension_test.rb
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,54 @@
 +# frozen_string_literal: true
 +
 +# Builds an extension with the script that rb_bundle_install loads into Ruby, and checks that the
@@ -189,4 +189,11 @@ index 00000000..8e4801d1
 +  abort 'example.o names the directory of Ruby' if object.include?("#{RbConfig::CONFIG['prefix']}/")
 +  abort 'the extension names the build directory' if extension.include?(root)
 +  abort 'the extension has a debug map' if extension.include?('example.o')
++
++  # The build directory can be below the prefix of a system Ruby.
++  File.write("#{root}/prefix.rb", "RbConfig::CONFIG['prefix'] = '#{File.dirname(root)}'")
++  File.delete("#{ext}/example.o")
++  system(env, RbConfig.ruby, '-r', "#{root}/prefix.rb", '-r', script, 'extconf.rb', chdir: ext, exception: true)
++  object = File.binread("#{ext}/example.o")
++  abort 'example.o names the build directory below /ruby' if object.include?("/ruby/#{File.basename(root)}")
 +end

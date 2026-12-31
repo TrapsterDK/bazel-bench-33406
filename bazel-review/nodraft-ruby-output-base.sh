@@ -32,6 +32,11 @@ fi
 start "${paths[@]}"
 must_pass b test --test_output=errors //:reproducible_install_check_test //:install_script_check_test //spec:native_extension
 compare "$ruby with the path change only" @bundle 'vendor/bundle$'
+if [[ $RUNNER_OS == Linux ]]; then
+  (( differ > 0 )) || { echo "WRONG: nothing differs without the RUNPATH change"; exit 1; }
+  if grep -vE '^Files .*\.so and .*\.so differ$' "$log"; then echo "WRONG: other files than extensions differ"; exit 1; fi
+  result "$ruby with the path change only" "all $differ different files are .so files"
+fi
 # Ruby has no RPATHFLAG on macOS, so the RUNPATH commit is not needed there.
 [[ $RUNNER_OS != macOS ]] || (( differ == 0 )) || { echo "WRONG: files still differ"; exit 1; }
 

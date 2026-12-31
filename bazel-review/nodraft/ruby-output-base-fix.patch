@@ -1,8 +1,8 @@
 diff --git a/ruby/private/bundle_install.bzl b/ruby/private/bundle_install.bzl
-index bd7c69aa..fd43ea3d 100644
+index bd7c69aa..48788801 100644
 --- a/ruby/private/bundle_install.bzl
 +++ b/ruby/private/bundle_install.bzl
-@@ -11,16 +11,20 @@ load(
+@@ -11,16 +11,21 @@ load(
      _to_rlocation_path = "to_rlocation_path",
  )
  
@@ -21,12 +21,13 @@ index bd7c69aa..fd43ea3d 100644
 +  prefix = RbConfig::CONFIG["prefix"].to_s
 +  unless prefix.empty? || prefix.include?(" ")
 +    ENV["RULES_RUBY_PREFIX"] = config["RULES_RUBY_PREFIX"] = prefix
-+    maps << "$(RULES_RUBY_PREFIX)=/ruby"
++    # First, as the last match wins and the sandbox can be below the prefix of a system Ruby.
++    maps.unshift("$(RULES_RUBY_PREFIX)=/ruby")
 +  end
    %w[CC CXX].each do |name|
      key = "RULES_RUBY_#{name}_FLAGS"
      unless ENV.key?(key)
-@@ -40,16 +44,8 @@ unless root.empty?
+@@ -40,16 +45,8 @@ unless root.empty?
      config[name] = "#{config[name]} #{ENV[key]}" unless ENV[key].empty?
    end
  
