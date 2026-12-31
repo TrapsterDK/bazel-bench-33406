@@ -41,51 +41,38 @@ index 67f11b08..281aec72 100644
 +    file2 = ":mkdirp_data_expected",
 +)
 diff --git a/e2e/npm_translate_lock_multi/app1/package.json b/e2e/npm_translate_lock_multi/app1/package.json
-index 45e4be6a..f45fc65e 100644
+index 45e4be6a..534912d5 100644
 --- a/e2e/npm_translate_lock_multi/app1/package.json
 +++ b/e2e/npm_translate_lock_multi/app1/package.json
-@@ -3,6 +3,8 @@
+@@ -3,6 +3,7 @@
          "onlyBuiltDependencies": []
      },
      "dependencies": {
 -        "chalk": "5.3.0"
 +        "chalk": "5.3.0",
-+        "make-dir": "4.0.0",
 +        "mkdirp": "1.0.4"
      }
  }
 diff --git a/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml b/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml
-index 41f2569d..97ace27a 100644
+index 41f2569d..f28905ff 100644
 --- a/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml
 +++ b/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml
-@@ -11,6 +11,12 @@ importers:
+@@ -11,6 +11,9 @@ importers:
        chalk:
          specifier: 5.3.0
          version: 5.3.0
-+      make-dir:
-+        specifier: 4.0.0
-+        version: 4.0.0
 +      mkdirp:
 +        specifier: 1.0.4
 +        version: 1.0.4
  
  packages:
  
-@@ -18,6 +24,28 @@ packages:
+@@ -18,6 +21,13 @@ packages:
      resolution: {integrity: sha512-dLitG79d+GV1Nb/VYcCDFivJeK1hiukt9QjRNVOsUtTy1rR1YJsmpGGTZ3qJos+uw7WmWF4wUwBd9jxjocFC2w==}
      engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
  
-+  make-dir@4.0.0:
-+    resolution: {integrity: sha512-hXdUTZYIVOt1Ex//jAQi+wTZZpUpwBj/0QsOzqegb3rGMMeJiSEu5xLHnYfBrRV4RH2+OCSOO95Is/7x1WJ4bw==}
-+    engines: {node: '>=10'}
-+
 +  mkdirp@1.0.4:
 +    resolution: {integrity: sha512-vVqVZQyf3WLx2Shd0qJ9xuvqgAyKPLAiqITEtqW0oIUjzo3PePDd6fW9iFz30ef7Ysp/oiWqbhszeGWW2T6Gzw==}
-+    engines: {node: '>=10'}
-+    hasBin: true
-+
-+  semver@7.7.3:
-+    resolution: {integrity: sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q==}
 +    engines: {node: '>=10'}
 +    hasBin: true
 +
@@ -93,38 +80,24 @@ index 41f2569d..97ace27a 100644
  
    chalk@5.3.0: {}
 +
-+  make-dir@4.0.0:
-+    dependencies:
-+      semver: 7.7.3
-+
 +  mkdirp@1.0.4: {}
-+
-+  semver@7.7.3: {}
 diff --git a/e2e/npm_translate_lock_multi/app2/BUILD b/e2e/npm_translate_lock_multi/app2/BUILD
-index 8a541e42..5a20d97b 100644
+index 8a541e42..55cba805 100644
 --- a/e2e/npm_translate_lock_multi/app2/BUILD
 +++ b/e2e/npm_translate_lock_multi/app2/BUILD
-@@ -1,9 +1,44 @@
+@@ -1,5 +1,8 @@
  load("@app2_npm//:defs.bzl", "npm_link_all_packages")
 +load("@app2_npm//app2:mkdirp/package_json.bzl", mkdirp = "bin")
-+load("@app2_npm//app2:semver/package_json.bzl", semver = "bin")
  load("@bazel_skylib//rules:build_test.bzl", "build_test")
 +load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
 +load("@bazel_skylib//rules:write_file.bzl", "write_file")
  
  npm_link_all_packages()
  
- build_test(
+@@ -7,3 +10,28 @@ build_test(
      name = "test",
--    targets = [":node_modules"],
-+    targets = [
-+        ":node_modules",
-+        ":semver",
-+    ],
-+)
-+
-+# app2_npm uses app1_npm's package repository of semver, which app1 has only as a dependency of make-dir.
-+semver.semver_binary(name = "semver")
+     targets = [":node_modules"],
+ )
 +
 +mkdirp.mkdirp_binary(name = "mkdirp")
 +
@@ -149,39 +122,35 @@ index 8a541e42..5a20d97b 100644
 +    name = "mkdirp_store_test",
 +    file1 = ":mkdirp_data",
 +    file2 = ":mkdirp_data_expected",
- )
++)
 diff --git a/e2e/npm_translate_lock_multi/app2/package.json b/e2e/npm_translate_lock_multi/app2/package.json
-index 45e4be6a..b3dc93bc 100644
+index 45e4be6a..534912d5 100644
 --- a/e2e/npm_translate_lock_multi/app2/package.json
 +++ b/e2e/npm_translate_lock_multi/app2/package.json
-@@ -3,6 +3,8 @@
+@@ -3,6 +3,7 @@
          "onlyBuiltDependencies": []
      },
      "dependencies": {
 -        "chalk": "5.3.0"
 +        "chalk": "5.3.0",
-+        "mkdirp": "1.0.4",
-+        "semver": "7.7.3"
++        "mkdirp": "1.0.4"
      }
  }
 diff --git a/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml b/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml
-index 41f2569d..fda3b725 100644
+index 41f2569d..f28905ff 100644
 --- a/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml
 +++ b/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml
-@@ -11,6 +11,12 @@ importers:
+@@ -11,6 +11,9 @@ importers:
        chalk:
          specifier: 5.3.0
          version: 5.3.0
 +      mkdirp:
 +        specifier: 1.0.4
 +        version: 1.0.4
-+      semver:
-+        specifier: 7.7.3
-+        version: 7.7.3
  
  packages:
  
-@@ -18,6 +24,20 @@ packages:
+@@ -18,6 +21,13 @@ packages:
      resolution: {integrity: sha512-dLitG79d+GV1Nb/VYcCDFivJeK1hiukt9QjRNVOsUtTy1rR1YJsmpGGTZ3qJos+uw7WmWF4wUwBd9jxjocFC2w==}
      engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
  
@@ -190,18 +159,11 @@ index 41f2569d..fda3b725 100644
 +    engines: {node: '>=10'}
 +    hasBin: true
 +
-+  semver@7.7.3:
-+    resolution: {integrity: sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q==}
-+    engines: {node: '>=10'}
-+    hasBin: true
-+
  snapshots:
  
    chalk@5.3.0: {}
 +
 +  mkdirp@1.0.4: {}
-+
-+  semver@7.7.3: {}
 diff --git a/npm/private/test/BUILD.bazel b/npm/private/test/BUILD.bazel
 index 5161c568..a9074874 100644
 --- a/npm/private/test/BUILD.bazel
