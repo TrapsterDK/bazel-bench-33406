@@ -1,0 +1,975 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
+index 4fe0f1fc886edd5f5f1e15bc0dbb836e71efbc7c..a568d286a21657bca9b0ca19bbb2939b4a2c917f 100644
+--- a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
++++ b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
+@@ -147,6 +147,22 @@ public class ResourceManager implements ResourceEstimator {
+       worker = null;
+       this.close();
+     }
++
++    /**
++     * Destroys the worker, whose sandbox couldn't be prepared because of {@code e}, and returns a
++     * new worker that takes its place. The handle keeps its resources.
++     */
++    public Worker replaceWorker(IOException e) throws IOException, InterruptedException {
++      // Multiplex workers share the status of their process, which keeps running for the others.
++      if (!worker.getWorkerKey().isMultiplex()) {
++        worker.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_IO_EXCEPTION);
++      }
++      logger.atInfo().withCause(e).log(
++          "Replacing %s worker (id %d), whose sandbox couldn't be prepared",
++          worker.getWorkerKey().getMnemonic(), worker.getWorkerId());
++      worker = manager.workerPool.replaceWorker(worker);
++      return worker;
++    }
+   }
+ 
+   private final ThreadLocal<Boolean> threadLocked =
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/BUILD b/src/main/java/com/google/devtools/build/lib/sandbox/BUILD
+index a0ace0d0f9afe5c469c1166c5bc5a27282387cb3..103f2f0695553f66150b25381a4f4eed38b2b891 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/BUILD
+@@ -22,6 +22,7 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/actions:action_input",
+         "//src/main/java/com/google/devtools/build/lib/actions:artifacts",
+         "//src/main/java/com/google/devtools/build/lib/actions:exec_exception",
++        "//src/main/java/com/google/devtools/build/lib/actions:file_metadata",
+         "//src/main/java/com/google/devtools/build/lib/actions:virtual_action_input",
+         "//src/main/java/com/google/devtools/build/lib/analysis:test/test_configuration",
+         "//src/main/java/com/google/devtools/build/lib/cmdline",
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java b/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
+index 472d7ea49f68b4b2093b936a702b5b84750a7324..33c8d5065c154d3c80db34dd3fdc2921c6271b04 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/SandboxHelpers.java
+@@ -33,6 +33,7 @@ import com.google.common.flogger.GoogleLogger;
+ import com.google.common.io.ByteStreams;
+ import com.google.devtools.build.lib.actions.ActionInput;
+ import com.google.devtools.build.lib.actions.Artifact;
++import com.google.devtools.build.lib.actions.FileArtifactValue;
+ import com.google.devtools.build.lib.actions.Spawn;
+ import com.google.devtools.build.lib.actions.UserExecException;
+ import com.google.devtools.build.lib.actions.VirtualActionInput;
+@@ -45,6 +46,7 @@ import com.google.devtools.build.lib.exec.TreeDeleter;
+ import com.google.devtools.build.lib.server.FailureDetails.FailureDetail;
+ import com.google.devtools.build.lib.server.FailureDetails.Sandbox;
+ import com.google.devtools.build.lib.server.FailureDetails.Sandbox.Code;
++import com.google.devtools.build.lib.vfs.DigestUtils;
+ import com.google.devtools.build.lib.vfs.Dirent;
+ import com.google.devtools.build.lib.vfs.FileAccessException;
+ import com.google.devtools.build.lib.vfs.FileStatus;
+@@ -52,12 +54,14 @@ import com.google.devtools.build.lib.vfs.FileSystem;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+ import com.google.devtools.build.lib.vfs.Symlinks;
++import com.google.devtools.build.lib.vfs.SyscallCache;
+ import com.google.devtools.common.options.OptionsParsingResult;
+ import com.google.errorprone.annotations.CanIgnoreReturnValue;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.io.OutputStream;
+ import java.io.UncheckedIOException;
++import java.util.Arrays;
+ import java.util.Collection;
+ import java.util.Collections;
+ import java.util.HashMap;
+@@ -297,6 +301,45 @@ public final class SandboxHelpers {
+       @Nullable Path execRoot,
+       @Nullable SandboxContents sandboxContents)
+       throws IOException, InterruptedException {
++    cleanExisting(
++        root,
++        inputs,
++        inputsToCreate,
++        dirsToCreate,
++        workDir,
++        treeDeleter,
++        execRoot,
++        sandboxContents,
++        /* workerFiles= */ ImmutableSet.of());
++  }
++
++  /**
++   * Like {@link #cleanExisting(Path, SandboxInputs, Set, Set, Path, TreeDeleter, Path,
++   * SandboxContents)}, but also keeps a regular file staged for an input if it is still an
++   * unchanged copy of it.
++   *
++   * <p>Without symlink support (the default on Windows), inputs are staged as copies, and the
++   * running worker holds files open: its own files (its executable, the JDK's DLLs, its jars) and
++   * often the previous request's inputs (e.g. classpath jars that a compiler caches). Windows does
++   * not allow deleting an open file, so an unchanged copy must be kept rather than recopied.
++   *
++   * <p>A copy is kept if its size and digest match the input's metadata from {@link
++   * SandboxInputs#getInputMetadata}. If a copy of one of the worker's own {@code workerFiles} can't
++   * be read, because the worker has it open exclusively, it is kept if its size and modification
++   * time match its source, since a new worker would open it like that again. Any other copy is
++   * deleted and copied again.
++   */
++  public static void cleanExisting(
++      Path root,
++      SandboxInputs inputs,
++      Set<PathFragment> inputsToCreate,
++      Set<PathFragment> dirsToCreate,
++      Path workDir,
++      TreeDeleter treeDeleter,
++      @Nullable Path execRoot,
++      @Nullable SandboxContents sandboxContents,
++      Set<PathFragment> workerFiles)
++      throws IOException, InterruptedException {
+     Path inaccessibleHelperDir = workDir.getRelative(INACCESSIBLE_HELPER_DIR);
+     // Setting the permissions is necessary when we are using an asynchronous tree deleter in order
+     // to move the directory first. This is not necessary for a synchronous tree deleter because the
+@@ -320,9 +363,18 @@ public final class SandboxHelpers {
+         parent = parent.getParentDirectory();
+       }
+     }
++    EditTimestamp timestamp = new EditTimestamp(root);
+     if (sandboxContents == null) {
+       cleanRecursively(
+-          root, inputs, inputsToCreate, dirsToCreate, workDir, prefixDirs, treeDeleter);
++          root,
++          inputs,
++          inputsToCreate,
++          dirsToCreate,
++          workDir,
++          prefixDirs,
++          treeDeleter,
++          workerFiles,
++          timestamp);
+     } else {
+       cleanRecursivelyWithInMemoryContents(
+           root,
+@@ -333,7 +385,9 @@ public final class SandboxHelpers {
+           checkNotNull(execRoot),
+           prefixDirs,
+           treeDeleter,
+-          sandboxContents);
++          sandboxContents,
++          workerFiles,
++          timestamp);
+     }
+   }
+ 
+@@ -350,7 +404,9 @@ public final class SandboxHelpers {
+       Path execRoot,
+       Set<PathFragment> prefixDirs,
+       TreeDeleter treeDeleter,
+-      SandboxContents stashContents)
++      SandboxContents stashContents,
++      Set<PathFragment> workerFiles,
++      EditTimestamp timestamp)
+       throws IOException, InterruptedException {
+     Preconditions.checkNotNull(stashContents);
+     for (var dirent : stashContents.fileMap().entrySet()) {
+@@ -372,6 +428,20 @@ public final class SandboxHelpers {
+                   && (stashedTarget.isAbsolute()
+                       ? stashedTarget.equals(expectedTarget.asFragment())
+                       : isRelativeTo(expectedTarget, execRoot, stashedTarget));
++      if (shouldKeep
++          && stashedTarget != null
++          && !absPath.getFileSystem().supportsSymbolicLinksNatively(absPath.asFragment())
++          && absPath.isFile(Symlinks.NOFOLLOW)) {
++        // The input was staged as a copy, whose source may have changed; see cleanExisting.
++        shouldKeep =
++            isUnchangedCopy(
++                absPath,
++                pathRelativeToWorkDir,
++                expectedTarget.asFragment(),
++                inputs,
++                workerFiles,
++                timestamp);
++      }
+       if (shouldKeep) {
+         Preconditions.checkState(inputsToCreate.remove(pathRelativeToWorkDir));
+       } else {
+@@ -415,7 +485,9 @@ public final class SandboxHelpers {
+             execRoot,
+             prefixDirs,
+             treeDeleter,
+-            dirent.getValue());
++            dirent.getValue(),
++            workerFiles,
++            timestamp);
+         dirsToCreate.remove(pathRelativeToWorkDir);
+       } else {
+         treeDeleter.deleteTree(absPath);
+@@ -444,7 +516,9 @@ public final class SandboxHelpers {
+       Set<PathFragment> dirsToCreate,
+       Path workDir,
+       Set<PathFragment> prefixDirs,
+-      @Nullable TreeDeleter treeDeleter)
++      @Nullable TreeDeleter treeDeleter,
++      Set<PathFragment> workerFiles,
++      EditTimestamp timestamp)
+       throws IOException, InterruptedException {
+     for (Dirent dirent : root.readdir(Symlinks.NOFOLLOW)) {
+       if (Thread.interrupted()) {
+@@ -462,6 +536,16 @@ public final class SandboxHelpers {
+         if (SYMLINK.equals(dirent.getType())
+             && absPath.readSymbolicLink().equals(targetPath.get())) {
+           inputsToCreate.remove(pathRelativeToWorkDir);
++        } else if (FILE.equals(dirent.getType())
++            && isUnchangedCopy(
++                absPath,
++                pathRelativeToWorkDir,
++                targetPath.get(),
++                inputs,
++                workerFiles,
++                timestamp)) {
++          // An unchanged copy that the running worker may hold open; see cleanExisting.
++          inputsToCreate.remove(pathRelativeToWorkDir);
+         } else if (DIRECTORY.equals(dirent.getType())) {
+           if (treeDeleter == null) {
+             // TODO(bazel-team): Use async tree deleter for workers too
+@@ -476,7 +560,15 @@ public final class SandboxHelpers {
+         if (dirsToCreate.contains(pathRelativeToWorkDir)
+             || prefixDirs.contains(pathRelativeToWorkDir)) {
+           cleanRecursively(
+-              absPath, inputs, inputsToCreate, dirsToCreate, workDir, prefixDirs, treeDeleter);
++              absPath,
++              inputs,
++              inputsToCreate,
++              dirsToCreate,
++              workDir,
++              prefixDirs,
++              treeDeleter,
++              workerFiles,
++              timestamp);
+           dirsToCreate.remove(pathRelativeToWorkDir);
+         } else {
+           if (treeDeleter == null) {
+@@ -492,6 +584,95 @@ public final class SandboxHelpers {
+     }
+   }
+ 
++  /**
++   * Returns whether the regular file {@code copy}, staged for the input {@code input} whose source
++   * is {@code target}, is still an unchanged copy of that input; see {@link #cleanExisting(Path,
++   * SandboxInputs, Set, Set, Path, TreeDeleter, Path, SandboxContents, Set)}.
++   */
++  private static boolean isUnchangedCopy(
++      Path copy,
++      PathFragment input,
++      PathFragment target,
++      SandboxInputs inputs,
++      Set<PathFragment> workerFiles,
++      EditTimestamp timestamp)
++      throws IOException {
++    try {
++      return hasSizeAndDigestOfInput(copy, input, inputs, timestamp);
++    } catch (IOException e) {
++      if (workerFiles.contains(input) && hasSameSizeAndModificationTime(copy, target)) {
++        return true;
++      }
++      throw e;
++    }
++  }
++
++  /**
++   * Returns whether {@code copy} has the same size and modification time as the file {@code
++   * target}. The copies that the Windows file system makes in place of symlinks keep the
++   * modification time of their source.
++   */
++  private static boolean hasSameSizeAndModificationTime(Path copy, PathFragment target)
++      throws IOException {
++    FileStatus targetStat =
++        copy.getParentDirectory().getRelative(target).statIfFound(Symlinks.FOLLOW);
++    if (targetStat == null || !targetStat.isFile()) {
++      return false;
++    }
++    FileStatus copyStat = copy.stat(Symlinks.NOFOLLOW);
++    return copyStat.getSize() == targetStat.getSize()
++        && copyStat.getLastModifiedTimeNanos() == targetStat.getLastModifiedTimeNanos();
++  }
++
++  /**
++   * Returns whether {@code copy} is a regular file with the size and digest that {@code inputs}
++   * knows for {@code input}. The copy is usually only read once as long as it doesn't change, since
++   * {@link DigestUtils} remembers its digest.
++   */
++  private static boolean hasSizeAndDigestOfInput(
++      Path copy, PathFragment input, SandboxInputs inputs, EditTimestamp timestamp)
++      throws IOException {
++    FileArtifactValue metadata = inputs.getInputMetadata(input);
++    byte[] digest = metadata == null ? null : metadata.getDigest();
++    if (digest == null || digest.length == 0) {
++      return false;
++    }
++    FileStatus stat = copy.statIfFound(Symlinks.NOFOLLOW);
++    if (stat == null || !stat.isFile() || stat.getSize() != metadata.getSize()) {
++      return false;
++    }
++    return Arrays.equals(
++        timestamp.isAfter(stat.getLastChangeTimeNanos())
++            ? DigestUtils.getDigestWithManualFallback(copy, SyscallCache.NO_CACHE, stat)
++            : copy.getDigest(),
++        digest);
++  }
++
++  /**
++   * Tells whether the contents of a file can be remembered for its change time.
++   *
++   * <p>An edit in the same tick of the file system's clock as the last change can leave the change
++   * time as it is. So the last change must be older than a timestamp, which is only taken when none
++   * is known that is late enough. Any edit after that gives the file times at or after it.
++   */
++  private static final class EditTimestamp {
++    private final Path dir;
++    private long timestamp = Long.MIN_VALUE;
++
++    /** See {@link #takeContentMapTimestamp} for {@code dir}. */
++    EditTimestamp(Path dir) {
++      this.dir = dir;
++    }
++
++    /** Returns whether every later edit of a file gives it a time after {@code fileTime}. */
++    boolean isAfter(long fileTime) throws IOException {
++      if (fileTime >= timestamp) {
++        timestamp = takeContentMapTimestamp(dir);
++      }
++      return fileTime < timestamp;
++    }
++  }
++
+   /**
+    * Returns what the target path of the symlink {@code path} should be according to {@code inputs}.
+    */
+@@ -629,6 +810,15 @@ public final class SandboxHelpers {
+     private final Map<PathFragment, Path> files;
+     private final Map<VirtualActionInput, byte[]> virtualInputs;
+     private final Map<PathFragment, PathFragment> symlinks;
++    private final InputMetadata inputMetadata;
++
++    /** Looks up the current metadata of an input, keyed like {@link #getFiles}. */
++    @FunctionalInterface
++    public interface InputMetadata {
++      /** Returns the input's metadata, or null if it isn't known. */
++      @Nullable
++      FileArtifactValue get(PathFragment input) throws IOException;
++    }
+ 
+     private static final SandboxInputs EMPTY_INPUTS =
+         new SandboxInputs(ImmutableMap.of(), ImmutableMap.of(), ImmutableMap.of());
+@@ -637,9 +827,33 @@ public final class SandboxHelpers {
+         Map<PathFragment, Path> files,
+         Map<VirtualActionInput, byte[]> virtualInputs,
+         Map<PathFragment, PathFragment> symlinks) {
++      this(files, virtualInputs, symlinks, input -> null);
++    }
++
++    private SandboxInputs(
++        Map<PathFragment, Path> files,
++        Map<VirtualActionInput, byte[]> virtualInputs,
++        Map<PathFragment, PathFragment> symlinks,
++        InputMetadata inputMetadata) {
+       this.files = files;
+       this.virtualInputs = virtualInputs;
+       this.symlinks = symlinks;
++      this.inputMetadata = inputMetadata;
++    }
++
++    /**
++     * Returns a copy of these inputs whose {@link #getInputMetadata} uses {@code inputMetadata}.
++     * This lets an existing sandbox keep unchanged copies of inputs; see {@link
++     * SandboxHelpers#cleanExisting}.
++     */
++    public SandboxInputs withInputMetadata(InputMetadata inputMetadata) {
++      return new SandboxInputs(files, virtualInputs, symlinks, inputMetadata);
++    }
++
++    /** Returns the current metadata of the input at {@code input}, or null if it isn't known. */
++    @Nullable
++    public FileArtifactValue getInputMetadata(PathFragment input) throws IOException {
++      return inputMetadata.get(input);
+     }
+ 
+     public static SandboxInputs getEmptyInputs() {
+@@ -666,7 +880,8 @@ public final class SandboxHelpers {
+       return new SandboxInputs(
+           Maps.filterKeys(files, allowed::contains),
+           ImmutableMap.of(),
+-          Maps.filterKeys(symlinks, allowed::contains));
++          Maps.filterKeys(symlinks, allowed::contains),
++          inputMetadata);
+     }
+ 
+     @Override
+@@ -956,9 +1171,14 @@ public final class SandboxHelpers {
+             stashContents.dirMap().remove(dirent.getName());
+           }
+         } else if (dirent.getType().equals(FILE)) {
++          // A file mapped to a symlink target is an input staged as a copy, which
++          // cleanRecursivelyWithInMemoryContents checks before keeping it. Its change time doesn't
++          // matter: a copy staged in the same tick as the timestamp would look modified, but the
++          // worker may hold it open.
+           if (stashContents.fileMap().containsKey(dirent.getName())
+-              && stashContents.fileMap().get(dirent.getName()) == null
+-              && absPath.stat().getLastChangeTimeNanos() < timestamp) {
++              && (stashContents.fileMap().get(dirent.getName()) == null
++                  ? absPath.stat().getLastChangeTimeNanos() < timestamp
++                  : !absPath.getFileSystem().supportsSymbolicLinksNatively(absPath.asFragment()))) {
+             filesAndSymlinksToKeep.add(dirent.getName());
+           } else {
+             absPath.delete();
+diff --git a/src/main/java/com/google/devtools/build/lib/windows/WindowsFileSystem.java b/src/main/java/com/google/devtools/build/lib/windows/WindowsFileSystem.java
+index 021e87c25a47a66dac48327b2efb1faa4e804103..5ba7ef3293fa7ba6c28c97967c61682ffe73fe8c 100644
+--- a/src/main/java/com/google/devtools/build/lib/windows/WindowsFileSystem.java
++++ b/src/main/java/com/google/devtools/build/lib/windows/WindowsFileSystem.java
+@@ -30,6 +30,7 @@ import java.nio.file.InvalidPathException;
+ import java.nio.file.LinkOption;
+ import java.nio.file.Path;
+ import java.nio.file.attribute.DosFileAttributes;
++import java.nio.file.attribute.FileTime;
+ import java.util.concurrent.TimeUnit;
+ import javax.annotation.Nullable;
+ 
+@@ -95,8 +96,11 @@ public class WindowsFileSystem extends JavaIoFileSystem {
+       Path target = getNioPath(targetPath);
+ 
+       if (!createSymbolicLinks && existingFile) {
+-        // If symlinks aren't enabled and the target is an existing file, fall back to a copy.
++        // If symlinks aren't enabled and the target is an existing file, fall back to a copy. Keep
++        // the modification time so that callers can tell an up-to-date copy from a stale one.
+         Files.copy(target, link);
++        Files.setLastModifiedTime(
++            link, FileTime.from(stat.getLastModifiedTimeNanos(), TimeUnit.NANOSECONDS));
+       } else if (createSymbolicLinks
+           && (existingFile || (!existingDirectory && type != SymlinkTargetType.DIRECTORY))) {
+         // If symlinks are enabled and the target is not an existing or future directory, create a
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/BUILD b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+index 4f67d4e4f033c011c86b9158ab26cacd478d7991..3fa6b55b3c12d4110660255ee1fc3ad9ddd204c3 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+@@ -61,6 +61,7 @@ java_library(
+     ],
+     deps = [
+         ":error_message",
++        ":stale_sandbox_exception",
+         ":worker",
+         ":worker_files_hash",
+         ":worker_key",
+@@ -348,6 +349,7 @@ java_library(
+     ],
+     deps = [
+         ":recording_input_stream",
++        ":stale_sandbox_exception",
+         ":worker",
+         ":worker_exec_root",
+         ":worker_key",
+@@ -373,10 +375,16 @@ java_library(
+     ],
+ )
+ 
++java_library(
++    name = "stale_sandbox_exception",
++    srcs = ["StaleSandboxException.java"],
++)
++
+ java_library(
+     name = "worker_exec_root",
+     srcs = ["WorkerExecRoot.java"],
+     deps = [
++        ":stale_sandbox_exception",
+         "//src/main/java/com/google/devtools/build/lib/exec:tree_deleter",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:sandbox_helpers",
+         "//src/main/java/com/google/devtools/build/lib/vfs",
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java b/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java
+index bb50cc6c5505374e6171b3bfd3abc688703ca721..d589221e5d147f14acbd50ab41bdc014bfdd7790 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/SandboxedWorkerProxy.java
+@@ -27,6 +27,7 @@ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+ import com.google.devtools.build.lib.worker.WorkerProtocol.WorkRequest;
+ import java.io.IOException;
++import java.io.InterruptedIOException;
+ import java.util.HashSet;
+ import java.util.LinkedHashSet;
+ import java.util.Set;
+@@ -91,13 +92,19 @@ public class SandboxedWorkerProxy extends WorkerProxy {
+         dirsToCreate,
+         Iterables.concat(inputFiles.getFiles().keySet(), inputFiles.getSymlinks().keySet()),
+         outputs);
+-    SandboxHelpers.cleanExisting(
+-        sandboxDir.getParentDirectory(),
+-        inputFiles,
+-        inputsToCreate,
+-        dirsToCreate,
+-        sandboxDir,
+-        treeDeleter);
++    try {
++      SandboxHelpers.cleanExisting(
++          sandboxDir.getParentDirectory(),
++          inputFiles,
++          inputsToCreate,
++          dirsToCreate,
++          sandboxDir,
++          treeDeleter);
++    } catch (InterruptedIOException e) {
++      throw e;
++    } catch (IOException e) {
++      throw new StaleSandboxException(e);
++    }
+     // Finally, create anything that is still missing. This is non-strict only for historical
+     // reasons, we haven't seen what would break if we make it strict.
+     SandboxHelpers.createDirectories(dirsToCreate, sandboxDir, /* strict= */ false);
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/StaleSandboxException.java b/src/main/java/com/google/devtools/build/lib/worker/StaleSandboxException.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..044d4e1dbdb4c5f45138e4664d06995758ec2842
+--- /dev/null
++++ b/src/main/java/com/google/devtools/build/lib/worker/StaleSandboxException.java
+@@ -0,0 +1,26 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package com.google.devtools.build.lib.worker;
++
++import java.io.IOException;
++
++/**
++ * Thrown when what an earlier request left in the sandbox of a worker can't be removed, e.g. since
++ * the worker has a file open on Windows. A new worker, with a sandbox of its own, isn't affected.
++ */
++final class StaleSandboxException extends IOException {
++  StaleSandboxException(IOException cause) {
++    super(cause.getMessage(), cause);
++  }
++}
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/Worker.java b/src/main/java/com/google/devtools/build/lib/worker/Worker.java
+index 2709da26d1a9a1e78ba2bc45c130d84d5f626d8c..df48a958d8330b7f86b4cb4822c5584e9289cc4a 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/Worker.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/Worker.java
+@@ -56,6 +56,8 @@ public abstract class Worker {
+ 
+   @Nullable protected Cgroup cgroup = null;
+ 
++  private volatile boolean executionPrepared = false;
++
+   /**
+    * Returns a unique id for this worker. This is used to distinguish different worker processes in
+    * logs and messages.
+@@ -93,6 +95,19 @@ public abstract class Worker {
+   /** Returns true if this worker is sandboxed. */
+   public abstract boolean isSandboxed();
+ 
++  /** Records that {@link #prepareExecution} succeeded for a request. */
++  void markExecutionPrepared() {
++    executionPrepared = true;
++  }
++
++  /**
++   * Returns whether {@link #prepareExecution} succeeded before, so that a sandbox can hold files
++   * of an earlier request.
++   */
++  boolean hasPreparedExecution() {
++    return executionPrepared;
++  }
++
+   /**
+    * Sets the reporter this {@code Worker} should report anomalous events to, or clears it. We
+    * expect the reporter to be cleared at end of build.
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
+index 5d92808b36adb9bb8f38d2f431ab20bb17a89cfe..bab8066dc7fd5b66f4c3f97fef0e6c26a4be960e 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerExecRoot.java
+@@ -24,6 +24,7 @@ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
+ import java.io.IOException;
++import java.io.InterruptedIOException;
+ import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Set;
+@@ -36,6 +37,7 @@ final class WorkerExecRoot {
+   private final List<PathFragment> extraDirs;
+ 
+   private final boolean useInMemoryTracking;
++  private boolean cleared = false;
+   @Nullable private SandboxContents sandboxContents;
+   private long sandboxContentsTimestamp;
+ 
+@@ -61,6 +63,13 @@ final class WorkerExecRoot {
+       SandboxOutputs outputs,
+       TreeDeleter treeDeleter)
+       throws IOException, InterruptedException {
++    if (!cleared) {
++      // A directory left by an earlier worker with the same ID (e.g. of a killed server, or one
++      // whose workDir could not be deleted) must not be reused: cleanExisting would keep its
++      // copies of inputs if they look unchanged, but they may belong to a different worker.
++      workDir.getParentDirectory().deleteTree();
++      cleared = true;
++    }
+     workDir.createDirectoryAndParents();
+ 
+     // First compute all the inputs and directories that we need. This is based only on
+@@ -74,28 +83,36 @@ final class WorkerExecRoot {
+         Iterables.concat(workerFiles, inputs.getFiles().keySet(), inputs.getSymlinks().keySet()),
+         outputs);
+ 
+-    // If we have information about the previous contents of the sandbox, update it to reflect
+-    // filesystem changes that have happened in the interim, to speed up the cleanup process below.
+-    // TODO(tjgq): Consider doing this asynchronously in between worker invocations.
+-    if (sandboxContents != null) {
+-      SandboxHelpers.updateContentMap(
+-          workDir.getParentDirectory(), sandboxContentsTimestamp, sandboxContents);
+-    }
++    try {
++      // If we have information about the previous contents of the sandbox, update it to reflect
++      // filesystem changes that have happened in the interim, to speed up the cleanup process
++      // below.
++      // TODO(tjgq): Consider doing this asynchronously in between worker invocations.
++      if (sandboxContents != null) {
++        SandboxHelpers.updateContentMap(
++            workDir.getParentDirectory(), sandboxContentsTimestamp, sandboxContents);
++      }
+ 
+-    // Then do a full traversal of the parent directory of `workDir`. This will use what we computed
+-    // above, delete anything unnecessary and update `inputsToCreate`/`dirsToCreate` if something is
+-    // can be left without changes (e.g., a symlink that already points to the right destination).
+-    // The traversal starts at the parent directory because that is where the sandbox contents map
+-    // is rooted; `workDir` is its only entry.
+-    SandboxHelpers.cleanExisting(
+-        workDir.getParentDirectory(),
+-        inputs,
+-        inputsToCreate,
+-        dirsToCreate,
+-        workDir,
+-        treeDeleter,
+-        execRoot,
+-        sandboxContents);
++      // Then do a full traversal of the parent directory of `workDir`. This will use what we
++      // computed above, delete anything unnecessary and update `inputsToCreate`/`dirsToCreate` if
++      // something is can be left without changes (e.g., a symlink that already points to the right
++      // destination). The traversal starts at the parent directory because that is where the
++      // sandbox contents map is rooted; `workDir` is its only entry.
++      SandboxHelpers.cleanExisting(
++          workDir.getParentDirectory(),
++          inputs,
++          inputsToCreate,
++          dirsToCreate,
++          workDir,
++          treeDeleter,
++          execRoot,
++          sandboxContents,
++          workerFiles);
++    } catch (InterruptedIOException e) {
++      throw e;
++    } catch (IOException e) {
++      throw new StaleSandboxException(e);
++    }
+ 
+     // Finally, create anything that is still missing. This is non-strict only for historical
+     // reasons, we haven't seen what would break if we make it strict.
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+index b309e0044a97848cb87627c6e3978a1e9b0dfcf0..3b9234c1aa4399e74e4d30e89ce4afba5ea353cb 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+@@ -89,6 +89,17 @@ public interface WorkerPool {
+    */
+   void invalidateWorker(Worker worker) throws InterruptedException;
+ 
++  /**
++   * Destroys an active worker and returns a newly created one that takes its place in the pool.
++   *
++   * <p>Unlike invalidating the worker and borrowing again, this never returns an idle worker, which
++   * can have the same problem as the replaced one, and never gives up the quota of the worker.
++   *
++   * @param worker the active worker to be replaced. If no new worker can be created, it stays
++   *     active.
++   */
++  Worker replaceWorker(Worker worker) throws IOException, InterruptedException;
++
+   void reset();
+ 
+   void close();
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+index 25df6aba9791c9f9d0d3209c20b2ecc3dbfe35fa..bb9f08784c8f924507a82b55ac1f88a8036d1291 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+@@ -128,6 +128,11 @@ public class WorkerPoolImpl implements WorkerPool {
+     getPool(worker.getWorkerKey()).invalidateWorker(worker, worker.getStatus().isPendingEviction());
+   }
+ 
++  @Override
++  public Worker replaceWorker(Worker worker) throws IOException, InterruptedException {
++    return getPool(worker.getWorkerKey()).replaceWorker(worker);
++  }
++
+   @Override
+   public void reset() {
+     for (WorkerKeyPool pool : pools.values()) {
+@@ -187,6 +192,8 @@ public class WorkerPoolImpl implements WorkerPool {
+    *       (to a minimum of 1). If the pool is not shrunk, the destruction of this worker represents
+    *       a freeing up of quota, in this case it signals for any pending request to continue and
+    *       effectively taking over this quota.
++   *   <li>Replacing worker: Destroys this active worker and hands its quota to a new one. Neither
++   *       the idle workers nor the pending requests are affected.
+    * </ul>
+    */
+   private class WorkerKeyPool {
+@@ -368,6 +375,29 @@ public class WorkerPoolImpl implements WorkerPool {
+       }
+     }
+ 
++    private Worker replaceWorker(Worker worker) throws IOException {
++      // Create the new worker first, so that the old one stays active if that fails. This doesn't
++      // start a second process: a worker only starts its process when it prepares a request.
++      Worker newWorker = factory.create(worker.getWorkerKey());
++      boolean isReplaced;
++      synchronized (this) {
++        isReplaced = activeSet.remove(worker);
++        if (isReplaced) {
++          activeSet.add(newWorker);
++        }
++      }
++      // Ending a process and deleting its sandbox can take long, and other requests need the lock.
++      if (!isReplaced) {
++        factory.destroyWorker(newWorker.getWorkerKey(), newWorker);
++        throw new IllegalStateException(
++            String.format(
++                "Worker %s (id %d) is not in the active set",
++                worker.getWorkerKey().getMnemonic(), worker.getWorkerId()));
++      }
++      factory.destroyWorker(worker.getWorkerKey(), worker);
++      return newWorker;
++    }
++
+     /**
+      * It is not important that we synchronize here, the {@code WorkerLifecycleManager} takes the
+      * idle workers and figures out (non-atomically with respect to this instance) which workers to
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java
+index 8fdac06aba1ff597e402e1f7f016492dd67e392c..574c56418f0a5305ec84ad3d172faae2f07e21a8 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerSpawnRunner.java
+@@ -73,6 +73,7 @@ import java.time.Instant;
+ import java.util.ArrayList;
+ import java.util.List;
+ import java.util.Map;
++import java.util.SortedMap;
+ import java.util.concurrent.atomic.AtomicInteger;
+ 
+ /**
+@@ -205,9 +206,19 @@ final class WorkerSpawnRunner implements SpawnRunner {
+       SandboxInputs inputFiles;
+       try (SilentCloseable c1 =
+           Profiler.instance().profile(ProfilerTask.WORKER_SETUP, "Setting up inputs")) {
++        SortedMap<PathFragment, ActionInput> inputMapping =
++            context.getInputMapping(/* willAccessRepeatedly= */ true);
++        // The metadata lets a sandboxed worker keep unchanged copies of inputs that it may still
++        // hold open on Windows; see SandboxHelpers.cleanExisting.
+         inputFiles =
+-            SandboxHelpers.processInputFiles(
+-                context.getInputMapping(/* willAccessRepeatedly= */ true), execRoot);
++            SandboxHelpers.processInputFiles(inputMapping, execRoot)
++                .withInputMetadata(
++                    path -> {
++                      ActionInput input = inputMapping.get(path);
++                      return input == null || input instanceof VirtualActionInput
++                          ? null
++                          : inputFileCache.getInputMetadata(input);
++                    });
+       }
+       SandboxOutputs outputs = SandboxHelpers.getOutputs(spawn);
+ 
+@@ -547,15 +558,35 @@ final class WorkerSpawnRunner implements SpawnRunner {
+     context.report(SpawnExecutingEvent.create(key.getWorkerTypeName()));
+     Worker worker = workerOwner.getWorker();
+ 
+-    try (SilentCloseable c =
+-        Profiler.instance()
+-            .profile(
+-                ProfilerTask.WORKER_SETUP,
+-                String.format("Worker #%d preparing execution", worker.getWorkerId()))) {
++    try {
+       // We consider `prepareExecution` to be also part of setup.
+       Stopwatch prepareExecutionStopwatch = Stopwatch.createStarted();
+-      worker.prepareExecution(
+-          inputFiles, outputs, key.getWorkerFilesWithDigests().keySet(), context.getClientEnv());
++      try {
++        prepareExecution(worker, inputFiles, outputs, key, context);
++      } catch (StaleSandboxException e) {
++        if (!worker.hasPreparedExecution()) {
++          // The files aren't from a request to this worker, so a new one could fail as well.
++          throw e;
++        }
++        if (Thread.interrupted()) {
++          throw new InterruptedException();
++        }
++        // On Windows, a worker can keep files of an earlier request open, such as the jrt-fs.jar of
++        // a JDK that this request doesn't use, and they can't be deleted while it runs. They must
++        // not stay in the sandbox either, as they aren't inputs of this request. So end the worker
++        // and use a new one, which gets a sandbox of its own. An idle worker wouldn't do, as it can
++        // have the same files open.
++        try {
++          worker = handle.replaceWorker(e);
++          workerOwner.setWorker(worker);
++          worker.setReporter(workerOptions.getWorkerVerbose() ? reporter : null);
++          prepareExecution(worker, inputFiles, outputs, key, context);
++        } catch (IOException replacementFailure) {
++          replacementFailure.addSuppressed(e);
++          throw replacementFailure;
++        }
++      }
++      worker.markExecutionPrepared();
+       initializeMetrics(key, worker);
+       spawnMetrics.addSetupTime(prepareExecutionStopwatch.elapsed());
+     } catch (IOException e) {
+@@ -624,6 +655,23 @@ final class WorkerSpawnRunner implements SpawnRunner {
+     return response;
+   }
+ 
++  private static void prepareExecution(
++      Worker worker,
++      SandboxInputs inputFiles,
++      SandboxOutputs outputs,
++      WorkerKey key,
++      SpawnExecutionContext context)
++      throws IOException, InterruptedException, UserExecException {
++    try (SilentCloseable c =
++        Profiler.instance()
++            .profile(
++                ProfilerTask.WORKER_SETUP,
++                String.format("Worker #%d preparing execution", worker.getWorkerId()))) {
++      worker.prepareExecution(
++          inputFiles, outputs, key.getWorkerFilesWithDigests().keySet(), context.getClientEnv());
++    }
++  }
++
+   private void initializeMetrics(WorkerKey workerKey, Worker worker) {
+     this.metricsCollector.registerWorker(
+         worker.getWorkerId(),
+diff --git a/src/main/native/windows/file.cc b/src/main/native/windows/file.cc
+index 5b25a26bc1e868e9d5f94e8fd884366ba2ebe2f6..ab2059e0d050382bf4304ad800491a365cbcb28d 100644
+--- a/src/main/native/windows/file.cc
++++ b/src/main/native/windows/file.cc
+@@ -39,6 +39,20 @@
+ #define IO_REPARSE_TAG_LX_SYMLINK 0xA000001D
+ #endif
+ 
++// The Windows toolchain of rules_cc sets _WIN32_WINNT to 0x0601, which hides
++// FileDispositionInfoEx and its flags. The values are from winbase.h.
++#ifndef FILE_DISPOSITION_FLAG_DELETE
++#define FILE_DISPOSITION_FLAG_DELETE 0x00000001
++#endif
++
++#ifndef FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
++#define FILE_DISPOSITION_FLAG_POSIX_SEMANTICS 0x00000002
++#endif
++
++#ifndef FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
++#define FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE 0x00000010
++#endif
++
+ namespace bazel {
+ namespace windows {
+ 
+@@ -703,6 +717,60 @@ int GetResultFromErrorCode(const wchar_t* function_name, const wstring& path,
+   return DeletePathResult::kError;
+ }
+ 
++// Tries to delete the file or file symlink at `winpath` in cases that
++// DeleteFileW doesn't handle:
++// - A read-only file, without clearing its read-only attribute. The attribute
++//   belongs to the file, not to the name, so clearing it would also make the
++//   file writable through its other hard links.
++// - A hard link to a file that a process has mapped, such as the lib/modules of
++//   a running JVM. On Windows Server 2022, DeleteFileW deletes no link to such
++//   a file, even if the process opened another one.
++//
++// Returns false if the OS or the file system can't delete the file this way
++// (FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE needs Windows 10 1809, and
++// FAT doesn't support FileDispositionInfoEx). Otherwise returns true and stores
++// a DeletePathResult value in `result`.
++static bool TryDeleteWithPosixSemantics(const wstring& path,
++                                        const wstring& winpath, int* result,
++                                        wstring* error) {
++  // FileDispositionInfoEx in FILE_INFO_BY_HANDLE_CLASS.
++  static const FILE_INFO_BY_HANDLE_CLASS kFileDispositionInfoEx =
++      static_cast<FILE_INFO_BY_HANDLE_CLASS>(21);
++
++  AutoHandle handle(CreateFileW(
++      winpath.c_str(), DELETE,
++      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
++      OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
++  if (!handle.IsValid()) {
++    *result =
++        GetResultFromErrorCode(L"CreateFileW", path, GetLastError(), error);
++    return true;
++  }
++
++  // FILE_DISPOSITION_INFO_EX is a single DWORD of flags. POSIX semantics
++  // remove the name right away, like DeleteFileW does where it can.
++  DWORD flags = FILE_DISPOSITION_FLAG_DELETE |
++                FILE_DISPOSITION_FLAG_POSIX_SEMANTICS |
++                FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE;
++  if (SetFileInformationByHandle(handle, kFileDispositionInfoEx, &flags,
++                                 sizeof(flags))) {
++    *result = DeletePathResult::kSuccess;
++    return true;
++  }
++
++  DWORD err = GetLastError();
++  if (err == ERROR_INVALID_PARAMETER || err == ERROR_INVALID_FUNCTION ||
++      err == ERROR_NOT_SUPPORTED || err == ERROR_ACCESS_DENIED) {
++    // The information class or a flag is unknown, or the file system doesn't
++    // support it. ERROR_ACCESS_DENIED is what a read-only file gives if the
++    // IGNORE_READONLY_ATTRIBUTE flag was ignored.
++    return false;
++  }
++  *result =
++      GetResultFromErrorCode(L"SetFileInformationByHandle", path, err, error);
++  return true;
++}
++
+ int DeletePath(const wstring& path, wstring* error) {
+   if (!IsAbsoluteNormalizedWindowsPath(path)) {
+     if (error) {
+@@ -723,6 +791,11 @@ int DeletePath(const wstring& path, wstring* error) {
+   }
+ 
+   if (attr & FILE_ATTRIBUTE_READONLY) {
++    int result;
++    if (!(attr & FILE_ATTRIBUTE_DIRECTORY) &&
++        TryDeleteWithPosixSemantics(path, winpath, &result, error)) {
++      return result;
++    }
+     // Remove the read-only attribute.
+     attr &= ~FILE_ATTRIBUTE_READONLY;
+     if (!SetFileAttributesW(wpath, attr)) {
+@@ -804,8 +877,13 @@ int DeletePath(const wstring& path, wstring* error) {
+     // It's a regular file or symlink, DeleteFileW should be used.
+     if (!DeleteFileW(wpath)) {
+       // Failed to delete the file or symlink.
+-      return GetResultFromErrorCode(L"DeleteFileW", path,
+-                                    GetLastError(), error);
++      err = GetLastError();
++      int result;
++      if (err == ERROR_ACCESS_DENIED &&
++          TryDeleteWithPosixSemantics(path, winpath, &result, error)) {
++        return result;
++      }
++      return GetResultFromErrorCode(L"DeleteFileW", path, err, error);
+     }
+   }
+ 
+diff --git a/src/main/native/windows/file.h b/src/main/native/windows/file.h
+index 6e07b698aad91089ff2b89cd836c8968ab1f43b7..736ba5c6ecebd854ca618022b15daa428b2fad21 100644
+--- a/src/main/native/windows/file.h
++++ b/src/main/native/windows/file.h
+@@ -191,6 +191,8 @@ int CreateSymlink(const wstring& symlink_name, const wstring& symlink_target,
+ int ReadSymlinkOrJunction(const wstring& path, wstring* result, wstring* error);
+ 
+ // Deletes the file, junction, or empty directory at `path`.
++// Deleting one hard link of a read-only file leaves the file read-only, unless
++// the OS or the file system can only delete it after clearing the attribute.
+ // Returns DELETE_PATH_SUCCESS if it successfully deleted the path, otherwise
+ // returns one of the other DELETE_PATH_* constants (e.g. when the directory is
+ // not empty or the file is in use by another process).

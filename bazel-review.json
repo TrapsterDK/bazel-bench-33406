@@ -1,9 +1,6 @@
 [
-  {
-    "name": "aquery shell test over IPv4, macos",
-    "repo": "TrapsterDK/bazel",
-    "base": "4fc9b9b5ea29271f22273b0dfb3ae67e2378ef98",
-    "script": "aquery-shell-macos",
-    "os": "macos-15"
-  }
+ {"name": "bazel 33560, null builds after a conflict, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "perf-33560", "os": "ubuntu-24.04"},
+ {"name": "bazel 33815, tests with output groups, linux", "repo": "bazelbuild/bazel", "base": "b011f937ab02c46acfbef0932334c6cfad6f21ef", "script": "perf-33815", "os": "ubuntu-24.04"},
+ {"name": "bazel 33722, Java workers after edits, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33722", "os": "windows-2022"},
+ {"name": "bazel 33892, inputs of sandboxed workers, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33892", "os": "windows-2022"}
 ]

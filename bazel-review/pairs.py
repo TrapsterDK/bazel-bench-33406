@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-TICKS = os.sysconf("SC_CLK_TCK")
+TICKS = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else None
 
 
 class Bazel:
@@ -59,7 +59,8 @@ def run_pairs(case, sides, measure, pairs, warm_up):
             result = measure(side)
             if number < 0:
                 continue
-            result["load"] = round(os.getloadavg()[0], 1)
+            if hasattr(os, "getloadavg"):
+                result["load"] = round(os.getloadavg()[0], 1)
             results[side.name].append(result)
             print(json.dumps({"case": case, "pair": number + 1, "bazel": side.name, **result}),
                   flush=True)

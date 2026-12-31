@@ -124,7 +124,22 @@ class Benchmark:
     def write(self, path, content):
         path = self.workspace / path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path.write_bytes(content.encode())
+
+    def write_java(self, path, calls=(), version=0):
+        """Writes a class with ten methods, which use the given int expressions."""
+        path = pathlib.PurePosixPath(path)
+        sum_of_calls = "".join(f" + {call}" for call in calls)
+        methods = "".join(f"""
+  public static int value{i}() {{
+    java.util.List<Integer> all = new java.util.ArrayList<>();
+    for (int i = 0; i < {i + 2}; i++) {{
+      all.add(i{sum_of_calls});
+    }}
+    return all.stream().mapToInt(value -> value * {version + 1}).sum();
+  }}
+""" for i in range(10))
+        self.write(path, f"package {path.parent.name};\n\npublic final class {path.stem} {{{methods}}}\n")
 
     def case(self, name, measure, differs=None, count=None):
         """Compares both sides. The count `differs` must be apart in every pair of runs.
