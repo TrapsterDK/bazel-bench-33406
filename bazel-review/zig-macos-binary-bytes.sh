@@ -49,7 +49,7 @@ compare() {
   strings -a first | grep -E '_zcu\.o$|/execroot/|/_bazel' | sort -u | head -n 5 || true
   if [[ $RUNNER_OS == macOS ]]; then
     nm -ap first | grep -E ' (OSO|SO) ' || true
-    nm -ap second | grep -E ' OSO ' || true
+    nm -ap second | grep -E ' (OSO|SO) ' || true
     echo "function symbols: $(nm first | grep -c ' [tT] ' || true)"
   fi
   result "$*: $found, $count bytes differ, size $(wc -c <first | tr -d ' ')"
@@ -61,12 +61,14 @@ compare same --compilation_mode=opt --strip=always
 compare same --compilation_mode=fastbuild
 if [[ $RUNNER_OS == macOS ]]; then
   compare any --compilation_mode=opt --//zig/settings:use_cc_common_link
+  compare any --compilation_mode=opt --//zig/settings:use_cc_common_link --linkopt=-Wl,-S
 
   # A dSYM of a zig_test, without another attribute.
   dsym=(--compilation_mode=dbg --//zig/settings:use_cc_common_link --apple_generate_dsym --output_groups=+dsyms)
   b build "${dsym[@]}" //zig/tests/simple-test:test >"$log" 2>&1 || { tail -n 60 "$log"; echo "WRONG: the dSYM build failed"; exit 1; }
   dwarf=$(find -L bazel-bin/zig/tests/simple-test/test.dSYM -type f -path '*DWARF*' | head -n 1)
   [[ -n $dwarf ]] || { echo "WRONG: no dSYM"; exit 1; }
-  dwarfdump --debug-line "$dwarf" | grep -m 1 'main\.zig' || { echo "WRONG: no line of main.zig in the dSYM"; exit 1; }
+  dwarfdump --debug-line "$dwarf" >"$log"
+  grep -m 1 'main\.zig' "$log" || { echo "WRONG: no line of main.zig in the dSYM"; exit 1; }
   result "zig_test with use_cc_common_link and --apple_generate_dsym: a dSYM with the lines of main.zig"
 fi

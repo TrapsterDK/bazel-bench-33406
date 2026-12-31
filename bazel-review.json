@@ -1,9 +1,5 @@
 [
- {
-  "name": "hardlink-sandbox source directory links, the commit on the head of 33406, sandbox tests, ubuntu-24.04",
-  "repo": "bazelbuild/bazel",
-  "base": "ccf0c63984197464fcbed4a2e6f1383c00539a0d",
-  "script": "source-dir-links-commit-linux",
-  "os": "ubuntu-24.04"
- }
+ {"name": "rules_swift clang runtimes, strict glob, macos-15", "os": "macos-15", "repo": "bazelbuild/rules_swift", "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c", "script": "swift-clang-runtimes"},
+ {"name": "rules_swift clang runtimes, strict glob, ubuntu-24.04", "os": "ubuntu-24.04", "repo": "bazelbuild/rules_swift", "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c", "script": "swift-clang-runtimes"},
+ {"name": "rules_zig macOS binaries, macos-15", "os": "macos-15", "repo": "hermeticbuild/rules_zig", "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095", "script": "zig-macos-binary-bytes"}
 ]
