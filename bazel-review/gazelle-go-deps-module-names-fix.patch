@@ -1,0 +1,30 @@
+diff --git a/language/go/config.go b/language/go/config.go
+index 31ae160..9fb45d0 100644
+--- a/language/go/config.go
++++ b/language/go/config.go
+@@ -555,7 +555,7 @@ func (*goLang) Configure(_ context.Context, args config.ConfigureArgs) error {
+ 		moduleToApparentName, err := module.ExtractModuleToApparentNameMapping(c.RepoRoot)
+ 		if err != nil {
+ 			log.Print(err)
+-		} else if name := moduleToApparentName("rules_go"); name != "" {
++		} else if name := moduleToApparentName("rules_go"); name != "" && !gc.goRepositoryMode {
+ 			gc.rulesGoRepoName = name
+ 		}
+ 
+diff --git a/v2/config/config.go b/v2/config/config.go
+index e4a844e..74cee86 100644
+--- a/v2/config/config.go
++++ b/v2/config/config.go
+@@ -257,6 +257,12 @@ func (cc *CommonConfigurer) CheckFlags(fs *flag.FlagSet, c *Config) error {
+ 		c.Langs = strings.Split(cc.langCsv, ",")
+ 	}
+ 	c.Bzlmod = cc.bzlmod
++	if f := fs.Lookup("go_repository_mode"); f != nil && f.Value.String() == "true" {
++		// Bazel ignores the MODULE.bazel file of a fetched Go module, so its
++		// names are not visible there.
++		c.ModuleToApparentName = func(string) string { return "" }
++		return nil
++	}
+ 	c.ModuleToApparentName, err = module.ExtractModuleToApparentNameMapping(c.RepoRoot)
+ 	if err != nil {
+ 		return fmt.Errorf("failed to parse MODULE.bazel: %v", err)

@@ -44,29 +44,24 @@ attempt() {
   tail -n 40 "$root/run.log"
 }
 
-# no_swift <runner> <no-match|not-declared> <bazel command and arguments>: fails because the runner
-# has no Swift toolchain. The tests build for linux_arm64, which no toolchain matches. For the
-# x86_64 host, rules_swift registers a toolchain that it does not declare without a swiftc.
+# no_swift <runner> <bazel command and arguments>: fails because the runner has no Swift toolchain
 no_swift() {
-  local runner=$1 error=$2
-  shift 2
+  local runner=$1
+  shift
   attempt "$@"
   [ "$code" != 0 ] || { echo "ERROR: works without the fix: $*"; exit 1; }
-  if [ "$error" = no-match ]; then
-    grep -q "While resolving toolchains for target $runner" "$root/run.log" &&
-      grep -A 3 "No matching toolchains found for types:" "$root/run.log" | grep -q "rules_swift+//toolchains:toolchain_type"
-  else
-    grep -q "Target '$runner' depends on toolchain '[^']*rules_swift_local_config//:linux-toolchain', which cannot be found" "$root/run.log"
-  fi || { echo "ERROR: failed for another reason"; exit 1; }
+  grep -q "While resolving toolchains for target $runner" "$root/run.log" &&
+    grep -A 3 "No matching toolchains found for types:" "$root/run.log" | grep -q "rules_swift+//toolchains:toolchain_type" ||
+    { echo "ERROR: failed for another reason"; exit 1; }
 }
 
 for app in macos ios; do
   runner=//${app}_example:__app_runner
   test=//${app}_example:${app}_app_runner_skipped_on_linux_test
-  no_swift $runner no-match test --skip_incompatible_explicit_targets --test_output=errors $test
+  no_swift $runner test --skip_incompatible_explicit_targets --test_output=errors $test
   echo "RESULT base: $test fails"
   if [ "$RUNNER_OS" = Linux ]; then
-    no_swift $runner not-declared build --skip_incompatible_explicit_targets $runner
+    no_swift $runner build --skip_incompatible_explicit_targets $runner
     echo "RESULT base: $runner fails on Linux"
   fi
 done

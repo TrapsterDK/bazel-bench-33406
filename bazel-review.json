@@ -1,30 +1,9 @@
 [
  {
-  "name": "rules_py extras without dependency groups, sixth round, Bazel 8, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
+  "name": "gazelle go_deps module names, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-go-deps-module-names",
   "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py extras without dependency groups, sixth round, Bazel 9, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras-bazel9",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py extras without dependency groups, sixth round, Bazel 8, macos-15",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
-  "os": "macos-15"
- },
- {
-  "name": "rules_py extras without dependency groups, sixth round, Bazel 8, windows-2022",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
-  "os": "windows-2022"
  }
 ]
