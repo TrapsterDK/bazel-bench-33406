@@ -1,6 +1,23 @@
 [
- {"name": "scalac path mapping, tests and strip build, windows", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scalac-path-mapping-port", "os": "windows-2022"},
- {"name": "scalac path mapping, tests and strip build, macos", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scalac-path-mapping-port", "os": "macos-15"},
- {"name": "scalac path mapping, Bazel 7.x, linux", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scalac-path-mapping-port-7x", "os": "ubuntu-24.04"},
- {"name": "scalac path mapping, Bazel last_green, linux", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scalac-path-mapping-port-last-green", "os": "ubuntu-24.04"}
+ {
+  "name": "worker tracking outside the exec root, unit and shell tests, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363",
+  "script": "tracking-outside-shell",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "worker tracking outside the exec root, unit tests, macos",
+  "repo": "bazelbuild/bazel",
+  "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363",
+  "script": "tracking-outside-unit",
+  "os": "macos-15"
+ },
+ {
+  "name": "worker tracking outside the exec root, unit tests on 72db11e81b8, windows",
+  "repo": "bazelbuild/bazel",
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "tracking-outside-unit",
+  "os": "windows-2022"
+ }
 ]
