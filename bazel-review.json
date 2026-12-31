@@ -1,9 +1,9 @@
 [
- {
-  "name": "gazelle cel-go with the cel-spec module, Linux",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-cel-go-cel-spec",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_haskell library directories for Template Haskell, fourth round, windows",
+    "repo": "tweag/rules_haskell",
+    "base": "4a7c826a71e62169504426aece2486c47363430b",
+    "script": "rules-haskell-th-cc-linker-flags-windows",
+    "os": "windows-2022"
+  }
 ]

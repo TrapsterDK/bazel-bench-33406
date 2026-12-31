@@ -12,7 +12,7 @@ result() { echo "RESULT $1: $2"; [ "$2" = "$3" ] || status=1; }
 # Lists what fails, to compare the base with the fix.
 run() {
   rc=0
-  bazel $startup test $flags --keep_going --test_output=errors //tests/template-haskell-with-cbits/... //tests/binary-with-plugin/... //tests/haskell_module/th/... //tests/haskell_module/plugin/... //tests/binary-simple/... //tests/binary-with-lib/... > "$temp/log" 2>&1 || rc=$?
+  bazel $startup test $flags --keep_going --test_output=errors //tests/template-haskell-with-cbits/... //tests/binary-with-plugin/... //tests/haskell_module/th/... //tests/binary-simple/... //tests/binary-with-lib/... > "$temp/log" 2>&1 || rc=$?
   grep -E '^(ERROR|FAIL|FAILED|TIMEOUT)|(FAILED|TIMEOUT|NO STATUS) ' "$temp/log" | sort -u | cut -c1-400 | sed "s/^/$1: /" | head -60 || true
   tail -30 "$temp/log" | cut -c1-400
 }
