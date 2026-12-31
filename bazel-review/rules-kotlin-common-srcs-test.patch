@@ -1,0 +1,265 @@
+diff --git a/src/test/data/jvm/basic/BUILD b/src/test/data/jvm/basic/BUILD
+index 91459230..0e92ce35 100644
+--- a/src/test/data/jvm/basic/BUILD
++++ b/src/test/data/jvm/basic/BUILD
+@@ -148,6 +148,15 @@ kt_jvm_library(
+     visibility = ["//src/test/kotlin:__subpackages__"],
+ )
+ 
++kt_jvm_library(
++    name = "test_common_srcs_lib",
++    srcs = [
++        "multiplatform/common/Greeting.kt",
++        "multiplatform/jvm/Platform.kt",
++    ],
++    common_srcs = ["multiplatform/common/Greeting.kt"],
++)
++
+ filegroup(
+     name = "basic",
+     srcs = [
+@@ -155,6 +164,7 @@ filegroup(
+         ":propagation_ct_consumer",
+         ":propagation_rt_via_export_consumer",
+         ":propagation_rt_via_runtime_deps_consumer",
++        ":test_common_srcs_lib.jar",
+         ":test_embed_resources.jar",
+         ":test_embed_resources_strip_prefix.jar",
+         ":test_manifest_lines_lib.jar",
+diff --git a/src/test/data/jvm/basic/multiplatform/common/Greeting.kt b/src/test/data/jvm/basic/multiplatform/common/Greeting.kt
+new file mode 100644
+index 00000000..f399c212
+--- /dev/null
++++ b/src/test/data/jvm/basic/multiplatform/common/Greeting.kt
+@@ -0,0 +1,7 @@
++package multiplatform
++
++expect class Platform() {
++  fun name(): String
++}
++
++fun greet(): String = "hello from ${Platform().name()}"
+diff --git a/src/test/data/jvm/basic/multiplatform/jvm/Platform.kt b/src/test/data/jvm/basic/multiplatform/jvm/Platform.kt
+new file mode 100644
+index 00000000..428f474f
+--- /dev/null
++++ b/src/test/data/jvm/basic/multiplatform/jvm/Platform.kt
+@@ -0,0 +1,5 @@
++package multiplatform
++
++actual class Platform {
++  actual fun name(): String = "jvm"
++}
+diff --git a/src/test/kotlin/io/bazel/kotlin/KotlinJvmBasicAssertionTest.kt b/src/test/kotlin/io/bazel/kotlin/KotlinJvmBasicAssertionTest.kt
+index c42c0275..5125fcea 100644
+--- a/src/test/kotlin/io/bazel/kotlin/KotlinJvmBasicAssertionTest.kt
++++ b/src/test/kotlin/io/bazel/kotlin/KotlinJvmBasicAssertionTest.kt
+@@ -18,6 +18,16 @@ package io.bazel.kotlin
+ import org.junit.Test
+ 
+ class KotlinJvmBasicAssertionTest : KotlinAssertionTestCase("src/test/data/jvm/basic") {
++  @Test
++  fun testCommonSources() {
++    jarTestCase(
++      "test_common_srcs_lib.jar",
++      description = "an expect declaration in common_srcs should match its actual in srcs"
++    ) {
++      assertContainsEntries("multiplatform/GreetingKt.class", "multiplatform/Platform.class")
++    }
++  }
++
+   @Test
+   fun testResourceMerging() {
+     jarTestCase(
+diff --git a/src/test/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilderSandboxTest.kt b/src/test/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilderSandboxTest.kt
+index 04964f09..7d6d4dc1 100644
+--- a/src/test/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilderSandboxTest.kt
++++ b/src/test/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilderSandboxTest.kt
+@@ -55,6 +55,9 @@ class KotlinBuilderSandboxTest {
+       "bazel-out/bin/dep.jdeps",
+       "--sources",
+       "pkg/A.kt",
++      "pkg/Common.kt",
++      "--common_sources",
++      "pkg/Common.kt",
+       "--source_jars",
+       "bazel-out/bin/gen.srcjar",
+       "--processorpath",
+@@ -144,7 +147,8 @@ class KotlinBuilderSandboxTest {
+       assertThat(classpathList).containsExactly(sandbox.file("bazel-out/bin/dep.abi.jar"))
+       assertThat(directDependenciesList).containsExactly(sandbox.file("bazel-out/bin/dep.abi.jar"))
+       assertThat(depsArtifactsList).containsExactly(sandbox.file("bazel-out/bin/dep.jdeps"))
+-      assertThat(kotlinSourcesList).containsExactly(sandbox.file("pkg/A.kt"))
++      assertThat(kotlinSourcesList)
++        .containsExactly(sandbox.file("pkg/A.kt"), sandbox.file("pkg/Common.kt"))
+       assertThat(sourceJarsList).containsExactly(sandbox.file("bazel-out/bin/gen.srcjar"))
+       assertThat(processorpathsList).containsExactly(sandbox.file("external/ap/ap.jar"))
+       assertThat(processorsList).containsExactly("ap.Processor")
+@@ -155,6 +159,8 @@ class KotlinBuilderSandboxTest {
+     assertThat(task.outputs.jar).isEqualTo(sandbox.file("bazel-out/bin/lib-kt.jar"))
+     assertThat(task.outputs.jdeps).isEqualTo(sandbox.file(jdeps))
+     assertThat(task.info.friendPathsList).containsExactly(sandbox.file("bazel-out/bin/friend.jar"))
++    assertThat(task.info.passthroughFlagsList)
++      .contains("-Xcommon-sources=${sandbox.file("pkg/Common.kt")}")
+     assertThat(task.info.label).isEqualTo("//pkg:lib")
+     assertThat(task.info.moduleName).isEqualTo("lib")
+     with(checkNotNull(task.info.toolchainInfo.btapi)) {
+@@ -171,6 +177,18 @@ class KotlinBuilderSandboxTest {
+     assertThat(Paths.get(task.directories.classes).startsWith(sandbox)).isTrue()
+   }
+ 
++  @Test
++  fun `the common sources of a Build Tools API request are absolute outside of a sandbox`() {
++    WorkerContext.run(named = "test") {
++      doTask("build") { ctx ->
++        KotlinBuilder(capturing).build(ctx, request)
++        Status.SUCCESS
++      }
++    }
++    assertThat(checkNotNull(task).info.passthroughFlagsList)
++      .contains("-Xcommon-sources=${Paths.get("pkg/Common.kt").toAbsolutePath()}")
++  }
++
+   @Test
+   fun `the runtime fingerprint is the same in every sandbox`() {
+     // Bazel names the digests by the paths of the request.
+diff --git a/src/test/starlark/internal/jvm/BUILD.bazel b/src/test/starlark/internal/jvm/BUILD.bazel
+index 4511f3df..f9a1b154 100644
+--- a/src/test/starlark/internal/jvm/BUILD.bazel
++++ b/src/test/starlark/internal/jvm/BUILD.bazel
+@@ -1,5 +1,6 @@
+ load("@rules_cc//cc:defs.bzl", "cc_toolchain")
+ load("//kotlin:core.bzl", "define_kt_toolchain")
++load(":common_srcs_test.bzl", "common_srcs_test_suite")
+ load(":export_only_module_name_test.bzl", "export_only_module_name_test_suite")
+ load(":javac_encoding_test.bzl", "javac_encoding_test_suite")
+ load(":javac_jvm_target_test.bzl", "javac_jvm_target_test_suite")
+@@ -17,6 +18,8 @@ load(":plugin_payload_test.bzl", "plugin_payload_test_suite")
+ load(":sourceless_library_test.bzl", "sourceless_library_test_suite")
+ load(":stub_windows_cc_toolchain.bzl", "stub_windows_cc_toolchain_config")
+ 
++common_srcs_test_suite(name = "common_srcs_tests")
++
+ export_only_module_name_test_suite(name = "export_only_module_name_tests")
+ 
+ javac_encoding_test_suite(name = "javac_encoding_tests")
+diff --git a/src/test/starlark/internal/jvm/common_srcs_test.bzl b/src/test/starlark/internal/jvm/common_srcs_test.bzl
+new file mode 100644
+index 00000000..c0749ba2
+--- /dev/null
++++ b/src/test/starlark/internal/jvm/common_srcs_test.bzl
+@@ -0,0 +1,114 @@
++"""Tests for the `common_srcs` attribute of the JVM rules."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
++load("//kotlin:jvm.bzl", "kt_jvm_library")
++
++def _kotlin_compile_argv(env):
++    actions = [a for a in analysistest.target_actions(env) if a.mnemonic == "KotlinCompile"]
++    asserts.equals(env, expected = 1, actual = len(actions))
++    return actions[0].argv
++
++def _file_names(argv, flag):
++    names = []
++    for arg in argv[argv.index(flag) + 1:]:
++        if arg.startswith("--"):
++            break
++        names.append(arg.split("/")[-1])
++    return names
++
++def _common_srcs_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    argv = _kotlin_compile_argv(env)
++
++    asserts.equals(
++        env,
++        expected = ["CommonFirst.kt", "CommonSecond.kt"],
++        actual = _file_names(argv, "--common_sources"),
++    )
++    asserts.equals(
++        env,
++        expected = ["CommonFirst.kt", "CommonSecond.kt", "Platform.kt"],
++        actual = _file_names(argv, "--sources"),
++    )
++
++    return analysistest.end(env)
++
++_common_srcs_test = analysistest.make(_common_srcs_test_impl)
++
++def _no_common_srcs_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    argv = _kotlin_compile_argv(env)
++    asserts.false(env, "--common_sources" in argv)
++    return analysistest.end(env)
++
++_no_common_srcs_test = analysistest.make(_no_common_srcs_test_impl)
++
++def _rejects_a_common_src_outside_srcs_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    asserts.expect_failure(env, "CommonSecond.kt is in common_srcs but not in srcs")
++    return analysistest.end(env)
++
++_rejects_a_common_src_outside_srcs_test = analysistest.make(
++    _rejects_a_common_src_outside_srcs_test_impl,
++    expect_failure = True,
++)
++
++def common_srcs_test_suite(name):
++    for src in ["CommonFirst", "CommonSecond", "Platform"]:
++        write_file(
++            name = "common_srcs_" + src,
++            out = src + ".kt",
++            tags = ["manual"],
++        )
++
++    kt_jvm_library(
++        name = "multiplatform_library",
++        srcs = [
++            "common_srcs_CommonFirst",
++            "common_srcs_CommonSecond",
++            "common_srcs_Platform",
++        ],
++        common_srcs = [
++            "common_srcs_CommonFirst",
++            "common_srcs_CommonSecond",
++        ],
++        tags = ["manual"],
++    )
++
++    kt_jvm_library(
++        name = "platform_only_library",
++        srcs = ["common_srcs_Platform"],
++        tags = ["manual"],
++    )
++
++    kt_jvm_library(
++        name = "common_src_outside_srcs_library",
++        srcs = ["common_srcs_Platform"],
++        common_srcs = ["common_srcs_CommonSecond"],
++        tags = ["manual"],
++    )
++
++    _common_srcs_test(
++        name = "common_srcs_reach_the_compiler_test",
++        target_under_test = ":multiplatform_library",
++    )
++
++    _no_common_srcs_test(
++        name = "no_common_sources_by_default_test",
++        target_under_test = ":platform_only_library",
++    )
++
++    _rejects_a_common_src_outside_srcs_test(
++        name = "rejects_a_common_src_outside_srcs_test",
++        target_under_test = ":common_src_outside_srcs_library",
++    )
++
++    native.test_suite(
++        name = name,
++        tests = [
++            ":common_srcs_reach_the_compiler_test",
++            ":no_common_sources_by_default_test",
++            ":rejects_a_common_src_outside_srcs_test",
++        ],
++    )

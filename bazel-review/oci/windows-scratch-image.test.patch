@@ -1,0 +1,65 @@
+diff --git a/oci/tests/BUILD.bazel b/oci/tests/BUILD.bazel
+index fb4996f..ff39f31 100644
+--- a/oci/tests/BUILD.bazel
++++ b/oci/tests/BUILD.bazel
+@@ -1,7 +1,9 @@
+ load("@aspect_bazel_lib//lib:diff_test.bzl", "diff_test")
+ load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
+ load("@bazel_skylib//rules:build_test.bzl", "build_test")
++load("//oci:defs.bzl", "oci_image")
+ load(":pull_tests.bzl", "parse_image_test", "parse_www_authenticate_test")
++load(":windows_image_tests.bzl", "windows_image_test")
+ 
+ IMAGES_TO_TEST = {
+     "linux/amd64": {
+@@ -86,3 +88,23 @@ build_test(
+ parse_image_test(name = "parse_image_test")
+ 
+ parse_www_authenticate_test(name = "parse_www_authenticate_test")
++
++platform(
++    name = "windows_exec",
++    constraint_values = [
++        "@platforms//os:windows",
++        "@platforms//cpu:x86_64",
++    ],
++)
++
++oci_image(
++    name = "scratch_image",
++    architecture = "amd64",
++    os = "linux",
++    tags = ["manual"],
++)
++
++windows_image_test(
++    name = "windows_image_test",
++    target_under_test = ":scratch_image",
++)
+diff --git a/oci/tests/windows_image_tests.bzl b/oci/tests/windows_image_tests.bzl
+new file mode 100644
+index 0000000..3a2a9dd
+--- /dev/null
++++ b/oci/tests/windows_image_tests.bzl
+@@ -0,0 +1,21 @@
++"Analysis test for the command that builds an image when the exec platform is Windows"
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++
++def _windows_image_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    argv = [
++        action.argv
++        for action in analysistest.target_actions(env)
++        if action.mnemonic == "OCIImage"
++    ][0]
++    asserts.false(env, argv[0].endswith(".bat"), "expected the shell, got: " + argv[0])
++    asserts.true(env, argv[1].endswith("/image_scratch_image.sh"), "expected the script, got: " + argv[1])
++    return analysistest.end(env)
++
++windows_image_test = analysistest.make(
++    _windows_image_test_impl,
++    config_settings = {
++        "//command_line_option:extra_execution_platforms": str(Label("//oci/tests:windows_exec")),
++    },
++)

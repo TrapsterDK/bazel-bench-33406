@@ -35,3 +35,25 @@ index 5610ef60ef4e6446369841f13df66b8ef79ebe61..181e778d28a73fd9cb6e7b90fd3e03c8
          payloads = pkg.get("payloads", [])
          if not payloads:
              fail("package {} has no payloads".format(package_id))
+diff --git a/MODULE.bazel.lock b/MODULE.bazel.lock
+index 4efc6f5..b13110a 100644
+--- a/MODULE.bazel.lock
++++ b/MODULE.bazel.lock
+@@ -223,7 +223,7 @@
+   "moduleExtensions": {
+     "//windows:extensions.bzl%msvc_runtime": {
+       "general": {
+-        "bzlTransitiveDigest": "XQQkNl/mHiURPcpsyFVdLF76KA25mQgikniKWoFwcb0=",
++        "bzlTransitiveDigest": "FfgvIDTThF/usoJ/dF3wi+JdbjL3NdEvtfLg33z+kFI=",
+         "usagesDigest": "oIQkiqNrV2CIFBHapOnG8LKQhVBRkZg3Ssd7whsl6L0=",
+         "recordedInputs": [
+           "REPO_MAPPING:,bazel_tools bazel_tools"
+@@ -254,7 +254,7 @@
+     },
+     "//windows:extensions.bzl%windows_sdk": {
+       "general": {
+-        "bzlTransitiveDigest": "XQQkNl/mHiURPcpsyFVdLF76KA25mQgikniKWoFwcb0=",
++        "bzlTransitiveDigest": "FfgvIDTThF/usoJ/dF3wi+JdbjL3NdEvtfLg33z+kFI=",
+         "usagesDigest": "eUYrrIZ3OcVvmZC8yt3OMRe6PSjHUu1Suu6vgqnuwYE=",
+         "recordedInputs": [
+           "REPO_MAPPING:,bazel_tools bazel_tools"

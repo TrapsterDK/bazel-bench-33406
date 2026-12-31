@@ -1,0 +1,78 @@
+diff --git a/perl/private/entrypoint.pl b/perl/private/entrypoint.pl
+index 776dbbf..978c887 100644
+--- a/perl/private/entrypoint.pl
++++ b/perl/private/entrypoint.pl
+@@ -90,6 +90,8 @@ if (defined $ENV{RULES_PERL_DEBUG}) {
+     warn "[DEBUG] Subprocess command: @cmd\n";
+ }
+ 
+-# Run the command in a subprocess, exit with its code
++# Run the command in a subprocess, exit with its code, or with 128 plus the
++# number of the signal that killed it, as a shell does
+ my $exit = system(@cmd);
+-exit($exit >> 8);
++my $signal = $exit & 127;
++exit($signal ? 128 + $signal : $exit >> 8);
+diff --git a/test/entrypoint/BUILD.bazel b/test/entrypoint/BUILD.bazel
+index a008eb8..babcc93 100644
+--- a/test/entrypoint/BUILD.bazel
++++ b/test/entrypoint/BUILD.bazel
+@@ -7,3 +7,11 @@ perl_test(
+     env = {"ENTRYPOINT": "$(rlocationpath //perl/private:entrypoint.pl)"},
+     deps = ["//perl/runfiles"],
+ )
++
++perl_test(
++    name = "exit_code_test",
++    srcs = ["exit_code_test.t"],
++    data = ["//perl/private:entrypoint.pl"],
++    env = {"ENTRYPOINT": "$(rlocationpath //perl/private:entrypoint.pl)"},
++    deps = ["//perl/runfiles"],
++)
+diff --git a/test/entrypoint/exit_code_test.t b/test/entrypoint/exit_code_test.t
+new file mode 100644
+index 0000000..7a08ade
+--- /dev/null
++++ b/test/entrypoint/exit_code_test.t
+@@ -0,0 +1,41 @@
++use strict;
++use warnings;
++
++use File::Spec;
++use File::Temp qw(tempdir);
++use JSON::PP;
++use Runfiles;
++use Test::More;
++
++my $entrypoint = $ENV{ENTRYPOINT};
++if (!File::Spec->file_name_is_absolute($entrypoint)) {
++    $entrypoint = Runfiles->create()->rlocation($entrypoint);
++}
++
++my $tmp = tempdir(CLEANUP => 1);
++
++sub write_file {
++    my ($path, $content) = @_;
++    open my $fh, '>', $path or die "open $path: $!\n";
++    print $fh $content;
++    close $fh;
++}
++
++sub exit_code {
++    my ($main) = @_;
++    write_file("$tmp/main.pl", $main);
++    local $ENV{RUNFILES_DIR} = $tmp;
++    return system($^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--') >> 8;
++}
++
++write_file("$tmp/config.json", encode_json({includes => [], perlopt => []}));
++
++is(exit_code('exit 0;'), 0, 'success');
++is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
++
++SKIP: {
++    skip 'Windows has no signals', 1 if $^O eq 'MSWin32';
++    is(exit_code('kill "KILL", $$; sleep 10;'), 128 + 9, 'a script killed by a signal fails');
++}
++
++done_testing;

@@ -38,3 +38,25 @@ index 834a5661cc37daaab5117cfff12fab9fa685fb4b..18234ae2b7f072636dc46366bd4510a3
  
      seen_architectures = {}
      for arch in architectures:
+diff --git a/MODULE.bazel.lock b/MODULE.bazel.lock
+index 4efc6f5..4ed66ed 100644
+--- a/MODULE.bazel.lock
++++ b/MODULE.bazel.lock
+@@ -223,7 +223,7 @@
+   "moduleExtensions": {
+     "//windows:extensions.bzl%msvc_runtime": {
+       "general": {
+-        "bzlTransitiveDigest": "XQQkNl/mHiURPcpsyFVdLF76KA25mQgikniKWoFwcb0=",
++        "bzlTransitiveDigest": "KlYUO8m/OODapfnPpLYhRy6DMivLQmeSU4YuB/NzT94=",
+         "usagesDigest": "oIQkiqNrV2CIFBHapOnG8LKQhVBRkZg3Ssd7whsl6L0=",
+         "recordedInputs": [
+           "REPO_MAPPING:,bazel_tools bazel_tools"
+@@ -254,7 +254,7 @@
+     },
+     "//windows:extensions.bzl%windows_sdk": {
+       "general": {
+-        "bzlTransitiveDigest": "XQQkNl/mHiURPcpsyFVdLF76KA25mQgikniKWoFwcb0=",
++        "bzlTransitiveDigest": "KlYUO8m/OODapfnPpLYhRy6DMivLQmeSU4YuB/NzT94=",
+         "usagesDigest": "eUYrrIZ3OcVvmZC8yt3OMRe6PSjHUu1Suu6vgqnuwYE=",
+         "recordedInputs": [
+           "REPO_MAPPING:,bazel_tools bazel_tools"

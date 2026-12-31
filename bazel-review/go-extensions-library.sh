@@ -17,7 +17,7 @@ must_fail 'missing bzl_library' b build //go:extensions_doc
 
 use
 document '":extensions"'
-must_fail "no such target '//go:extensions'" b build //go:extensions_doc
+must_fail "target '//go:extensions' does not exist" b build //go:extensions_doc
 
 use go-extensions
 document '":extensions"'

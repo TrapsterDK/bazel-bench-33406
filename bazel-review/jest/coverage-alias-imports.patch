@@ -1,0 +1,196 @@
+diff --git a/e2e/coverage/BUILD.bazel b/e2e/coverage/BUILD.bazel
+index fce2584..30cf752 100644
+--- a/e2e/coverage/BUILD.bazel
++++ b/e2e/coverage/BUILD.bazel
+@@ -1,9 +1,16 @@
+ load("@aspect_rules_jest//jest:defs.bzl", "jest_test")
+ load("@aspect_rules_js//js:defs.bzl", "js_library")
++load("@aspect_rules_js//npm:defs.bzl", "npm_link_package")
+ load("@npm//:defs.bzl", "npm_link_all_packages")
+ 
+ npm_link_all_packages(name = "node_modules")
+ 
++npm_link_package(
++    name = "node_modules/@e2e/linked",
++    src = "//linked",
++    package = "@e2e/linked",
++)
++
+ js_library(
+     name = "foo",
+     srcs = ["foo.js"],
+@@ -100,3 +107,25 @@ jest_test(
+     ],
+     node_modules = "//:node_modules",
+ )
++
++# The source is imported through a `moduleNameMapper` alias.
++jest_test(
++    name = "cov_jest_alias",
++    config = "alias.jest.config.js",
++    data = [
++        "alias.test.js",
++        ":bar",
++    ],
++    node_modules = "//:node_modules",
++)
++
++# The source is a linked js_library, imported by its package name.
++jest_test(
++    name = "cov_jest_linked",
++    config = "jest.config.js",
++    data = [
++        "linked.test.js",
++        ":node_modules/@e2e/linked",
++    ],
++    node_modules = "//:node_modules",
++)
+diff --git a/e2e/coverage/alias.jest.config.js b/e2e/coverage/alias.jest.config.js
+new file mode 100644
+index 0000000..81d98a7
+--- /dev/null
++++ b/e2e/coverage/alias.jest.config.js
+@@ -0,0 +1,3 @@
++module.exports = {
++  moduleNameMapper: { "^@/(.*)$": "<rootDir>/$1" },
++};
+diff --git a/e2e/coverage/alias.test.js b/e2e/coverage/alias.test.js
+new file mode 100644
+index 0000000..e8a97f1
+--- /dev/null
++++ b/e2e/coverage/alias.test.js
+@@ -0,0 +1,9 @@
++const { foobar } = require("@/bar");
++
++test("foobar", () => {
++  expect(foobar()).toBe("foobar");
++});
++
++test("an alias and a relative path import the same module", () => {
++  expect(require("./bar").foobar).toBe(foobar);
++});
+diff --git a/e2e/coverage/linked.test.js b/e2e/coverage/linked.test.js
+new file mode 100644
+index 0000000..d872a86
+--- /dev/null
++++ b/e2e/coverage/linked.test.js
+@@ -0,0 +1,5 @@
++const { linked } = require("@e2e/linked");
++
++test("linked", () => {
++  expect(linked()).toBe("linked");
++});
+diff --git a/e2e/coverage/linked/BUILD.bazel b/e2e/coverage/linked/BUILD.bazel
+new file mode 100644
+index 0000000..bb1af65
+--- /dev/null
++++ b/e2e/coverage/linked/BUILD.bazel
+@@ -0,0 +1,10 @@
++load("@aspect_rules_js//js:defs.bzl", "js_library")
++
++js_library(
++    name = "linked",
++    srcs = [
++        "index.js",
++        "package.json",
++    ],
++    visibility = ["//visibility:public"],
++)
+diff --git a/e2e/coverage/linked/index.js b/e2e/coverage/linked/index.js
+new file mode 100644
+index 0000000..d91abde
+--- /dev/null
++++ b/e2e/coverage/linked/index.js
+@@ -0,0 +1,5 @@
++function linked() {
++  return "linked";
++}
++
++module.exports = { linked };
+diff --git a/e2e/coverage/linked/package.json b/e2e/coverage/linked/package.json
+new file mode 100644
+index 0000000..7778dd4
+--- /dev/null
++++ b/e2e/coverage/linked/package.json
+@@ -0,0 +1,4 @@
++{
++  "name": "@e2e/linked",
++  "private": true
++}
+diff --git a/e2e/coverage/test.sh b/e2e/coverage/test.sh
+index af60cbc..b8f5409 100755
+--- a/e2e/coverage/test.sh
++++ b/e2e/coverage/test.sh
+@@ -62,6 +62,8 @@ targets=(
+ 	"cov_jest_subdir_config foo.js"
+ 	"cov_jest_lib bar.js foobar"
+ 	"cov_jest_no_config bar.js"
++	"cov_jest_alias bar.js foobar"
++	"cov_jest_linked linked/index.js linked"
+ )
+ 
+ for mode in "inline" "split"; do
+diff --git a/jest/private/jest_config_template.mjs b/jest/private/jest_config_template.mjs
+index 2ddab6b..9fb6b93 100644
+--- a/jest/private/jest_config_template.mjs
++++ b/jest/private/jest_config_template.mjs
+@@ -223,20 +223,14 @@ export default async function jestConfig() {
+     config.collectCoverage = true;
+ 
+     // Jest 30's default resolver (unrs-resolver) resolves symlinks to their
+-    // realpath, which moves rules_js first-party sources out of the runfiles
+-    // tree (Jest's rootDir). Coverage recorded against those realpaths is then
+-    // dropped from the report, producing an empty coverage.dat (rules_js #2901).
+-    // Resolve first-party (relative) requests with symlinks disabled so paths
+-    // stay inside runfiles and coverage is attributed correctly. A user-supplied
+-    // `resolver` is composed underneath (wrapped, not replaced).
+-    //
+-    // KNOWN LIMITATION: only relative (`./`) requests get symlink-free
+-    // resolution. A first-party library imported by its workspace *package* name
+-    // (a bare specifier such as `@myorg/lib`) still resolves via the default
+-    // realpath path, so on jest 30 its coverage may be dropped in package-based
+-    // monorepos. Bare specifiers can't be classified first-party vs third-party
+-    // from the request alone, and forcing symlink-free resolution on third-party
+-    // packages would break the `.aspect_rules_js` module store.
++    // realpath, which moves first-party sources out of the runfiles tree (Jest's
++    // rootDir). Coverage recorded against those realpaths is then dropped from the
++    // report, producing an empty coverage.dat (rules_js #2901), and a file that is
++    // imported in two ways is loaded twice. Resolve relative requests with symlinks
++    // disabled, and map any other request that ends in the bindir back to its
++    // runfile. Forcing symlink-free resolution on package names would break the
++    // `.aspect_rules_js` module store. A user-supplied `resolver` is composed
++    // underneath (wrapped, not replaced).
+     if (config.resolver) {
+       // Resolve like Jest would — a `<rootDir>` token, a relative path, or a
+       // package name (e.g. `jest-pnp-resolver`) — from the runfiles tree, instead
+@@ -257,14 +251,24 @@ export default async function jestConfig() {
+       process.env.TEST_TMPDIR,
+       "_bazel_resolver.cjs",
+     );
++    const bindir = path.join(path.sep, process.env.JS_BINARY__BINDIR, path.sep);
+     writeFileSync(
+       resolverPath,
+-      "const u = process.env.JEST_TEST__USER_RESOLVER;\n" +
+-        "const base = u ? require(u) : null;\n" +
+-        "module.exports = (request, options) =>\n" +
+-        "  request.startsWith('.')\n" +
+-        "    ? (base || options.defaultResolver)(request, { ...options, symlinks: false })\n" +
+-        "    : (base || options.defaultResolver)(request, options);\n",
++      `const { existsSync } = require("fs");
++const u = process.env.JEST_TEST__USER_RESOLVER;
++const base = u ? require(u) : null;
++module.exports = (request, options) => {
++  const resolve = base || options.defaultResolver;
++  if (request.startsWith(".")) {
++    return resolve(request, { ...options, symlinks: false });
++  }
++  const file = resolve(request, options);
++  const [, output] = file.split(${JSON.stringify(bindir)});
++  if (!output || output.includes("node_modules")) return file;
++  const runfile = ${JSON.stringify(_resolveRunfilesPath(path.sep))} + output;
++  return existsSync(runfile) ? runfile : file;
++};
++`,
+     );
+     config.resolver = resolverPath;
+ 

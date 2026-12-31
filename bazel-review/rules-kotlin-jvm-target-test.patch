@@ -1,0 +1,60 @@
+diff --git a/src/test/data/jvm/jvm_target/BUILD b/src/test/data/jvm/jvm_target/BUILD
+index bdc000de..98fe9c98 100644
+--- a/src/test/data/jvm/jvm_target/BUILD
++++ b/src/test/data/jvm/jvm_target/BUILD
+@@ -25,3 +25,19 @@ java_language_version_env(
+     java_language_version = "11",
+     target = ":mixed_jvm8",
+ )
++
++kt_jvm_library(
++    name = "mixed_default_target",
++    srcs = [
++        "Mixed.kt",
++        "MixedJava.java",
++    ],
++)
++
++# No jvm_target is set, neither on the target nor on this toolchain.
++java_language_version_env(
++    name = "mixed_default_target_java11",
++    extra_toolchains = ["//src/test/starlark/rules:remove_private_classes_toolchain"],
++    java_language_version = "11",
++    target = ":mixed_default_target",
++)
+diff --git a/src/test/kotlin/io/bazel/kotlin/BUILD b/src/test/kotlin/io/bazel/kotlin/BUILD
+index 19f86f25..b5495cb2 100644
+--- a/src/test/kotlin/io/bazel/kotlin/BUILD
++++ b/src/test/kotlin/io/bazel/kotlin/BUILD
+@@ -73,7 +73,10 @@ kt_rules_e2e_test(
+ kt_rules_e2e_test(
+     name = "JavacJvmTargetAssertionTest",
+     srcs = ["JavacJvmTargetAssertionTest.kt"],
+-    data = ["//src/test/data/jvm/jvm_target:mixed_jvm8_java11"],
++    data = [
++        "//src/test/data/jvm/jvm_target:mixed_default_target_java11",
++        "//src/test/data/jvm/jvm_target:mixed_jvm8_java11",
++    ],
+ )
+ 
+ kt_rules_e2e_test(
+diff --git a/src/test/kotlin/io/bazel/kotlin/JavacJvmTargetAssertionTest.kt b/src/test/kotlin/io/bazel/kotlin/JavacJvmTargetAssertionTest.kt
+index 52444ca0..54a764e9 100644
+--- a/src/test/kotlin/io/bazel/kotlin/JavacJvmTargetAssertionTest.kt
++++ b/src/test/kotlin/io/bazel/kotlin/JavacJvmTargetAssertionTest.kt
+@@ -41,4 +41,15 @@ class JavacJvmTargetAssertionTest : KotlinAssertionTestCase("src/test/data/jvm/j
+       )
+     }
+   }
++
++  @Test
++  fun bothHalvesFollowTheJavaToolchainWithoutAJvmTarget() {
++    jarTestCase(
++      "mixed_default_target.jar",
++      description = "Without a jvm_target both halves must be compiled for java_language_version",
++    ) {
++      assertEquals(55, classFileMajorVersion("mixed/Mixed.class"), "Kotlin half")
++      assertEquals(55, classFileMajorVersion("mixed/MixedJava.class"), "Java half")
++    }
++  }
+ }

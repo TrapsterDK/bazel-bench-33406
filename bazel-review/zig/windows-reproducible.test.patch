@@ -1,0 +1,12 @@
+diff --git a/zig/tests/rules_test.bzl b/zig/tests/rules_test.bzl
+index 90eb6f6..896d399 100644
+--- a/zig/tests/rules_test.bzl
++++ b/zig/tests/rules_test.bzl
+@@ -37,6 +37,7 @@ def _simple_binary_test_impl(ctx):
+     asserts.equals(env, 1, len(build), "zig_binary should generate one ZigBuildExe action.")
+     build = build[0]
+     asserts.true(sets.contains(sets.make(build.outputs.to_list()), executable), "zig_binary should generate a ZigBuildExe action that generates the binary.")
++    asserts.equals(env, "0", build.env.get("SOURCE_DATE_EPOCH"), "zig_binary should not depend on the time of the build.")
+ 
+     return analysistest.end(env)
+ 

@@ -1,0 +1,162 @@
+diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
+index 397dd0b3..b840c076 100644
+--- a/js/private/coverage/bundle/c8.js
++++ b/js/private/coverage/bundle/c8.js
+@@ -1,6 +1,7 @@
+ import { Report } from 'c8'
+ import fs from 'fs'
+ import path from 'path'
++import { fileURLToPath, pathToFileURL } from 'url'
+ 
+ // Runs in the test action, the only place the V8 data and the instrumented sources are
+ // both present. coverage.sh.tpl reads back this exact filename; keep them in sync.
+@@ -112,6 +113,56 @@ const report = new Report({
+ 
+ report.exclude = new ManifestExclude(pwd, include, extensions)
+ 
++// Without the fs patches, node names a module by its real path rather than its runfiles
++// path. They are always off on Windows.
++let runfiles
++function runfileOf(file) {
++    if (file.startsWith(process.env.JS_COVERAGE__RUNFILES + path.sep)) return
++    runfiles ??= new Map(
++        report.exclude.globSync().map((f) => {
++            const runfile = path.join(pwd, f)
++            return [fs.realpathSync(runfile), runfile]
++        })
++    )
++    return runfiles.get(file)
++}
++
++const loadReports = report._loadReports
++report._loadReports = function () {
++    const profiles = loadReports.call(this)
++    for (const profile of profiles) {
++        // COVERAGE_DIR can hold JSON files that are not profiles.
++        if (!Array.isArray(profile?.result)) continue
++        for (const script of profile.result) {
++            if (!script.url.startsWith('file://')) continue
++            const file = fileURLToPath(script.url)
++            const runfile = runfileOf(file)
++            if (!runfile) continue
++
++            const url = pathToFileURL(runfile).href
++            const map = profile['source-map-cache']?.[script.url]
++            if (map) {
++                profile['source-map-cache'][url] = map
++                map.data &&= {
++                    ...map.data,
++                    sources: map.data.sources.map((source) =>
++                        moveSource(source, file, runfile)
++                    ),
++                }
++            }
++            script.url = url
++        }
++    }
++    return profiles
++}
++
++// Keeps the position of a source relative to its script.
++function moveSource(source, from, to) {
++    if (!source.startsWith('file://')) return source
++    const relative = path.relative(path.dirname(from), fileURLToPath(source))
++    return pathToFileURL(path.resolve(path.dirname(to), relative)).href
++}
++
+ logDebug(
+     `coverage manifest ${process.env.COVERAGE_MANIFEST}: ${include.length} entries`
+ )
+diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
+index 222aa885..d515ca91 100644
+--- a/js/private/coverage/coverage.js
++++ b/js/private/coverage/coverage.js
+@@ -16177,6 +16177,56 @@ const report = new c8Exports.Report({
+ 
+ report.exclude = new ManifestExclude(pwd, include, extensions);
+ 
++// Without the fs patches, node names a module by its real path rather than its runfiles
++// path. They are always off on Windows.
++let runfiles;
++function runfileOf(file) {
++    if (file.startsWith(process.env.JS_COVERAGE__RUNFILES + path.sep)) return
++    runfiles ??= new Map(
++        report.exclude.globSync().map((f) => {
++            const runfile = path.join(pwd, f);
++            return [fs.realpathSync(runfile), runfile]
++        })
++    );
++    return runfiles.get(file)
++}
++
++const loadReports = report._loadReports;
++report._loadReports = function () {
++    const profiles = loadReports.call(this);
++    for (const profile of profiles) {
++        // COVERAGE_DIR can hold JSON files that are not profiles.
++        if (!Array.isArray(profile?.result)) continue
++        for (const script of profile.result) {
++            if (!script.url.startsWith('file://')) continue
++            const file = require$$1$3.fileURLToPath(script.url);
++            const runfile = runfileOf(file);
++            if (!runfile) continue
++
++            const url = require$$1$3.pathToFileURL(runfile).href;
++            const map = profile['source-map-cache']?.[script.url];
++            if (map) {
++                profile['source-map-cache'][url] = map;
++                map.data &&= {
++                    ...map.data,
++                    sources: map.data.sources.map((source) =>
++                        moveSource(source, file, runfile)
++                    ),
++                };
++            }
++            script.url = url;
++        }
++    }
++    return profiles
++};
++
++// Keeps the position of a source relative to its script.
++function moveSource(source, from, to) {
++    if (!source.startsWith('file://')) return source
++    const relative = path.relative(path.dirname(from), require$$1$3.fileURLToPath(source));
++    return require$$1$3.pathToFileURL(path.resolve(path.dirname(to), relative)).href
++}
++
+ logDebug(
+     `coverage manifest ${process.env.COVERAGE_MANIFEST}: ${include.length} entries`
+ );
+diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
+index 880ad639..4f466e43 100644
+--- a/js/private/test/coverage/BUILD.bazel
++++ b/js/private/test/coverage/BUILD.bazel
+@@ -180,6 +180,18 @@ coverage_transpiled_test(
+     entry_point = "transpiled.js",
+ )
+ 
++coverage_transpiled_test(
++    name = "real_path",
++    data = [
++        "real_path.js",
++        "transpiled.js",
++        "transpiled_lib.js",
++    ],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "real_path.js",
++    patch_node_fs = False,
++)
++
+ # Only the root node process generates the report; a child that re-enters bootstrap.cjs
+ # must not generate a second one (child_lib.js asserts that), and the child's own V8
+ # profile must still be in the report the root process generates.
+diff --git a/js/private/test/coverage/real_path.js b/js/private/test/coverage/real_path.js
+new file mode 100644
+index 00000000..6722fd53
+--- /dev/null
++++ b/js/private/test/coverage/real_path.js
+@@ -0,0 +1,3 @@
++// The entry point is the only module node names by its runfiles path without the fs
++// patches, so transpiled.js and the module it compiles get their real paths.
++require('./transpiled.js')

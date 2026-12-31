@@ -1,0 +1,172 @@
+diff --git a/docs/kotlin.md b/docs/kotlin.md
+index ff7aaa6b..29c9b951 100644
+--- a/docs/kotlin.md
++++ b/docs/kotlin.md
+@@ -38,9 +38,9 @@ Define java compiler options for `kt_jvm_*` rules with java sources.
+ <pre>
+ load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_binary")
+ 
+-kt_jvm_binary(<a href="#kt_jvm_binary-name">name</a>, <a href="#kt_jvm_binary-deps">deps</a>, <a href="#kt_jvm_binary-srcs">srcs</a>, <a href="#kt_jvm_binary-data">data</a>, <a href="#kt_jvm_binary-resources">resources</a>, <a href="#kt_jvm_binary-associates">associates</a>, <a href="#kt_jvm_binary-env">env</a>, <a href="#kt_jvm_binary-env_inherit">env_inherit</a>, <a href="#kt_jvm_binary-java_stub_template">java_stub_template</a>,
+-              <a href="#kt_jvm_binary-javac_opts">javac_opts</a>, <a href="#kt_jvm_binary-jvm_flags">jvm_flags</a>, <a href="#kt_jvm_binary-kotlinc_opts">kotlinc_opts</a>, <a href="#kt_jvm_binary-main_class">main_class</a>, <a href="#kt_jvm_binary-manifest_lines">manifest_lines</a>, <a href="#kt_jvm_binary-module_name">module_name</a>, <a href="#kt_jvm_binary-plugins">plugins</a>,
+-              <a href="#kt_jvm_binary-resource_jars">resource_jars</a>, <a href="#kt_jvm_binary-resource_strip_prefix">resource_strip_prefix</a>, <a href="#kt_jvm_binary-runtime_deps">runtime_deps</a>)
++kt_jvm_binary(<a href="#kt_jvm_binary-name">name</a>, <a href="#kt_jvm_binary-deps">deps</a>, <a href="#kt_jvm_binary-srcs">srcs</a>, <a href="#kt_jvm_binary-data">data</a>, <a href="#kt_jvm_binary-resources">resources</a>, <a href="#kt_jvm_binary-associates">associates</a>, <a href="#kt_jvm_binary-common_srcs">common_srcs</a>, <a href="#kt_jvm_binary-env">env</a>, <a href="#kt_jvm_binary-env_inherit">env_inherit</a>,
++              <a href="#kt_jvm_binary-java_stub_template">java_stub_template</a>, <a href="#kt_jvm_binary-javac_opts">javac_opts</a>, <a href="#kt_jvm_binary-jvm_flags">jvm_flags</a>, <a href="#kt_jvm_binary-kotlinc_opts">kotlinc_opts</a>, <a href="#kt_jvm_binary-main_class">main_class</a>, <a href="#kt_jvm_binary-manifest_lines">manifest_lines</a>,
++              <a href="#kt_jvm_binary-module_name">module_name</a>, <a href="#kt_jvm_binary-plugins">plugins</a>, <a href="#kt_jvm_binary-resource_jars">resource_jars</a>, <a href="#kt_jvm_binary-resource_strip_prefix">resource_strip_prefix</a>, <a href="#kt_jvm_binary-runtime_deps">runtime_deps</a>)
+ </pre>
+ 
+ Builds a Java archive ("jar file"), plus a wrapper shell script with the same name as the rule. The wrapper
+@@ -61,6 +61,7 @@ It is appropriate for building workspace utilities. `java_binary` should be pref
+ | <a id="kt_jvm_binary-data"></a>data |  The list of files needed by this rule at runtime. See general comments about `data` at [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-resources"></a>resources |  A list of files that should be include in a Java jar.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. Such deps must all share the same module space and so a target cannot associate to two deps from two different modules.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
++| <a id="kt_jvm_binary-common_srcs"></a>common_srcs |  The files of `srcs` that belong to the common part of a multiplatform module. Their `expect` declarations are matched with the `actual` ones in the other files of `srcs`.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-env"></a>env |  Environment variables to set when this binary is executed with `bazel run`. Subject to $(location) and "Make variable" substitution.   | <a href="https://bazel.build/rules/lib/core/dict">Dictionary: String -> String</a> | optional |  `{}`  |
+ | <a id="kt_jvm_binary-env_inherit"></a>env_inherit |  Names of environment variables to inherit from the shell when executed with `bazel run`.   | List of strings | optional |  `[]`  |
+ | <a id="kt_jvm_binary-java_stub_template"></a>java_stub_template |  -   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `"@rules_kotlin//third_party:java_stub_template.txt"`  |
+@@ -141,9 +142,10 @@ kt_jvm_import(
+ <pre>
+ load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_library")
+ 
+-kt_jvm_library(<a href="#kt_jvm_library-name">name</a>, <a href="#kt_jvm_library-deps">deps</a>, <a href="#kt_jvm_library-srcs">srcs</a>, <a href="#kt_jvm_library-data">data</a>, <a href="#kt_jvm_library-resources">resources</a>, <a href="#kt_jvm_library-associates">associates</a>, <a href="#kt_jvm_library-exported_compiler_plugins">exported_compiler_plugins</a>, <a href="#kt_jvm_library-exports">exports</a>,
+-               <a href="#kt_jvm_library-java_stub_template">java_stub_template</a>, <a href="#kt_jvm_library-javac_opts">javac_opts</a>, <a href="#kt_jvm_library-kotlinc_opts">kotlinc_opts</a>, <a href="#kt_jvm_library-manifest_lines">manifest_lines</a>, <a href="#kt_jvm_library-module_name">module_name</a>, <a href="#kt_jvm_library-neverlink">neverlink</a>,
+-               <a href="#kt_jvm_library-plugins">plugins</a>, <a href="#kt_jvm_library-resource_jars">resource_jars</a>, <a href="#kt_jvm_library-resource_strip_prefix">resource_strip_prefix</a>, <a href="#kt_jvm_library-runtime_deps">runtime_deps</a>)
++kt_jvm_library(<a href="#kt_jvm_library-name">name</a>, <a href="#kt_jvm_library-deps">deps</a>, <a href="#kt_jvm_library-srcs">srcs</a>, <a href="#kt_jvm_library-data">data</a>, <a href="#kt_jvm_library-resources">resources</a>, <a href="#kt_jvm_library-associates">associates</a>, <a href="#kt_jvm_library-common_srcs">common_srcs</a>,
++               <a href="#kt_jvm_library-exported_compiler_plugins">exported_compiler_plugins</a>, <a href="#kt_jvm_library-exports">exports</a>, <a href="#kt_jvm_library-java_stub_template">java_stub_template</a>, <a href="#kt_jvm_library-javac_opts">javac_opts</a>, <a href="#kt_jvm_library-kotlinc_opts">kotlinc_opts</a>,
++               <a href="#kt_jvm_library-manifest_lines">manifest_lines</a>, <a href="#kt_jvm_library-module_name">module_name</a>, <a href="#kt_jvm_library-neverlink">neverlink</a>, <a href="#kt_jvm_library-plugins">plugins</a>, <a href="#kt_jvm_library-resource_jars">resource_jars</a>, <a href="#kt_jvm_library-resource_strip_prefix">resource_strip_prefix</a>,
++               <a href="#kt_jvm_library-runtime_deps">runtime_deps</a>)
+ </pre>
+ 
+ This rule compiles and links Kotlin and Java sources into a .jar file.
+@@ -159,6 +161,7 @@ This rule compiles and links Kotlin and Java sources into a .jar file.
+ | <a id="kt_jvm_library-data"></a>data |  The list of files needed by this rule at runtime. See general comments about `data` at [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-resources"></a>resources |  A list of files that should be include in a Java jar.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. Such deps must all share the same module space and so a target cannot associate to two deps from two different modules.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
++| <a id="kt_jvm_library-common_srcs"></a>common_srcs |  The files of `srcs` that belong to the common part of a multiplatform module. Their `expect` declarations are matched with the `actual` ones in the other files of `srcs`.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-exported_compiler_plugins"></a>exported_compiler_plugins |  Exported compiler plugins.<br><br>Compiler plugins listed here will be treated as if they were added in the plugins attribute of any targets that directly depend on this target. Like `java_plugin`s exported_plugins, this is not transitive   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-exports"></a>exports |  Exported libraries.<br><br>Deps listed here will be made available to other rules, as if the parents explicitly depended on these deps. This is not true for regular (non-exported) deps.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-java_stub_template"></a>java_stub_template |  -   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `"@rules_kotlin//third_party:java_stub_template.txt"`  |
+@@ -180,9 +183,9 @@ This rule compiles and links Kotlin and Java sources into a .jar file.
+ <pre>
+ load("@rules_kotlin//kotlin:jvm.bzl", "kt_jvm_test")
+ 
+-kt_jvm_test(<a href="#kt_jvm_test-name">name</a>, <a href="#kt_jvm_test-deps">deps</a>, <a href="#kt_jvm_test-srcs">srcs</a>, <a href="#kt_jvm_test-data">data</a>, <a href="#kt_jvm_test-resources">resources</a>, <a href="#kt_jvm_test-associates">associates</a>, <a href="#kt_jvm_test-env">env</a>, <a href="#kt_jvm_test-env_inherit">env_inherit</a>, <a href="#kt_jvm_test-java_stub_template">java_stub_template</a>,
+-            <a href="#kt_jvm_test-javac_opts">javac_opts</a>, <a href="#kt_jvm_test-jvm_flags">jvm_flags</a>, <a href="#kt_jvm_test-kotlinc_opts">kotlinc_opts</a>, <a href="#kt_jvm_test-main_class">main_class</a>, <a href="#kt_jvm_test-manifest_lines">manifest_lines</a>, <a href="#kt_jvm_test-module_name">module_name</a>, <a href="#kt_jvm_test-plugins">plugins</a>,
+-            <a href="#kt_jvm_test-resource_jars">resource_jars</a>, <a href="#kt_jvm_test-resource_strip_prefix">resource_strip_prefix</a>, <a href="#kt_jvm_test-runtime_deps">runtime_deps</a>, <a href="#kt_jvm_test-test_class">test_class</a>)
++kt_jvm_test(<a href="#kt_jvm_test-name">name</a>, <a href="#kt_jvm_test-deps">deps</a>, <a href="#kt_jvm_test-srcs">srcs</a>, <a href="#kt_jvm_test-data">data</a>, <a href="#kt_jvm_test-resources">resources</a>, <a href="#kt_jvm_test-associates">associates</a>, <a href="#kt_jvm_test-common_srcs">common_srcs</a>, <a href="#kt_jvm_test-env">env</a>, <a href="#kt_jvm_test-env_inherit">env_inherit</a>,
++            <a href="#kt_jvm_test-java_stub_template">java_stub_template</a>, <a href="#kt_jvm_test-javac_opts">javac_opts</a>, <a href="#kt_jvm_test-jvm_flags">jvm_flags</a>, <a href="#kt_jvm_test-kotlinc_opts">kotlinc_opts</a>, <a href="#kt_jvm_test-main_class">main_class</a>, <a href="#kt_jvm_test-manifest_lines">manifest_lines</a>,
++            <a href="#kt_jvm_test-module_name">module_name</a>, <a href="#kt_jvm_test-plugins">plugins</a>, <a href="#kt_jvm_test-resource_jars">resource_jars</a>, <a href="#kt_jvm_test-resource_strip_prefix">resource_strip_prefix</a>, <a href="#kt_jvm_test-runtime_deps">runtime_deps</a>, <a href="#kt_jvm_test-test_class">test_class</a>)
+ </pre>
+ 
+ Setup a simple kotlin_test.
+@@ -202,6 +205,7 @@ Setup a simple kotlin_test.
+ | <a id="kt_jvm_test-data"></a>data |  The list of files needed by this rule at runtime. See general comments about `data` at [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-resources"></a>resources |  A list of files that should be include in a Java jar.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. Such deps must all share the same module space and so a target cannot associate to two deps from two different modules.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
++| <a id="kt_jvm_test-common_srcs"></a>common_srcs |  The files of `srcs` that belong to the common part of a multiplatform module. Their `expect` declarations are matched with the `actual` ones in the other files of `srcs`.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-env"></a>env |  Specifies additional environment variables to set when the target is executed by bazel test. Subject to $(location) and "Make variable" substitution.   | <a href="https://bazel.build/rules/lib/core/dict">Dictionary: String -> String</a> | optional |  `{}`  |
+ | <a id="kt_jvm_test-env_inherit"></a>env_inherit |  Environment variables to inherit from the external environment.   | List of strings | optional |  `[]`  |
+ | <a id="kt_jvm_test-java_stub_template"></a>java_stub_template |  -   | <a href="https://bazel.build/concepts/labels">Label</a> | optional |  `"@rules_kotlin//third_party:java_stub_template.txt"`  |
+diff --git a/kotlin/internal/jvm/attrs.bzl b/kotlin/internal/jvm/attrs.bzl
+index 629f6b8a..bc22cbb8 100644
+--- a/kotlin/internal/jvm/attrs.bzl
++++ b/kotlin/internal/jvm/attrs.bzl
+@@ -101,6 +101,12 @@ _common_attr = utils.add_dicts(
+             default = [],
+             providers = [JavaInfo, _KtJvmInfo],
+         ),
++        "common_srcs": attr.label_list(
++            doc = """The files of `srcs` that belong to the common part of a multiplatform module. Their `expect`
++        declarations are matched with the `actual` ones in the other files of `srcs`.""",
++            default = [],
++            allow_files = [".kt"],
++        ),
+         "data": attr.label_list(
+             doc = """The list of files needed by this rule at runtime. See general comments about `data` at
+         [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).""",
+diff --git a/kotlin/internal/jvm/compile.bzl b/kotlin/internal/jvm/compile.bzl
+index b9efb6c2..9cd86b9f 100644
+--- a/kotlin/internal/jvm/compile.bzl
++++ b/kotlin/internal/jvm/compile.bzl
+@@ -743,7 +743,12 @@ def _run_kt_builder_action(
+             args.add_all(flag, runtime_files)
+             btapi_runtime_inputs.extend(runtime_files)
+ 
++    for f in ctx.files.common_srcs:
++        if f not in ctx.files.srcs:
++            fail("%s is in common_srcs but not in srcs" % f.short_path, attr = "common_srcs")
++
+     args.add_all("--sources", srcs.all_srcs, omit_if_empty = True)
++    args.add_all("--common_sources", ctx.files.common_srcs, omit_if_empty = True)
+     args.add_all("--source_jars", srcs.src_jars + generated_src_jars, omit_if_empty = True)
+     args.add_all("--deps_artifacts", deps_artifacts, omit_if_empty = True)
+     args.add_all("--kotlin_friend_paths", compile_deps.associate_jars, omit_if_empty = True)
+diff --git a/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt b/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt
+index 5472d339..6d1b10cc 100644
+--- a/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt
++++ b/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt
+@@ -32,6 +32,7 @@ import io.bazel.kotlin.model.PluginPhase
+ import io.bazel.kotlin.model.RuleKind
+ import io.bazel.worker.WorkerContext
+ import io.bazel.worker.resolveRequestPath
++import java.io.File
+ import java.nio.charset.StandardCharsets
+ import java.nio.file.Files
+ import java.nio.file.Path
+@@ -55,6 +56,7 @@ class KotlinBuilder(
+       DIRECT_DEPENDENCIES("--direct_dependencies", isPath = true),
+       DEPS_ARTIFACTS("--deps_artifacts", isPath = true),
+       SOURCES("--sources", isPath = true),
++      COMMON_SOURCES("--common_sources", isPath = true),
+       SOURCE_JARS("--source_jars", isPath = true),
+       PROCESSOR_PATH("--processorpath", isPath = true),
+       PROCESSORS("--processors"),
+@@ -160,18 +162,24 @@ class KotlinBuilder(
+       argMap.mandatorySingle(KotlinBuilderFlags.MODULE_NAME).also {
+         check(it.isNotBlank()) { "--kotlin_module_name should not be blank" }
+       }
++    val btapiRuntime = buildBtapiRuntime(argMap, requestArgs, inputDigests)
+     return CompilationTaskInfo {
+       label = argMap.mandatorySingle(KotlinBuilderFlags.TARGET_LABEL)
+       this.platform = platform
+       this.ruleKind = ruleKind
+       this.moduleName = moduleName
+       passthroughFlagsList += argMap.optional(KotlinBuilderFlags.PASSTHROUGH_FLAGS).orEmpty()
++      passthroughFlagsList +=
++        multiplatformFlags(
++          argMap.optional(KotlinBuilderFlags.COMMON_SOURCES).orEmpty(),
++          absolute = btapiRuntime != null,
++        )
+       toolchainInfo {
+         common {
+           apiVersion = argMap.mandatorySingle(KotlinBuilderFlags.API_VERSION)
+           languageVersion = argMap.mandatorySingle(KotlinBuilderFlags.LANGUAGE_VERSION)
+         }
+-        btapi = buildBtapiRuntime(argMap, requestArgs, inputDigests)
++        btapi = btapiRuntime
+       }
+       friendPathsList += argMap.optional(KotlinBuilderFlags.FRIEND_PATHS).orEmpty()
+       debugList += argMap.mandatory(KotlinBuilderFlags.DEBUG)
+@@ -192,6 +200,23 @@ class KotlinBuilder(
+     }
+   }
+ 
++  /**
++   * kotlinc finds the common sources among the sources by path, and the Build Tools API makes the
++   * paths of the sources absolute.
++   */
++  private fun multiplatformFlags(
++    commonSources: List<String>,
++    absolute: Boolean,
++  ): List<String> {
++    if (commonSources.isEmpty()) return emptyList()
++    val paths = if (absolute) commonSources.map { File(it).absolutePath } else commonSources
++    return listOf(
++      "-Xmulti-platform",
++      "-Xexpect-actual-classes",
++      "-Xcommon-sources=${paths.joinToString(",")}",
++    )
++  }
++
+   private fun executeJvmTask(
+     context: CompilationTaskContext,
+     workingDir: Path,

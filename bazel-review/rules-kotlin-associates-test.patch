@@ -1,0 +1,72 @@
+diff --git a/src/test/data/jvm/basic/BUILD b/src/test/data/jvm/basic/BUILD
+index 0e92ce35..19e0dff3 100644
+--- a/src/test/data/jvm/basic/BUILD
++++ b/src/test/data/jvm/basic/BUILD
+@@ -157,6 +157,12 @@ kt_jvm_library(
+     common_srcs = ["multiplatform/common/Greeting.kt"],
+ )
+ 
++kt_jvm_library(
++    name = "test_associates_other_library",
++    srcs = ["test_friends_other/OtherService.kt"],
++    visibility = ["//src/test/kotlin:__subpackages__"],
++)
++
+ filegroup(
+     name = "basic",
+     srcs = [
+diff --git a/src/test/data/jvm/basic/test_friends_other/OtherService.kt b/src/test/data/jvm/basic/test_friends_other/OtherService.kt
+new file mode 100644
+index 00000000..6d914c53
+--- /dev/null
++++ b/src/test/data/jvm/basic/test_friends_other/OtherService.kt
+@@ -0,0 +1,5 @@
++package test.other
++
++internal class OtherService {
++  internal fun iSayHey(friend: String): String = "Hey $friend"
++}
+diff --git a/src/test/kotlin/io/bazel/kotlin/BUILD b/src/test/kotlin/io/bazel/kotlin/BUILD
+index 19f86f25..f3fd5396 100644
+--- a/src/test/kotlin/io/bazel/kotlin/BUILD
++++ b/src/test/kotlin/io/bazel/kotlin/BUILD
+@@ -56,7 +56,10 @@ kt_rules_e2e_test(
+ kt_rules_e2e_test(
+     name = "KotlinJvmAssociatesBasicVisibilityTest",
+     srcs = ["KotlinJvmAssociatesBasicVisibilityTest.kt"],
+-    associates = ["//src/test/data/jvm/basic:test_associates_library"],
++    associates = [
++        "//src/test/data/jvm/basic:test_associates_library",
++        "//src/test/data/jvm/basic:test_associates_other_library",
++    ],
+ )
+ 
+ kt_rules_e2e_test(
+diff --git a/src/test/kotlin/io/bazel/kotlin/KotlinJvmAssociatesBasicVisibilityTest.kt b/src/test/kotlin/io/bazel/kotlin/KotlinJvmAssociatesBasicVisibilityTest.kt
+index 84edcc50..95b15acc 100644
+--- a/src/test/kotlin/io/bazel/kotlin/KotlinJvmAssociatesBasicVisibilityTest.kt
++++ b/src/test/kotlin/io/bazel/kotlin/KotlinJvmAssociatesBasicVisibilityTest.kt
+@@ -2,10 +2,11 @@ package io.bazel.kotlin
+ 
+ import test.DEFAULT_FRIEND
+ import test.Service
++import test.other.OtherService
+ 
+ /**
+  * This test validates that internal visibility is working. Services and DEFAULT_FRIEND are
+- * internal another compilation unit.
++ * internal another compilation unit, and OtherService is internal in a third one.
+  */
+ class KotlinJvmAssociatesBasicVisibilityTest {
+   val service: Service = Service()
+@@ -15,4 +16,10 @@ class KotlinJvmAssociatesBasicVisibilityTest {
+     println(service.value)
+     println(service.iSayHolla(DEFAULT_FRIEND))
+   }
++
++  // The JVM name of an internal member contains the module name of its library.
++  @org.junit.Test
++  fun testCanAccessMembersOfAnotherModule() {
++    kotlin.test.assertEquals("Hey World", OtherService().iSayHey("World"))
++  }
+ }

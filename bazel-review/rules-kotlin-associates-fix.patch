@@ -1,0 +1,62 @@
+diff --git a/docs/kotlin.md b/docs/kotlin.md
+index 29c9b951..82482212 100644
+--- a/docs/kotlin.md
++++ b/docs/kotlin.md
+@@ -60,7 +60,7 @@ It is appropriate for building workspace utilities. `java_binary` should be pref
+ | <a id="kt_jvm_binary-srcs"></a>srcs |  The list of source files that are processed to create the target, this can contain both Java and Kotlin files. Java analysis occurs first so Kotlin classes may depend on Java classes in the same compilation unit.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-data"></a>data |  The list of files needed by this rule at runtime. See general comments about `data` at [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-resources"></a>resources |  A list of files that should be include in a Java jar.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+-| <a id="kt_jvm_binary-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. Such deps must all share the same module space and so a target cannot associate to two deps from two different modules.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
++| <a id="kt_jvm_binary-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. The target takes the module name of the first one.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-common_srcs"></a>common_srcs |  The files of `srcs` that belong to the common part of a multiplatform module. Their `expect` declarations are matched with the `actual` ones in the other files of `srcs`.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_binary-env"></a>env |  Environment variables to set when this binary is executed with `bazel run`. Subject to $(location) and "Make variable" substitution.   | <a href="https://bazel.build/rules/lib/core/dict">Dictionary: String -> String</a> | optional |  `{}`  |
+ | <a id="kt_jvm_binary-env_inherit"></a>env_inherit |  Names of environment variables to inherit from the shell when executed with `bazel run`.   | List of strings | optional |  `[]`  |
+@@ -160,7 +160,7 @@ This rule compiles and links Kotlin and Java sources into a .jar file.
+ | <a id="kt_jvm_library-srcs"></a>srcs |  The list of source files that are processed to create the target, this can contain both Java and Kotlin files. Java analysis occurs first so Kotlin classes may depend on Java classes in the same compilation unit.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-data"></a>data |  The list of files needed by this rule at runtime. See general comments about `data` at [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-resources"></a>resources |  A list of files that should be include in a Java jar.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+-| <a id="kt_jvm_library-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. Such deps must all share the same module space and so a target cannot associate to two deps from two different modules.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
++| <a id="kt_jvm_library-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. The target takes the module name of the first one.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-common_srcs"></a>common_srcs |  The files of `srcs` that belong to the common part of a multiplatform module. Their `expect` declarations are matched with the `actual` ones in the other files of `srcs`.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-exported_compiler_plugins"></a>exported_compiler_plugins |  Exported compiler plugins.<br><br>Compiler plugins listed here will be treated as if they were added in the plugins attribute of any targets that directly depend on this target. Like `java_plugin`s exported_plugins, this is not transitive   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_library-exports"></a>exports |  Exported libraries.<br><br>Deps listed here will be made available to other rules, as if the parents explicitly depended on these deps. This is not true for regular (non-exported) deps.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+@@ -204,7 +204,7 @@ Setup a simple kotlin_test.
+ | <a id="kt_jvm_test-srcs"></a>srcs |  The list of source files that are processed to create the target, this can contain both Java and Kotlin files. Java analysis occurs first so Kotlin classes may depend on Java classes in the same compilation unit.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-data"></a>data |  The list of files needed by this rule at runtime. See general comments about `data` at [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-resources"></a>resources |  A list of files that should be include in a Java jar.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+-| <a id="kt_jvm_test-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. Such deps must all share the same module space and so a target cannot associate to two deps from two different modules.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
++| <a id="kt_jvm_test-associates"></a>associates |  Kotlin deps who should be considered part of the same module/compilation-unit for the purposes of "internal" access. The target takes the module name of the first one.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-common_srcs"></a>common_srcs |  The files of `srcs` that belong to the common part of a multiplatform module. Their `expect` declarations are matched with the `actual` ones in the other files of `srcs`.   | <a href="https://bazel.build/concepts/labels">List of labels</a> | optional |  `[]`  |
+ | <a id="kt_jvm_test-env"></a>env |  Specifies additional environment variables to set when the target is executed by bazel test. Subject to $(location) and "Make variable" substitution.   | <a href="https://bazel.build/rules/lib/core/dict">Dictionary: String -> String</a> | optional |  `{}`  |
+ | <a id="kt_jvm_test-env_inherit"></a>env_inherit |  Environment variables to inherit from the external environment.   | List of strings | optional |  `[]`  |
+diff --git a/kotlin/internal/jvm/associates.bzl b/kotlin/internal/jvm/associates.bzl
+index 152cb767..5c559a4b 100644
+--- a/kotlin/internal/jvm/associates.bzl
++++ b/kotlin/internal/jvm/associates.bzl
+@@ -96,12 +96,6 @@ def _get_associates(ctx, toolchains, associates):
+             abi_jar_set = _sets.union(abi_jar_set, jar_bundle.abi_jars_set)
+             module_names.append(a[_KtJvmInfo].module_name)
+             java_infos.append(_java_info(a))
+-        module_names = _sets.to_list(_sets.make(module_names))
+-
+-        if len(module_names) > 1:
+-            fail("Dependencies from several different kotlin modules cannot be associated. " +
+-                 "Associates can see each other's \"internal\" members, and so must only be " +
+-                 "used with other targets in the same module: \n%s" % module_names)
+         if len(module_names) < 1:
+             # This should be impossible
+             fail("Error in rules - a KtJvmInfo was found which did not have a module_name")
+diff --git a/kotlin/internal/jvm/attrs.bzl b/kotlin/internal/jvm/attrs.bzl
+index bc22cbb8..57b138d9 100644
+--- a/kotlin/internal/jvm/attrs.bzl
++++ b/kotlin/internal/jvm/attrs.bzl
+@@ -96,8 +96,7 @@ _common_attr = utils.add_dicts(
+     {
+         "associates": attr.label_list(
+             doc = """Kotlin deps who should be considered part of the same module/compilation-unit
+-            for the purposes of "internal" access. Such deps must all share the same module space
+-            and so a target cannot associate to two deps from two different modules.""",
++            for the purposes of "internal" access. The target takes the module name of the first one.""",
+             default = [],
+             providers = [JavaInfo, _KtJvmInfo],
+         ),
