@@ -1,37 +1,16 @@
 [
   {
-    "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-    "script": "rules-scala-strict-deps-analyzer",
+    "name": "rules_haskell GHC libdir, tests with profiling, linux",
+    "repo": "tweag/rules_haskell",
+    "base": "4a7c826a71e62169504426aece2486c47363430b",
+    "script": "rules-haskell-relative-ghc-libdir",
     "os": "ubuntu-24.04"
   },
   {
-    "name": "rules_scala strict deps, tests, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-    "script": "rules-scala-strict-deps-tests",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-2, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-    "script": "rules-scala-strict-deps-thirdparty-2",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-3-lts, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-    "script": "rules-scala-strict-deps-thirdparty-3-lts",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-3-new, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-    "script": "rules-scala-strict-deps-thirdparty-3-new",
+    "name": "rules_haskell GHC libdir, tests with profiling, nixpkgs",
+    "repo": "tweag/rules_haskell",
+    "base": "4a7c826a71e62169504426aece2486c47363430b",
+    "script": "rules-haskell-relative-ghc-libdir-nix",
     "os": "ubuntu-24.04"
   }
 ]

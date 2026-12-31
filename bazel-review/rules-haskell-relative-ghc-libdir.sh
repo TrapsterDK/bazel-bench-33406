@@ -212,6 +212,13 @@ for check in "$libdir_check" \
     result "$target without the fix" "exit $rc" "expected failure"
   fi
 done
+if [ "$config" = linux-bindist ]; then
+  rc=0
+  bazel test $flags -c dbg --test_output=errors "$package:no-resolved-libdir-path" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+  tail -40 "$RUNNER_TEMP/log" | cut -c1-600
+  if [ "$rc" = 3 ] && grep -q "Lib.p_hi records b'.*/external/" "$RUNNER_TEMP/log"; then rc="expected failure"; fi
+  result "no-resolved-libdir-path with profiling without the fix" "$rc" "expected failure"
+fi
 dynamic
 base_rc=$dynamic_rc
 base_libs=$libs
@@ -236,6 +243,13 @@ fi
 rc=0
 bazel test $flags --test_output=errors "$package/..." //tests/cc_wrapper_origin_rpath/... || rc=$?
 result "new tests with the fix" "exit $rc" "exit 0"
+if [ "$config" = linux-bindist ]; then
+  # The filters of "bazel test prof" in RunTests.hs.
+  filter=-requires_dynamic,-skip_profiling
+  rc=0
+  bazel test $flags -c dbg --build_tag_filters=$filter --test_tag_filters=$filter --test_output=errors "$package/..." || rc=$?
+  result "new tests with profiling with the fix" "exit $rc" "exit 0"
+fi
 dynamic
 result "dynamic binary with the fix" "exit $dynamic_rc" "exit $base_rc"
 result "Cabal library with the fix" "$libs" "$base_libs"
