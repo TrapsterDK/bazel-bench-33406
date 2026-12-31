@@ -52,6 +52,134 @@ mod tests {
         };
     }
 
+    fn assert_round_trip<T: thrift::protocol::TSerializable + std::fmt::Debug + PartialEq>(
+        original: &T,
+    ) {
+        use std::io::Cursor;
+
+        use thrift::protocol::{TBinaryInputProtocol, TBinaryOutputProtocol};
+
+        let mut buf: Vec<u8> = Vec::new();
+        original
+            .write_to_out_protocol(&mut TBinaryOutputProtocol::new(
+                Cursor::new(&mut buf),
+                false,
+            ))
+            .unwrap();
+        let read_back =
+            T::read_from_in_protocol(&mut TBinaryInputProtocol::new(Cursor::new(buf), false))
+                .unwrap();
+        assert_eq!(*original, read_back);
+    }
+
+    #[test]
+    fn must_round_trip_containers_of_unions() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use thrift::OrderedFloat;
+
+        let spoon = base_one::MeasuringAids::Spoon(base_one::MeasuringSpoon { size: Some(5) });
+        let cup = base_one::MeasuringAids::Cup(base_one::MeasuringCup {
+            millis: Some(OrderedFloat(250.0)),
+        });
+        let number = Box::new(base_one::LateUnion::Number(1));
+        let text = Box::new(base_one::LateUnion::Text("two".to_owned()));
+        assert_round_trip(&base_one::AidContainers {
+            aid_list: Some(vec![spoon.clone(), cup.clone()]),
+            aid_set: Some(BTreeSet::from([spoon.clone(), cup.clone()])),
+            aid_map: Some(BTreeMap::from([(spoon, cup)])),
+            late_list: Some(vec![number.clone(), text.clone()]),
+            late_set: Some(BTreeSet::from([number.clone(), text.clone()])),
+            late_map: Some(BTreeMap::from([(number, text)])),
+        });
+    }
+
+    #[test]
+    fn must_round_trip_types_used_before_their_typedef() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use thrift::OrderedFloat;
+
+        let a_struct = Box::new(Box::new(base_one::LateStruct { number: Some(1) }));
+        let an_enum = Box::new(Box::new(base_one::LateEnum::TWO));
+        let a_union = Box::new(Box::new(base_one::LaterUnion::Number(2)));
+        assert_round_trip(&base_one::LateAliases {
+            number: 1,
+            number_alias: Some(2),
+            data: Some(vec![3]),
+            ratio: Some(OrderedFloat(0.5)),
+            numbers: Some(vec![4, 5]),
+            number_list: Some(vec![6]),
+            numbers_by_text: Some(BTreeMap::from([("seven".to_owned(), vec![7])])),
+            a_struct: Some(a_struct.clone()),
+            struct_list: Some(vec![a_struct.clone()]),
+            an_enum: Some(an_enum.clone()),
+            enum_set: Some(BTreeSet::from([an_enum.clone()])),
+            a_union: Some(a_union.clone()),
+            union_list: Some(vec![a_union.clone()]),
+            union_map: Some(BTreeMap::from([(a_union.clone(), a_union.clone())])),
+        });
+        for member in [
+            base_one::LateAliasUnion::Number(1),
+            base_one::LateAliasUnion::Ratio(OrderedFloat(0.5)),
+            base_one::LateAliasUnion::Flag(true),
+            base_one::LateAliasUnion::Text("text".to_owned()),
+            base_one::LateAliasUnion::Numbers(vec![1, 2]),
+            base_one::LateAliasUnion::AStruct(a_struct),
+            base_one::LateAliasUnion::AnEnum(an_enum),
+            base_one::LateAliasUnion::AUnion(a_union),
+        ] {
+            assert_round_trip(&member);
+        }
+    }
+
+    #[test]
+    fn must_skip_map_entry_with_unknown_key_and_value() {
+        use std::collections::BTreeMap;
+        use std::io::Cursor;
+
+        use thrift::protocol::{
+            TBinaryInputProtocol, TBinaryOutputProtocol, TFieldIdentifier, TMapIdentifier,
+            TOutputProtocol, TSerializable, TStructIdentifier, TType,
+        };
+
+        let spoon = base_one::MeasuringAids::Spoon(base_one::MeasuringSpoon { size: Some(5) });
+        let mut buf: Vec<u8> = Vec::new();
+        let mut prot = TBinaryOutputProtocol::new(Cursor::new(&mut buf), false);
+        prot.write_struct_begin(&TStructIdentifier::new("AidContainers"))
+            .unwrap();
+        prot.write_field_begin(&TFieldIdentifier::new("aidMap", TType::Map, 3))
+            .unwrap();
+        prot.write_map_begin(&TMapIdentifier::new(TType::Struct, TType::Struct, 2))
+            .unwrap();
+        for _ in 0..2 {
+            prot.write_struct_begin(&TStructIdentifier::new("MeasuringAids"))
+                .unwrap();
+            prot.write_field_begin(&TFieldIdentifier::new("unknown", TType::I32, 99))
+                .unwrap();
+            prot.write_i32(42).unwrap();
+            prot.write_field_end().unwrap();
+            prot.write_field_stop().unwrap();
+            prot.write_struct_end().unwrap();
+        }
+        spoon.write_to_out_protocol(&mut prot).unwrap();
+        spoon.write_to_out_protocol(&mut prot).unwrap();
+        prot.write_map_end().unwrap();
+        prot.write_field_end().unwrap();
+        prot.write_field_stop().unwrap();
+        prot.write_struct_end().unwrap();
+        drop(prot);
+
+        let read_back = base_one::AidContainers::read_from_in_protocol(
+            &mut TBinaryInputProtocol::new(Cursor::new(buf), false),
+        )
+        .unwrap();
+        assert_eq!(
+            read_back.aid_map,
+            Some(BTreeMap::from([(spoon.clone(), spoon)]))
+        );
+    }
+
     #[test]
     fn unknown_union_variant_in_struct_field_is_treated_as_none() {
         use std::io::Cursor;

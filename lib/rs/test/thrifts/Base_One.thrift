@@ -64,6 +64,82 @@ union MeasuringAids {
   2: MeasuringCup cup
 }
 
+// LateUnion is declared after its use, so the generated code has to put it into a Box.
+struct AidContainers {
+  1: optional list<MeasuringAids> aidList
+  2: optional set<MeasuringAids> aidSet
+  3: optional map<MeasuringAids, MeasuringAids> aidMap
+  4: optional list<LateUnion> lateList
+  5: optional set<LateUnion> lateSet
+  6: optional map<LateUnion, LateUnion> lateMap
+}
+
+union LateUnion {
+  1: i32 number
+  2: string text
+}
+
+struct LateAliases {
+  1: required LateNumber number
+  2: optional LateNumberAlias numberAlias
+  3: optional LateBinary data
+  4: optional LateDouble ratio
+  5: LateNumbers numbers
+  6: optional list<LateNumber> numberList
+  7: optional map<LateText, LateNumbers> numbersByText
+  8: optional LateStructAlias aStruct
+  9: optional list<LateStructAlias> structList
+  10: optional LateEnumAlias anEnum
+  11: optional set<LateEnumAlias> enumSet
+  12: optional LateUnionAlias aUnion
+  13: optional list<LateUnionAlias> unionList
+  14: optional map<LateUnionAlias, LateUnionAlias> unionMap
+}
+
+union LateAliasUnion {
+  1: LateNumberAlias number
+  2: LateDouble ratio
+  3: LateFlag flag
+  4: LateText text
+  5: LateNumbers numbers
+  6: LateStructAlias aStruct
+  7: LateEnumAlias anEnum
+  8: LateUnionAlias aUnion
+}
+
+exception LateAliasError {
+  1: LateNumber code
+}
+
+service LateAliasService {
+  LateNumbers numbers(1: LateNumber number, 2: LateStructAlias aStruct) throws (1: LateAliasError error)
+  LateUnionAlias aUnion(1: LateUnionAlias aUnion, 2: list<LateEnumAlias> enums)
+}
+
+typedef LateNumber LateNumberAlias
+typedef i32 LateNumber
+typedef binary LateBinary
+typedef double LateDouble
+typedef bool LateFlag
+typedef string LateText
+typedef list<LateNumber> LateNumbers
+typedef LateStruct LateStructAlias
+typedef LateEnum LateEnumAlias
+typedef LaterUnion LateUnionAlias
+
+struct LateStruct {
+  1: optional i32 number
+}
+
+enum LateEnum {
+  ONE = 1
+  TWO = 2
+}
+
+union LaterUnion {
+  1: i32 number
+}
+
 struct AidKit {
   1: optional MeasuringAids aid
 }
