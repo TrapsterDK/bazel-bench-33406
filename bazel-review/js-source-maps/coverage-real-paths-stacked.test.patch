@@ -1,8 +1,19 @@
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index f699907b0c9eadc6badc9556723c87cae7ed9ec4..14861b25fe3838b6b29e3a554fddea43cb7b972f 100644
+index b060e7fd4c07061a5502099bf1f21ef40c4e5820..e1a00b201146da81c1d2a348e5ae6041d1dd2526 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
-@@ -634,6 +634,35 @@ coverage_checked_in_test(
+@@ -168,6 +168,10 @@ for expected in "FN:1,transpiledCovered" "FNDA:1,transpiledCovered" "FNDA:0,tran
+         exit 1
+     }
+ done
++if grep -F "(empty-report)" "$COVERAGE_OUTPUT_FILE" >&2; then
++    echo "expected every script to be reported as run" >&2
++    exit 1
++fi
+ """,
+     visibility = ["//visibility:public"],
+ )
+@@ -655,6 +659,35 @@ coverage_checked_in_test(
      entry_point = "checked_in.js",
  )
  

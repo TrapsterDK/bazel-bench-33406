@@ -74,7 +74,7 @@ index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a2682
      ],
      outs = ["bundle.js"],
 diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
-index 397dd0b3054f81fe4e226fe02060b59c5df04553..6e37a7741a783193b664207b6b8765b4d86c56b5 100644
+index 397dd0b3054f81fe4e226fe02060b59c5df04553..e0ebcf11e6ec2b767983a4a4cec28c7bc9a68804 100644
 --- a/js/private/coverage/bundle/c8.js
 +++ b/js/private/coverage/bundle/c8.js
 @@ -1,6 +1,8 @@
@@ -120,7 +120,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..6e37a7741a783193b664207b6b8765b4
      }
  
      globSync(cwd = this.root) {
-@@ -98,6 +112,114 @@ class ManifestExclude {
+@@ -98,6 +112,108 @@ class ManifestExclude {
      }
  }
  
@@ -134,13 +134,8 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..6e37a7741a783193b664207b6b8765b4
 +
 +// c8's own mapping reports code that never ran as covered when the source map has gaps.
 +function compiledCoverage(functions, { data }, script, source) {
-+    // Largest first. The first range is the whole script.
-+    const allRanges = functions
-+        .flatMap((f) => f.ranges)
-+        .sort(
-+            (a, b) =>
-+                b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
-+        )
++    // c8 sorts outer ranges before inner ones. The first range is the whole script.
++    const allRanges = functions.flatMap((f) => f.ranges)
 +    let text = fs.readFileSync(script, 'utf8')
 +    // Node removes the byte order mark of an ES module, but not of a CommonJS one.
 +    if (text.startsWith('\uFEFF') && allRanges[0].endOffset < text.length) {
@@ -196,6 +191,11 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..6e37a7741a783193b664207b6b8765b4
 +        branchMap: [],
 +        b: [],
 +    }
++    // Compilers add functions of their own, which the map has no start for.
++    const inSource = (start) => {
++        const before = text.slice(offsets[firstAt(start + 1) - 1], start)
++        return /^(static)? *$/.test(before)
++    }
 +    const position = ([, , line, column]) => ({ line: line + 1, column })
 +    // A line ran if any code mapped to it ran.
 +    segments.forEach(([, , line], i) => {
@@ -214,17 +214,11 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..6e37a7741a783193b664207b6b8765b4
 +                start: position(segments[first]),
 +                end: position(segments[end - 1]),
 +            }
-+            const { line } = loc.start
 +            if (i > 0) {
-+                file.branchMap.push({
-+                    type: 'branch',
-+                    line,
-+                    loc,
-+                    locations: [loc],
-+                })
++                file.branchMap.push({ type: 'branch', loc, locations: [loc] })
 +                file.b.push([count])
-+            } else if (functionName) {
-+                file.fnMap.push({ name: functionName, decl: loc, loc, line })
++            } else if (functionName && inSource(startOffset)) {
++                file.fnMap.push({ name: functionName, decl: loc, loc })
 +                file.f.push(count)
 +            }
 +        })
@@ -235,7 +229,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..6e37a7741a783193b664207b6b8765b4
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -110,7 +232,115 @@ const report = new Report({
+@@ -110,7 +226,115 @@ const report = new Report({
      reporter: ['lcovonly'],
  })
  
@@ -365,7 +359,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
-index 222aa88557d332455b466ca48e0ad5a818763e1d..306ae9e27e10b2ff15855ef726ad0a9b6e609aed 100644
+index 222aa88557d332455b466ca48e0ad5a818763e1d..c80950546401b170ce73c35595f71598e7928805 100644
 --- a/js/private/coverage/coverage.js
 +++ b/js/private/coverage/coverage.js
 @@ -16,6 +16,105 @@ var require$$1$3 = require('url');
@@ -508,7 +502,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..306ae9e27e10b2ff15855ef726ad0a9b
      }
  
      globSync(cwd = this.root) {
-@@ -16163,6 +16274,114 @@ class ManifestExclude {
+@@ -16163,6 +16274,108 @@ class ManifestExclude {
      }
  }
  
@@ -522,13 +516,8 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..306ae9e27e10b2ff15855ef726ad0a9b
 +
 +// c8's own mapping reports code that never ran as covered when the source map has gaps.
 +function compiledCoverage(functions, { data }, script, source) {
-+    // Largest first. The first range is the whole script.
-+    const allRanges = functions
-+        .flatMap((f) => f.ranges)
-+        .sort(
-+            (a, b) =>
-+                b.endOffset - b.startOffset - (a.endOffset - a.startOffset)
-+        );
++    // c8 sorts outer ranges before inner ones. The first range is the whole script.
++    const allRanges = functions.flatMap((f) => f.ranges);
 +    let text = fs.readFileSync(script, 'utf8');
 +    // Node removes the byte order mark of an ES module, but not of a CommonJS one.
 +    if (text.startsWith('\uFEFF') && allRanges[0].endOffset < text.length) {
@@ -584,6 +573,11 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..306ae9e27e10b2ff15855ef726ad0a9b
 +        branchMap: [],
 +        b: [],
 +    };
++    // Compilers add functions of their own, which the map has no start for.
++    const inSource = (start) => {
++        const before = text.slice(offsets[firstAt(start + 1) - 1], start);
++        return /^(static)? *$/.test(before)
++    };
 +    const position = ([, , line, column]) => ({ line: line + 1, column });
 +    // A line ran if any code mapped to it ran.
 +    segments.forEach(([, , line], i) => {
@@ -602,17 +596,11 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..306ae9e27e10b2ff15855ef726ad0a9b
 +                start: position(segments[first]),
 +                end: position(segments[end - 1]),
 +            };
-+            const { line } = loc.start;
 +            if (i > 0) {
-+                file.branchMap.push({
-+                    type: 'branch',
-+                    line,
-+                    loc,
-+                    locations: [loc],
-+                });
++                file.branchMap.push({ type: 'branch', loc, locations: [loc] });
 +                file.b.push([count]);
-+            } else if (functionName) {
-+                file.fnMap.push({ name: functionName, decl: loc, loc, line });
++            } else if (functionName && inSource(startOffset)) {
++                file.fnMap.push({ name: functionName, decl: loc, loc });
 +                file.f.push(count);
 +            }
 +        });
@@ -623,7 +611,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..306ae9e27e10b2ff15855ef726ad0a9b
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -16175,7 +16394,115 @@ const report = new c8Exports.Report({
+@@ -16175,7 +16388,115 @@ const report = new c8Exports.Report({
      reporter: ['lcovonly'],
  });
  
@@ -764,7 +752,7 @@ index 46ba328dcf7eca144973a2c16ccfce3d3a532959..00c1f4e7afd93113f06cd3a83deab64c
                  cache[url] = { data: map.payload, lineLengths: map.lineLengths }
              }
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43cb7b972f 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..e1a00b201146da81c1d2a348e5ae6041d1dd2526 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -778,7 +766,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
  
  package(default_testonly = True)
  
-@@ -160,7 +162,7 @@ if [ -z "$record" ]; then
+@@ -160,12 +162,16 @@ if [ -z "$record" ]; then
      exit 1
  fi
  for expected in "FN:1,transpiledCovered" "FNDA:1,transpiledCovered" "FNDA:0,transpiledUncovered" "DA:5,0" "DA:8,1"; do
@@ -787,7 +775,16 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,487 @@ coverage_transpiled_test(
+     }
+ done
++if grep -F "(empty-report)" "$COVERAGE_OUTPUT_FILE" >&2; then
++    echo "expected every script to be reported as run" >&2
++    exit 1
++fi
+ """,
+     visibility = ["//visibility:public"],
+ )
+@@ -180,6 +186,508 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -869,7 +866,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
 +        "DA:4,1",
 +        "DA:8,0",
 +    ],
-+    unexpected = "^SF:.*[.]js$",
++    unexpected = "^SF:.*([.]js|brackets[.]ts)$",
 +)
 +
 +coverage_source_map_test(
@@ -889,16 +886,33 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
 +    entry_point = "sources_content.js",
 +)
 +
++# The source that the map of brackets.js names is not in the coverage manifest.
 +write_file(
 +    name = "brackets_js",
 +    out = "brackets.js",
-+    content = ["require('./[id].js')"],
++    content = [
++        "require('./[id].js')",
++        "//# sourceMappingURL=brackets.js.map",
++    ],
++)
++
++write_file(
++    name = "brackets_js_map",
++    out = "brackets.js.map",
++    content = [json.encode({
++        "version": 3,
++        "file": "brackets.js",
++        "sources": ["brackets.ts"],
++        "names": [],
++        "mappings": "AAAA",
++    })],
 +)
 +
 +coverage_source_map_test(
 +    name = "brackets",
 +    data = [
 +        "brackets.js",
++        "brackets.js.map",
 +        ":[id]_compiled",
 +    ],
 +    enable_runfiles = _ENABLE_RUNFILES,
@@ -1054,6 +1068,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
 +    name = "uncalled_merger",
 +    expected = [
 +        "SF:js/private/test/coverage/uncalled.ts",
++        "FNF:1",
 +        "FNDA:0,uncalled",
 +        "DA:2,0",
 +        "DA:3,0",
@@ -1085,6 +1100,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
 +    expected = [
 +        "SF:js/private/test/coverage/multi_line.ts",
 +        "FNDA:1,multiLine",
++        "BRDA:7,0,0,0",
 +        "DA:7,1",
 +        "DA:16,1",
 +    ],
@@ -1140,6 +1156,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
 +    name = "shared_line_merger",
 +    expected = [
 +        "SF:js/private/test/coverage/shared_line.ts",
++        "FNDA:1,get small",
 +        "DA:3,0",
 +        "DA:4,2",
 +        "DA:5,1",
@@ -1183,6 +1200,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..14861b25fe3838b6b29e3a554fddea43
 +    name = "byte_order_mark_merger",
 +    expected = [
 +        "SF:js/private/test/coverage/byte_order_mark.ts",
++        "FNDA:2,sign",
 +        "DA:2,2",
 +        "DA:4,0",
 +        "DA:6,2",
@@ -1291,11 +1309,11 @@ index 0000000000000000000000000000000000000000..e55b34e8a5d3567db17136ba0508cc05
 +console.log('bundle uncovered')
 diff --git a/js/private/test/coverage/byte_order_mark.ts b/js/private/test/coverage/byte_order_mark.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..a9940f45dbbbda28d96028766ce9dfe538238ca5
+index 0000000000000000000000000000000000000000..5c31414867545b5218c3417a025b76725f46d323
 --- /dev/null
 +++ b/js/private/test/coverage/byte_order_mark.ts
 @@ -0,0 +1,10 @@
-+function sign(value: number): number {
++export default function sign(value: number): number {
 +    if (value < 0)
 +        // Without braces.
 +        return -1
@@ -1323,11 +1341,14 @@ index 0000000000000000000000000000000000000000..7b916b16ec435255a952d94a3366cde3
 +//# sourceMappingURL=checked_in.js.map
 diff --git a/js/private/test/coverage/compiled/byte_order_mark.js b/js/private/test/coverage/compiled/byte_order_mark.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..14d701d25bae799ed232458fb2e1685d36efb01f
+index 0000000000000000000000000000000000000000..3c5ceb6a2c3d8bdccee55a572cfc401dc556f186
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/byte_order_mark.js
-@@ -0,0 +1,10 @@
-+﻿function sign(value) {
+@@ -0,0 +1,13 @@
++﻿"use strict";
++Object.defineProperty(exports, "__esModule", { value: true });
++exports.default = sign;
++function sign(value) {
 +    if (value < 0)
 +        // Without braces.
 +        return -1;
@@ -1340,19 +1361,19 @@ index 0000000000000000000000000000000000000000..14d701d25bae799ed232458fb2e1685d
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/byte_order_mark.js.map b/js/private/test/coverage/compiled/byte_order_mark.js.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..8313159c09f3fc30012f63a8069b67380839bd38
+index 0000000000000000000000000000000000000000..6d79846a1c5ed88fcc479d6eca152cf5c07775e7
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/byte_order_mark.js.map
 @@ -0,0 +1 @@
-+{"version":3,"file":"byte_order_mark.js","sourceRoot":"","sources":["byte_order_mark.ts"],"names":[],"mappings":"AAAA,SAAS,IAAI,CAAC,KAAa;IACvB,IAAI,KAAK,GAAG,CAAC;QACT,kBAAkB;QAClB,OAAO,CAAC,CAAC,CAAA;IACb,OAAO,KAAK,GAAG,CAAC,CAAC,mBAAmB;QAChC,CAAC,CAAC,CAAC;QACH,CAAC,CAAC,CAAC,CAAA;AACX,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAA"}
++{"version":3,"file":"byte_order_mark.js","sourceRoot":"","sources":["byte_order_mark.ts"],"names":[],"mappings":";;AAAA,uBAOC;AAPD,SAAwB,IAAI,CAAC,KAAa;IACtC,IAAI,KAAK,GAAG,CAAC;QACT,kBAAkB;QAClB,OAAO,CAAC,CAAC,CAAA;IACb,OAAO,KAAK,GAAG,CAAC,CAAC,mBAAmB;QAChC,CAAC,CAAC,CAAC;QACH,CAAC,CAAC,CAAC,CAAA;AACX,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAA"}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/byte_order_mark.mjs b/js/private/test/coverage/compiled/byte_order_mark.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..9ab84808ff1f94dcdade67ed1b037a5b199e12ca
+index 0000000000000000000000000000000000000000..fffa6a08d47323f705328e18614fb54fff690a2d
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/byte_order_mark.mjs
 @@ -0,0 +1,10 @@
-+﻿function sign(value) {
++﻿export default function sign(value) {
 +    if (value < 0)
 +        // Without braces.
 +        return -1;
@@ -1365,11 +1386,11 @@ index 0000000000000000000000000000000000000000..9ab84808ff1f94dcdade67ed1b037a5b
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/byte_order_mark.mjs.map b/js/private/test/coverage/compiled/byte_order_mark.mjs.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..57d84ddede13771e1a085f3764f5bb87eee96447
+index 0000000000000000000000000000000000000000..9aa2580048b3078425fc82f88bb0e650b34c828e
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/byte_order_mark.mjs.map
 @@ -0,0 +1 @@
-+{"version":3,"file":"byte_order_mark.mjs","sourceRoot":"","sources":["byte_order_mark.ts"],"names":[],"mappings":"AAAA,SAAS,IAAI,CAAC,KAAa;IACvB,IAAI,KAAK,GAAG,CAAC;QACT,kBAAkB;QAClB,OAAO,CAAC,CAAC,CAAA;IACb,OAAO,KAAK,GAAG,CAAC,CAAC,mBAAmB;QAChC,CAAC,CAAC,CAAC;QACH,CAAC,CAAC,CAAC,CAAA;AACX,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAA"}
++{"version":3,"file":"byte_order_mark.mjs","sourceRoot":"","sources":["byte_order_mark.ts"],"names":[],"mappings":"AAAA,MAAM,CAAC,OAAO,UAAU,IAAI,CAAC,KAAa;IACtC,IAAI,KAAK,GAAG,CAAC;QACT,kBAAkB;QAClB,OAAO,CAAC,CAAC,CAAA;IACb,OAAO,KAAK,GAAG,CAAC,CAAC,mBAAmB;QAChC,CAAC,CAAC,CAAC;QACH,CAAC,CAAC,CAAC,CAAA;AACX,CAAC;AAED,OAAO,CAAC,GAAG,CAAC,IAAI,CAAC,CAAC,CAAC,CAAC,CAAA"}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/downleveled.js b/js/private/test/coverage/compiled/downleveled.js
 new file mode 100644
@@ -1426,10 +1447,10 @@ index 0000000000000000000000000000000000000000..9d410cc35b9a6d216acdabceb2e13a81
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/shared_line.js b/js/private/test/coverage/compiled/shared_line.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..aedf19efe0321e0d85ffe6818539369d8f3d009e
+index 0000000000000000000000000000000000000000..d523f259f9e7586ea2f7b385c1ddf876889eef24
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/shared_line.js
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,25 @@
 +function compare(value) {
 +  if (value > 9) {
 +    return "high";
@@ -1448,14 +1469,20 @@ index 0000000000000000000000000000000000000000..aedf19efe0321e0d85ffe6818539369d
 +done.catch(() => {
 +  console.log("uncovered");
 +}).then(() => console.log(compare(1), result));
++class Sizes {
++  static get small() {
++    return 1;
++  }
++}
++console.log(Sizes.small);
 +//# sourceMappingURL=shared_line.js.map
 diff --git a/js/private/test/coverage/compiled/shared_line.js.map b/js/private/test/coverage/compiled/shared_line.js.map
 new file mode 100644
-index 0000000000000000000000000000000000000000..7b55f8d5aa998a451b45a824eb3a55bf92551c50
+index 0000000000000000000000000000000000000000..3f4e45ebf7db9015318b945ceeab20cb3166a793
 --- /dev/null
 +++ b/js/private/test/coverage/compiled/shared_line.js.map
 @@ -0,0 +1 @@
-+{"version":3,"sources":["shared_line.ts"],"mappings":"AAAA,SAAS,QAAQ,OAAuB;AACpC,MAAI,QAAQ,GAAG;AACX,WAAO;AAAA,EACX,WAAW,QAAQ,GAAG;AAClB,WAAO;AAAA,EACX;AACA,SAAO;AACX;AAEA,SAAS,KAAK,UAAsB,OAAuB;AACvD,SAAO;AACX;AAEA,MAAM,SAAS,KAAK,MAAM;AACtB,UAAQ,IAAI,WAAW;AAC3B,GAAG,QAAQ,CAAC,EAAE,MAAM;AAEpB,MAAM,OAAO,QAAQ,QAAQ;AAE7B,KAAK,MAAM,MAAM;AACb,UAAQ,IAAI,WAAW;AAC3B,CAAC,EAAE,KAAK,MAAM,QAAQ,IAAI,QAAQ,CAAC,GAAG,MAAM,CAAC;","names":[]}
++{"version":3,"sources":["shared_line.ts"],"mappings":"AAAA,SAAS,QAAQ,OAAuB;AACpC,MAAI,QAAQ,GAAG;AACX,WAAO;AAAA,EACX,WAAW,QAAQ,GAAG;AAClB,WAAO;AAAA,EACX;AACA,SAAO;AACX;AAEA,SAAS,KAAK,UAAsB,OAAuB;AACvD,SAAO;AACX;AAEA,MAAM,SAAS,KAAK,MAAM;AACtB,UAAQ,IAAI,WAAW;AAC3B,GAAG,QAAQ,CAAC,EAAE,MAAM;AAEpB,MAAM,OAAO,QAAQ,QAAQ;AAE7B,KAAK,MAAM,MAAM;AACb,UAAQ,IAAI,WAAW;AAC3B,CAAC,EAAE,KAAK,MAAM,QAAQ,IAAI,QAAQ,CAAC,GAAG,MAAM,CAAC;AAE7C,MAAM,MAAM;AAAA,EACR,WAAW,QAAQ;AACf,WAAO;AAAA,EACX;AACJ;AAEA,QAAQ,IAAI,MAAM,KAAK;","names":[]}
 \ No newline at end of file
 diff --git a/js/private/test/coverage/compiled/uncalled.js b/js/private/test/coverage/compiled/uncalled.js
 new file mode 100644
@@ -1573,10 +1600,10 @@ index 0000000000000000000000000000000000000000..847c74b268f2159c2c8dbd90c7997b7b
 +require('node:vm').runInThisContext('0', { filename: 'file:///x%2Fy.js' })
 diff --git a/js/private/test/coverage/shared_line.ts b/js/private/test/coverage/shared_line.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..285f3ef440b6432e408334ce3a93120ad216d62f
+index 0000000000000000000000000000000000000000..5eb5e456573ef3ea5840143a0e1fac992438afba
 --- /dev/null
 +++ b/js/private/test/coverage/shared_line.ts
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,30 @@
 +function compare(value: number): string {
 +    if (value > 9) {
 +        return 'high'
@@ -1599,6 +1626,14 @@ index 0000000000000000000000000000000000000000..285f3ef440b6432e408334ce3a93120a
 +done.catch(() => {
 +    console.log('uncovered')
 +}).then(() => console.log(compare(1), result))
++
++class Sizes {
++    static get small() {
++        return 1
++    }
++}
++
++console.log(Sizes.small)
 diff --git a/js/private/test/coverage/source_map.ts b/js/private/test/coverage/source_map.ts
 new file mode 100644
 index 0000000000000000000000000000000000000000..063dc46c4d01711692e68eb4d0ad07cf32628531
