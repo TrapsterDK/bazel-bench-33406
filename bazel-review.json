@@ -1,9 +1,9 @@
 [
   {
-    "name": "test of the speed script, ubuntu",
-    "repo": "devhusdk/bazel",
-    "base": "c3896ec3d5132505a1cb93255778dd000a159351",
-    "script": "fork-speed-smoke",
-    "os": "ubuntu-24.04"
+    "name": "rules_ruby macOS minimum version, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-macos-minimum",
+    "os": "macos-15"
   }
 ]

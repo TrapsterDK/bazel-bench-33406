@@ -1,7 +1,8 @@
 source "$(dirname "$0")/ruby/common.sh"
 
 minimums() {
-  b build --macos_minimum_os=12.0 @bundle//:bundle || return
+  # Bazel prints the output of the install action to stdout.
+  b build --macos_minimum_os=12.0 @bundle//:bundle >&2 || return
   find -L "$(b info output_path 2>/dev/null)" -path '*vendor/bundle*' -name '*.bundle' -exec otool -l {} + |
     awk '$1 == "minos" { print $2 }' | sort | uniq -c
 }
