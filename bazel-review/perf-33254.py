@@ -40,7 +40,7 @@ fails_test = analysistest.make(_fails_test_impl, expect_failure = True)
 ''')
 for tree, libraries, tests in (("large", LIBRARIES, TESTS), ("small", SMALL, TESTS), ("plain", LIBRARIES, 0)):
     for i in range(libraries):
-        deps = [f"//{tree}/lib{d}" for d in (i // 2, i - 1) if 0 <= d < i]
+        deps = [f"//{tree}/lib{d}" for d in (i // 2, i // 3, i // 5) if d < i]
         bench.write(f"{tree}/lib{i}/BUILD.bazel", f'''load("@rules_java//java:java_library.bzl", "java_library")
 
 java_library(
@@ -57,7 +57,7 @@ java_binary(
     name = "tool",
     main_class = "Tool",
     visibility = ["//visibility:public"],
-    runtime_deps = ["//{tree}/lib{libraries - 1}"],
+    runtime_deps = {[f"//{tree}/lib{i}" for i in range(libraries)]},
 )
 ''')
     bench.write(f"{tree}/rules/BUILD.bazel", f'''load("//:defs.bzl", "fails_test", "generated")

@@ -1,4 +1,3 @@
 [
- {"name": "contents cache read-only and shared entries, windows", "repo": "TrapsterDK/bazel", "base": "809883ae9fcb1e87c559cd5800f73d46e9ba17d0", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
- {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "d593de1cd5b04b5f598cef20bb271e454bf62524", "script": "contents-cache-macos-vendor", "os": "macos-15"}
+ {"name": "bazel 33254, analysis tests that expect failures, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "perf-33254", "os": "ubuntu-24.04"}
 ]
