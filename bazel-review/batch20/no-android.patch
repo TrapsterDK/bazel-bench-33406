@@ -1,0 +1,55 @@
+diff --git a/.bazelrc b/.bazelrc
+index 0734eaa..4617879 100644
+--- a/.bazelrc
++++ b/.bazelrc
+@@ -37,8 +37,6 @@ build --enable_platform_specific_config
+ common:macos --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+ common:linux --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
+ 
+-common --repo_env=ACCEPTED_ANDROID_NDK_LICENSE_VERSION=r30
+-common --repo_env=ACCEPTED_ANDROID_SDK_LICENSE_VERSION=35
+ 
+ common --android_platforms=@rules_android//:arm64-v8a
+ common --java_language_version=17
+diff --git a/MODULE.bazel b/MODULE.bazel
+index c2d63d7..4d083c6 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -369,37 +369,6 @@ maven.install(
+ )
+ use_repo(maven, "rules_android_maven")
+ 
+-android = use_extension(
+-    "@hermetic_android_toolchains//:extensions.bzl",
+-    "android",
+-    dev_dependency = True,
+-)
+-android.sdk(
+-    build_tools_version = "35.0.0",
+-    version = "35",
+-)
+-android.ndk(
+-    api_level = 28,
+-    version = "r30",
+-)
+-use_repo(android, "androidndk", "androidsdk")
+-
+-# Make @rules_android's @androidsdk labels resolve to the hermetic SDK.
+-rules_android_sdk = use_extension("@rules_android//rules/android_sdk_repository:rule.bzl", "android_sdk_repository_extension", dev_dependency = True)
+-
+-override_repo(rules_android_sdk, "androidsdk")
+-
+-# Make @rules_android_ndk's @androidndk labels resolve to the hermetic SDK.
+-rules_android_ndk = use_extension("@rules_android_ndk//:extension.bzl", "android_ndk_repository_extension", dev_dependency = True)
+-
+-override_repo(rules_android_ndk, "androidndk")
+-
+-register_toolchains(
+-    "@androidndk//:all",
+-    "@androidsdk//:all",
+-    dev_dependency = True,
+-)
+-
+ http_archive(
+     name = "android_emulator",
+     build_file_content = """\

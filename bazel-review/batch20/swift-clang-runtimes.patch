@@ -1,0 +1,17 @@
+diff --git a/swift/internal/extensions/toolchain.BUILD b/swift/internal/extensions/toolchain.BUILD
+index fafa1366..5259da88 100644
+--- a/swift/internal/extensions/toolchain.BUILD
++++ b/swift/internal/extensions/toolchain.BUILD
+@@ -25,6 +25,12 @@ exports_files([
+     "usr/bin/swift-format",
+ ])
+ 
++### Clang runtimes that callers link themselves. Xcode ships no libFuzzer. ###
++exports_files(glob(
++    ["usr/lib/clang/*/lib/**"],
++    allow_empty = True,
++))
++
+ ### Tools referenced by Swift SDK cross-compilation repositories. ###
+ 
+ exports_files([

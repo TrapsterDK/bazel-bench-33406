@@ -1,23 +1,23 @@
 [
  {
-  "name": "gazelle package info labels, ubuntu-24.04",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-package-info-labels",
+  "name": "rules_swift clang runtimes and rules_zig macOS binaries, macos-15",
+  "repo": "bazelbuild/rules_swift",
+  "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+  "script": "batch20-macos",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_swift clang runtimes, ubuntu-24.04",
+  "repo": "bazelbuild/rules_swift",
+  "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+  "script": "swift-clang-runtimes",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "gazelle re-exported Go deps, ubuntu-24.04",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-reexported-go-deps",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "bazel_linux_packages source data, ubuntu-24.04",
-  "repo": "lukasoyen/bazel_linux_packages",
-  "base": "a92a43a6cad81689e8c1ad441530eac142a24915",
-  "script": "linux-packages-source-data",
+  "name": "rules_zig macOS binaries cross-compiled, ubuntu-24.04",
+  "repo": "hermeticbuild/rules_zig",
+  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
+  "script": "zig-macos-binary-bytes",
   "os": "ubuntu-24.04"
  }
 ]
