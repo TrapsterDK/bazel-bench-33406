@@ -1,91 +1,30 @@
 diff --git a/crosstool/BUILD b/crosstool/BUILD
-index bd72396..6ddfcac 100644
+index bd72396..47d5693 100644
 --- a/crosstool/BUILD
 +++ b/crosstool/BUILD
-@@ -1,4 +1,4 @@
--load("//rules:apple_genrule.bzl", "apple_genrule")
-+load(":layering_check_modulemap.bzl", "layering_check_modulemap")
- load(":universal_exec_tool.bzl", "force_exec", "universal_exec_tool")
- 
- package(default_visibility = ["//visibility:public"])
-@@ -8,12 +8,10 @@ exports_files(glob(
-     ["**"],
- ))
- 
--apple_genrule(
-+layering_check_modulemap(
-     name = "generate_layering_check_modulemap",
--    outs = ["layering_check.modulemap"],
--    cmd = "$(execpath generate-modulemap.sh) > $(OUTS)",
-+    out = "layering_check.modulemap",
-     tags = ["manual"],
--    tools = ["generate-modulemap.sh"],
+@@ -16,7 +16,8 @@ apple_genrule(
+     tools = ["generate-modulemap.sh"],
  )
  
- # TODO: Remove when we drop bazel 7.x
-diff --git a/crosstool/generate-modulemap.sh b/crosstool/generate-modulemap.sh
-index 83ee465..931cea8 100755
---- a/crosstool/generate-modulemap.sh
-+++ b/crosstool/generate-modulemap.sh
-@@ -2,6 +2,8 @@
- 
- set -euo pipefail
- 
-+exec > "$1"
-+
- cd "${DEVELOPER_DIR:-/Library/Developer/CommandLineTools}"
- 
- echo 'module "crosstool" [system] {'
-diff --git a/crosstool/layering_check_modulemap.bzl b/crosstool/layering_check_modulemap.bzl
-new file mode 100644
-index 0000000..84da36f
---- /dev/null
-+++ b/crosstool/layering_check_modulemap.bzl
-@@ -0,0 +1,47 @@
-+"""Rule that writes the module map of the Xcode headers for the layering check."""
-+
-+load("//lib:apple_support.bzl", "apple_support")
-+
-+_APPLE_GENRULE_TOOLCHAIN_TYPE = Label("//rules/private:apple_genrule_toolchain_type")
-+
-+def _layering_check_modulemap_impl(ctx):
-+    env = {}
-+    execution_requirements = {"supports-path-mapping": "1"}
-+    if ctx.toolchains[_APPLE_GENRULE_TOOLCHAIN_TYPE] != None:
-+        xcode_config = ctx.attr._xcode_config[apple_common.XcodeVersionConfig]
-+
-+        # Not apple_support.run(): it names the target platform in the
-+        # environment, so each platform would need an action of its own.
-+        env = apple_support.apple_host_system_env(xcode_config)
-+        execution_requirements.update(xcode_config.execution_info())
-+
-+    args = ctx.actions.args()
-+    args.add(ctx.outputs.out)
-+    ctx.actions.run(
-+        arguments = [args],
-+        env = env,
-+        executable = ctx.executable._generator,
-+        execution_requirements = execution_requirements,
-+        mnemonic = "LayeringCheckModuleMap",
-+        outputs = [ctx.outputs.out],
-+        progress_message = "Generating %{output}",
-+        use_default_shell_env = True,
-+    )
-+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
-+
-+layering_check_modulemap = rule(
-+    implementation = _layering_check_modulemap_impl,
-+    attrs = apple_support.action_required_attrs() | {
-+        "out": attr.output(mandatory = True),
-+        "_generator": attr.label(
-+            allow_single_file = True,
-+            cfg = "exec",
-+            default = "//crosstool:generate-modulemap.sh",
-+            executable = True,
-+        ),
-+        # Run the action on the platform that the optional macOS toolchain was
-+        # resolved for, including when automatic execution groups are enabled.
-+        "_use_auto_exec_groups": attr.bool(default = False),
-+    },
-+    toolchains = [config_common.toolchain_type(_APPLE_GENRULE_TOOLCHAIN_TYPE, mandatory = False)],
-+)
+-# TODO: Remove when we drop bazel 7.x
++# The module map is the same for every target platform. The exec configuration
++# makes it only once.
+ force_exec(
+     name = "exec_layering_check_modulemap",
+     target = ":generate_layering_check_modulemap",
+diff --git a/toolchain/BUILD b/toolchain/BUILD
+index f16db3b..9aaa409 100644
+--- a/toolchain/BUILD
++++ b/toolchain/BUILD
+@@ -828,9 +828,9 @@ cc_make_variable(
+ negatable_feature(
+     name = "__layering_check_modulemap",
+     actions = ["@rules_cc//cc/toolchains/actions:compile_actions"],
+-    data = ["//crosstool:generate_layering_check_modulemap"],
++    data = ["//crosstool:exec_layering_check_modulemap"],
+     env = {"APPLE_SUPPORT_MODULEMAP": "{modulemap}"},
+-    format = {"modulemap": "//crosstool:generate_layering_check_modulemap"},
++    format = {"modulemap": "//crosstool:exec_layering_check_modulemap"},
+     requires_any_of = ["@rules_cc//cc/toolchains/args/layering_check"],
+     visibility = ["//visibility:public"],  # Referenced through the optional enabling of layering_check
+ )

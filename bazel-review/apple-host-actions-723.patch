@@ -1,0 +1,322 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+index c726a38e..9577244c 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -72,3 +72,7 @@ register_toolchains(
+ toolchain_env = use_repo_rule("//toolchain:toolchain_env.bzl", "toolchain_env")
+ 
+ toolchain_env(name = "apple_support_toolchain_env")
++
++clt_env = use_repo_rule("//toolchain:clt_env.bzl", "clt_env")
++
++clt_env(name = "apple_support_clt_env")
+diff --git a/rules/private/BUILD b/rules/private/BUILD
+index 2d15c941..f9e94c98 100644
+--- a/rules/private/BUILD
++++ b/rules/private/BUILD
+@@ -8,7 +8,15 @@ toolchain_type(
+     visibility = ["//visibility:public"],
+ )
+ 
+-apple_genrule_toolchain(name = "macos_toolchain")
++apple_genrule_toolchain(name = "xcode_toolchain")
++
++alias(
++    name = "macos_toolchain",
++    actual = select({
++        "//toolchain:no_xcode_version": "@apple_support_clt_env//:genrule_toolchain",
++        "//conditions:default": ":xcode_toolchain",
++    }),
++)
+ 
+ toolchain(
+     name = "macos_apple_genrule_toolchain",
+diff --git a/rules/private/apple_genrule.bzl b/rules/private/apple_genrule.bzl
+index 1f5220b7..8056d298 100644
+--- a/rules/private/apple_genrule.bzl
++++ b/rules/private/apple_genrule.bzl
+@@ -18,11 +18,12 @@ load("//lib:apple_support.bzl", "apple_support")
+ 
+ _APPLE_GENRULE_TOOLCHAIN_TYPE = Label("//rules/private:apple_genrule_toolchain_type")
+ 
+-def _apple_genrule_toolchain_impl(_ctx):
+-    return [platform_common.ToolchainInfo()]
++def _apple_genrule_toolchain_impl(ctx):
++    return [platform_common.ToolchainInfo(env = ctx.attr.env)]
+ 
+ apple_genrule_toolchain = rule(
+     implementation = _apple_genrule_toolchain_impl,
++    attrs = {"env": attr.string_dict()},
+ )
+ 
+ def _compute_make_variables(
+@@ -60,10 +61,13 @@ def _apple_genrule_impl(ctx):
+     resolved_srcs = depset(transitive = [dep[DefaultInfo].files for dep in ctx.attr.srcs])
+     label_dict = {dep.label: dep[DefaultInfo].files.to_list() for dep in ctx.attr.srcs}
+ 
++    env = ctx.configuration.default_shell_env
+     execution_requirements = {}
+     xcode_config = None
+     apple_platform_info = None
+-    if ctx.toolchains[_APPLE_GENRULE_TOOLCHAIN_TYPE] != None:
++    macos_toolchain = ctx.toolchains[_APPLE_GENRULE_TOOLCHAIN_TYPE]
++    if macos_toolchain != None:
++        env = env | macos_toolchain.env
+         xcode_config = ctx.attr._xcode_config[apple_common.XcodeVersionConfig]
+         execution_requirements.update(xcode_config.execution_info())
+         apple_platform_info = apple_support.platform_info_from_rule_ctx(
+@@ -96,13 +100,14 @@ def _apple_genrule_impl(ctx):
+         arguments = argv[1:],
+         inputs = depset(resolved_inputs + [ctx.file._genrule_setup], transitive = [resolved_srcs]),
+         outputs = files_to_build,
+-        env = ctx.configuration.default_shell_env,
++        env = env,
+         use_default_shell_env = True,
+         execution_requirements = execution_requirements,
+         progress_message = "%s %s" % (message, ctx.label),
+         mnemonic = "Genrule",
+     )
+-    if xcode_config != None:
++
++    if xcode_config and xcode_config.xcode_version():
+         apple_support.run(
+             actions = ctx.actions,
+             xcode_config = xcode_config,
+diff --git a/test/apple_genrule_tests.bzl b/test/apple_genrule_tests.bzl
+index b1d6a4ff..40a6f3de 100644
+--- a/test/apple_genrule_tests.bzl
++++ b/test/apple_genrule_tests.bzl
+@@ -27,24 +27,32 @@ def _apple_genrule_platform_test_impl(ctx):
+     if not action:
+         return analysistest.end(env)
+ 
++    expect_xcode = ctx.attr.macos_execution and not ctx.attr.clt_toolchain
+     for variable in [
+         "APPLE_SDK_PLATFORM",
+         "APPLE_SDK_VERSION_OVERRIDE",
+         "XCODE_VERSION_OVERRIDE",
+     ]:
+-        asserts.equals(env, ctx.attr.macos_execution, variable in action.env, variable)
++        asserts.equals(env, expect_xcode, variable in action.env, variable)
++    if ctx.attr.clt_toolchain:
++        for variable, value in ctx.attr.clt_toolchain[platform_common.ToolchainInfo].env.items():
++            asserts.equals(env, value, action.env.get(variable), variable)
++    else:
++        for variable in ["APPLE_CLT_CLANG_VERSION", "APPLE_CLT_SDK_VERSION"]:
++            asserts.false(env, variable in action.env, variable)
+ 
+     return analysistest.end(env)
+ 
+-def _make_platform_test(target_platform, macos_available = True):
++def _make_platform_test(target_platform, macos_available = True, clt = False):
+     execution_platforms = [str(Label("//test:apple_genrule_linux_platform"))]
+     if macos_available:
+         execution_platforms.append(str(Label("//test:apple_genrule_macos_platform")))
++    config = str(Label("//test:empty_xcode_config" if clt else "//test:apple_genrule_xcode_config"))
+     config_settings = {
+         "//command_line_option:platforms": str(Label(target_platform)),
+         "//command_line_option:extra_execution_platforms": execution_platforms,
+-        "//command_line_option:xcode_version_config": str(Label("//test:apple_genrule_xcode_config")),
+-        str(Label("//xcode:starlark_version_config")): str(Label("//test:apple_genrule_xcode_config")),
++        "//command_line_option:xcode_version_config": config,
++        str(Label("//xcode:starlark_version_config")): config,
+     }
+     if not macos_available:
+         # Bazel also considers the host platform for execution. Replace it so
+@@ -54,6 +62,7 @@ def _make_platform_test(target_platform, macos_available = True):
+     return analysistest.make(
+         _apple_genrule_platform_test_impl,
+         attrs = {
++            "clt_toolchain": attr.label(default = "@apple_support_clt_env//:genrule_toolchain" if clt else None),
+             "macos_execution": attr.bool(),
+         },
+         config_settings = config_settings,
+@@ -62,6 +71,7 @@ def _make_platform_test(target_platform, macos_available = True):
+ _linux_target_test = _make_platform_test("//test:apple_genrule_linux_platform")
+ _macos_target_test = _make_platform_test("//platforms:darwin_arm64")
+ _linux_only_test = _make_platform_test("//test:apple_genrule_linux_platform", macos_available = False)
++_clt_test = _make_platform_test("//platforms:darwin_arm64", clt = True)
+ 
+ def apple_genrule_test_suite(name):
+     """Tests Linux and macOS execution independently of the target platform.
+@@ -146,4 +156,13 @@ def apple_genrule_test_suite(name):
+         )
+         tests.append(test_name)
+ 
++    if bazel_features.apple.xcode_config_migrated:
++        test_name = name + "_modulemap_clt_test"
++        _clt_test(
++            name = test_name,
++            target_under_test = "//crosstool:generate_layering_check_modulemap",
++            macos_execution = True,
++        )
++        tests.append(test_name)
++
+     native.test_suite(name = name, tests = tests)
+diff --git a/test/compiling_tests.bzl b/test/compiling_tests.bzl
+index 2e40c0e6..f314bdef 100644
+--- a/test/compiling_tests.bzl
++++ b/test/compiling_tests.bzl
+@@ -1,12 +1,16 @@
+ """Tests for compilation behavior."""
+ 
+ load("@bazel_features//:features.bzl", "bazel_features")
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
++load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
+ load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
+ load("@rules_cc//cc/toolchains:feature.bzl", "cc_feature")
+ load(
+     "//test/rules:action_command_line_test.bzl",
+     "make_action_command_line_test_rule",
+ )
++load(":cc_toolchain_forwarder.bzl", "CcWrapperInfo")
+ 
+ default_test = make_action_command_line_test_rule()
+ 
+@@ -84,12 +88,35 @@ save_temps_test = make_action_command_line_test_rule(
+     },
+ )
+ 
+-empty_xcodes_test = make_action_command_line_test_rule(
+-    config_settings = {
+-        "//command_line_option:xcode_version_config": str(Label(
+-            "//test:empty_xcode_config",
+-        )),
+-    },
++_EMPTY_XCODE_CONFIG = {
++    "//command_line_option:xcode_version_config": str(Label("//test:empty_xcode_config")),
++    str(Label("//xcode:starlark_version_config")): str(Label("//test:empty_xcode_config")),
++}
++
++empty_xcodes_test = make_action_command_line_test_rule(config_settings = _EMPTY_XCODE_CONFIG)
++
++def _clt_compile_env_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    cc_toolchain = analysistest.target_under_test(env)[CcWrapperInfo].provider
++    features = cc_common.configure_features(ctx = ctx, cc_toolchain = cc_toolchain)
++    compile_env = cc_common.get_environment_variables(
++        feature_configuration = features,
++        action_name = ACTION_NAMES.cpp_compile,
++        variables = cc_common.create_compile_variables(
++            feature_configuration = features,
++            cc_toolchain = cc_toolchain,
++        ),
++    )
++    for variable, value in ctx.attr._clt_toolchain[platform_common.ToolchainInfo].env.items():
++        asserts.equals(env, value, compile_env.get(variable), variable)
++    asserts.false(env, "XCODE_VERSION_OVERRIDE" in compile_env)
++    return analysistest.end(env)
++
++_clt_compile_env_test = analysistest.make(
++    _clt_compile_env_test_impl,
++    attrs = {"_clt_toolchain": attr.label(default = "@apple_support_clt_env//:genrule_toolchain")},
++    fragments = ["cpp"],
++    config_settings = _EMPTY_XCODE_CONFIG,
+ )
+ 
+ disable_ns_block_assertions_feature_test = make_action_command_line_test_rule(
+@@ -254,6 +281,11 @@ def compiling_test_suite(name):
+     )
+ 
+     if bazel_features.apple.xcode_config_migrated:
++        _clt_compile_env_test(
++            name = "{}_clt_env_test".format(name),
++            tags = [name, "requires_rules_based_toolchain"],
++            target_under_test = "//test:default_cc_toolchain_forwarder",
++        )
+         empty_xcodes_test(
+             name = "{}_empty_xcodes_target_test".format(name),
+             tags = [name],
+diff --git a/toolchain/BUILD b/toolchain/BUILD
+index f16db3ba..6e82795f 100644
+--- a/toolchain/BUILD
++++ b/toolchain/BUILD
+@@ -297,14 +297,9 @@ enableable_feature(
+     requires_not_none = "@rules_cc//cc/toolchains/variables:serialized_diagnostics_file",
+ )
+ 
+-cc_args(
++alias(
+     name = "clt_env",
+-    actions = ["@rules_cc//cc/toolchains/actions:all_actions"],
+-    env = {
+-        "DEVELOPER_DIR": "/Library/Developer/CommandLineTools",
+-        "SDKROOT": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+-        "ZERO_AR_DATE": "1",
+-    },
++    actual = "@apple_support_clt_env//:clt_env",
+ )
+ 
+ cc_args(
+diff --git a/toolchain/clt_env.bzl b/toolchain/clt_env.bzl
+new file mode 100644
+index 00000000..8096ad57
+--- /dev/null
++++ b/toolchain/clt_env.bzl
+@@ -0,0 +1,65 @@
++"""Detect the installed Command Line Tools version."""
++
++def _clt_env(repository_ctx):
++    if not repository_ctx.os.name.startswith("mac os"):
++        return {}
++
++    developer_dir = "/Library/Developer/CommandLineTools"
++    sdkroot = developer_dir + "/SDKs/MacOSX.sdk"
++    env = {
++        "DEVELOPER_DIR": developer_dir,
++        "SDKROOT": sdkroot,
++    }
++
++    clang = repository_ctx.path(developer_dir + "/usr/bin/clang")
++    repository_ctx.watch(clang)
++    if clang.exists:
++        result = repository_ctx.execute([
++            "/usr/bin/env",
++            "-i",
++            "DEVELOPER_DIR={}".format(developer_dir),
++            clang,
++            "--version",
++        ])
++        if result.return_code == 0:
++            env["APPLE_CLT_CLANG_VERSION"] = result.stdout.split("\n", 1)[0]
++
++    sdk_settings = repository_ctx.path(sdkroot + "/SDKSettings.json")
++    repository_ctx.watch(sdk_settings)
++    if sdk_settings.exists:
++        version = json.decode(repository_ctx.read(sdk_settings))["Version"]
++        env["APPLE_CLT_SDK_VERSION"] = version
++
++    return env
++
++def _clt_env_impl(repository_ctx):
++    repository_ctx.file("BUILD.bazel", """\
++load("@apple_support//rules/private:apple_genrule.bzl", "apple_genrule_toolchain")
++load("@rules_cc//cc/toolchains:args.bzl", "cc_args")
++
++_CLT_ENV = %s
++
++cc_args(
++    name = "clt_env",
++    actions = ["@rules_cc//cc/toolchains/actions:all_actions"],
++    env = _CLT_ENV | {"ZERO_AR_DATE": "1"},
++    visibility = ["@apple_support//toolchain:__pkg__"],
++)
++
++apple_genrule_toolchain(
++    name = "genrule_toolchain",
++    env = _CLT_ENV,
++    visibility = [
++        "@apple_support//:__subpackages__",
++    ],
++)
++""" % repr(_clt_env(repository_ctx)))
++
++    if hasattr(repository_ctx, "repo_metadata"):
++        return repository_ctx.repo_metadata(reproducible = True)
++    return None
++
++clt_env = repository_rule(
++    implementation = _clt_env_impl,
++    configure = True,
++)

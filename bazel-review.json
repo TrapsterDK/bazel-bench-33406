@@ -1,9 +1,16 @@
 [
   {
-    "name": "dotnet-launcher-line-endings Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-line-endings",
-    "os": "windows-2022"
+    "name": "apple_support module map once, macos-26",
+    "repo": "bazelbuild/apple_support",
+    "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
+    "script": "apple-host-actions",
+    "os": "macos-26"
+  },
+  {
+    "name": "apple_support module map once, ubuntu-24.04",
+    "repo": "bazelbuild/apple_support",
+    "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
+    "script": "apple-host-actions-linux",
+    "os": "ubuntu-24.04"
   }
 ]

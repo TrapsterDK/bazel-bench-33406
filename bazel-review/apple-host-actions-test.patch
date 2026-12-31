@@ -1,82 +1,58 @@
-diff --git a/test/apple_genrule_tests.bzl b/test/apple_genrule_tests.bzl
-index b1d6a4f..b0c3a1d 100644
---- a/test/apple_genrule_tests.bzl
-+++ b/test/apple_genrule_tests.bzl
-@@ -36,7 +36,7 @@ def _apple_genrule_platform_test_impl(ctx):
+diff --git a/test/layering_check/BUILD b/test/layering_check/BUILD
+index 739ce40..daca231 100644
+--- a/test/layering_check/BUILD
++++ b/test/layering_check/BUILD
+@@ -1,6 +1,7 @@
+ load("@bazel_skylib//rules:build_test.bzl", "build_test")
+ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test", "objc_library")
+ load("//test/rules:action_command_line_test.bzl", "action_command_line_test")
++load(":modulemap_config_test.bzl", "modulemap_config_test")
  
-     return analysistest.end(env)
+ package(features = ["layering_check"])
  
--def _make_platform_test(target_platform, macos_available = True):
-+def _config_settings(target_platform, macos_available = True):
-     execution_platforms = [str(Label("//test:apple_genrule_linux_platform"))]
-     if macos_available:
-         execution_platforms.append(str(Label("//test:apple_genrule_macos_platform")))
-@@ -50,13 +50,36 @@ def _make_platform_test(target_platform, macos_available = True):
-         # Bazel also considers the host platform for execution. Replace it so
-         # this test has no macOS candidate, even when run on a Mac.
-         config_settings["//command_line_option:host_platform"] = str(Label("//test:apple_genrule_linux_platform"))
-+    return config_settings
+@@ -86,6 +87,12 @@ action_command_line_test(
+     target_under_test = ":cxx20_non_textual_module_map",
+ )
+ 
++modulemap_config_test(
++    name = "modulemap_config_test",
++    tags = ["requires_rules_based_toolchain"],
++    target_under_test = ":cxx20_non_textual_module_map",
++)
 +
-+def _modulemap_action_test_impl(ctx):
+ action_command_line_test(
+     name = "no_cxx_modules_flags_from_layering_check_test",
+     expected_argv = [
+diff --git a/test/layering_check/modulemap_config_test.bzl b/test/layering_check/modulemap_config_test.bzl
+new file mode 100644
+index 0000000..9317f14
+--- /dev/null
++++ b/test/layering_check/modulemap_config_test.bzl
+@@ -0,0 +1,27 @@
++"""Test that the module map of the Xcode headers is not made for each target platform."""
++
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++load("//test:test_helpers.bzl", "find_action")
++
++def _modulemap_config_test_impl(ctx):
 +    env = analysistest.begin(ctx)
-+    [action] = analysistest.target_actions(env)
++    action = find_action(env, "CppCompile")
++    if not action:
++        return analysistest.end(env)
 +
-+    asserts.true(env, "XCODE_VERSION_OVERRIDE" in action.env)
-+
-+    # The file is the same for every target platform. The action can only be
-+    # shared if neither its environment nor its command line names one.
-+    for variable in ["APPLE_SDK_PLATFORM", "APPLE_SDK_VERSION_OVERRIDE"]:
-+        asserts.false(env, variable in action.env, variable)
-+    asserts.equals(env, "bazel-out/cfg/bin/crosstool/layering_check.modulemap", action.argv[-1])
++    modulemaps = [
++        file
++        for file in action.inputs.to_list()
++        if file.basename == "layering_check.modulemap"
++    ]
++    asserts.equals(env, 1, len(modulemaps))
++    for modulemap in modulemaps:
++        asserts.false(
++            env,
++            modulemap.path.startswith(analysistest.target_bin_dir_path(env) + "/"),
++            "{} is in the target configuration".format(modulemap.path),
++        )
 +
 +    return analysistest.end(env)
 +
-+_modulemap_action_test = analysistest.make(
-+    _modulemap_action_test_impl,
-+    config_settings = _config_settings("//platforms:ios_arm64") | {
-+        "//command_line_option:experimental_output_paths": "strip",
-+    },
-+)
- 
-+def _make_platform_test(target_platform, macos_available = True):
-     return analysistest.make(
-         _apple_genrule_platform_test_impl,
-         attrs = {
-             "macos_execution": attr.bool(),
-         },
--        config_settings = config_settings,
-+        config_settings = _config_settings(target_platform, macos_available),
-     )
- 
- _linux_target_test = _make_platform_test("//test:apple_genrule_linux_platform")
-@@ -134,16 +157,19 @@ def apple_genrule_test_suite(name):
- 
-     # These commands need Xcode even when Linux is the preferred execution
-     # platform. Check the actual crosstool actions, not only their consumers.
--    for tool, target in [
--        ("wrapped_clang", "//crosstool:exec_wrapped_clang.target_config"),
--        ("modulemap", "//crosstool:generate_layering_check_modulemap"),
--    ]:
--        test_name = name + "_" + tool + "_linux_first_test"
--        _macos_target_test(
--            name = test_name,
--            target_under_test = target,
--            macos_execution = True,
--        )
--        tests.append(test_name)
-+    test_name = name + "_wrapped_clang_linux_first_test"
-+    _macos_target_test(
-+        name = test_name,
-+        target_under_test = "//crosstool:exec_wrapped_clang.target_config",
-+        macos_execution = True,
-+    )
-+    tests.append(test_name)
-+
-+    test_name = name + "_modulemap_linux_first_test"
-+    _modulemap_action_test(
-+        name = test_name,
-+        target_under_test = "//crosstool:generate_layering_check_modulemap",
-+    )
-+    tests.append(test_name)
- 
-     native.test_suite(name = name, tests = tests)
++modulemap_config_test = analysistest.make(_modulemap_config_test_impl)
