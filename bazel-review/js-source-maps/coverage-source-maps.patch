@@ -74,7 +74,7 @@ index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a2682
      ],
      outs = ["bundle.js"],
 diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
-index 397dd0b3054f81fe4e226fe02060b59c5df04553..a6a2a201a84e0b03f71c3e77e51d8c3b4dfbbb16 100644
+index 397dd0b3054f81fe4e226fe02060b59c5df04553..5809ae5b2a41fad83921fb5b88ba283ad325628a 100644
 --- a/js/private/coverage/bundle/c8.js
 +++ b/js/private/coverage/bundle/c8.js
 @@ -1,6 +1,8 @@
@@ -120,7 +120,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..a6a2a201a84e0b03f71c3e77e51d8c3b
      }
  
      globSync(cwd = this.root) {
-@@ -98,6 +112,105 @@ class ManifestExclude {
+@@ -98,6 +112,107 @@ class ManifestExclude {
      }
  }
  
@@ -148,6 +148,8 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..a6a2a201a84e0b03f71c3e77e51d8c3b
 +    const hasCode = []
 +    let lineStart = 0
 +    decode(data.mappings).forEach((line, i) => {
++        // tsc also counts U+2028 as a line break.
++        if (i >= code.length) return
 +        line.forEach((segment, j) => {
 +            if (segment.length === 1) return
 +            const [column] = segment
@@ -226,7 +228,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..a6a2a201a84e0b03f71c3e77e51d8c3b
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -110,7 +223,51 @@ const report = new Report({
+@@ -110,7 +225,51 @@ const report = new Report({
      reporter: ['lcovonly'],
  })
  
@@ -292,7 +294,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
-index 222aa88557d332455b466ca48e0ad5a818763e1d..1cb22a1f0a3d924dd71c13ac720ce1ccf0ebed01 100644
+index 222aa88557d332455b466ca48e0ad5a818763e1d..5d4346052f29e1261bd8cd756b8061be0cbb2a7e 100644
 --- a/js/private/coverage/coverage.js
 +++ b/js/private/coverage/coverage.js
 @@ -16,6 +16,105 @@ var require$$1$3 = require('url');
@@ -435,7 +437,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..1cb22a1f0a3d924dd71c13ac720ce1cc
      }
  
      globSync(cwd = this.root) {
-@@ -16163,6 +16274,105 @@ class ManifestExclude {
+@@ -16163,6 +16274,107 @@ class ManifestExclude {
      }
  }
  
@@ -463,6 +465,8 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..1cb22a1f0a3d924dd71c13ac720ce1cc
 +    const hasCode = [];
 +    let lineStart = 0;
 +    decode(data.mappings).forEach((line, i) => {
++        // tsc also counts U+2028 as a line break.
++        if (i >= code.length) return
 +        line.forEach((segment, j) => {
 +            if (segment.length === 1) return
 +            const [column] = segment;
@@ -541,7 +545,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..1cb22a1f0a3d924dd71c13ac720ce1cc
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -16175,7 +16385,51 @@ const report = new c8Exports.Report({
+@@ -16175,7 +16387,51 @@ const report = new c8Exports.Report({
      reporter: ['lcovonly'],
  });
  
@@ -618,7 +622,7 @@ index 46ba328dcf7eca144973a2c16ccfce3d3a532959..00c1f4e7afd93113f06cd3a83deab64c
                  cache[url] = { data: map.payload, lineLengths: map.lineLengths }
              }
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b31e490af 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..64f28506809bfe514573858197f69aab35b676b4 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -641,7 +645,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,488 @@ coverage_transpiled_test(
+@@ -180,6 +182,497 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -663,6 +667,8 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b
 +        "",
 +        "sourceMapCovered('source map')",
 +    ])]},
++    # More lines than the file has, as tsc writes for a file with a raw U+2028.
++    "extra_lines": {"mappings": "AAEA" + 8 * ";AACA" + 3 * ";AAAA"},
 +}
 +
 +[
@@ -742,6 +748,13 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b
 +    data = [":sources_content_compiled"],
 +    enable_runfiles = _ENABLE_RUNFILES,
 +    entry_point = "sources_content.js",
++)
++
++coverage_source_map_test(
++    name = "extra_lines",
++    data = [":extra_lines_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "extra_lines.js",
 +)
 +
 +# The source that the map of brackets.js names is not in the coverage manifest.

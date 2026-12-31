@@ -55,7 +55,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b31e490af 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..64f28506809bfe514573858197f69aab35b676b4 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -78,7 +78,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b
          echo "expected '$expected' in the report for transpiled_lib.js:" >&2
          echo "$record" >&2
          exit 1
-@@ -180,6 +182,488 @@ coverage_transpiled_test(
+@@ -180,6 +182,497 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -100,6 +100,8 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b
 +        "",
 +        "sourceMapCovered('source map')",
 +    ])]},
++    # More lines than the file has, as tsc writes for a file with a raw U+2028.
++    "extra_lines": {"mappings": "AAEA" + 8 * ";AACA" + 3 * ";AAAA"},
 +}
 +
 +[
@@ -179,6 +181,13 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..4f90bda37bfb8d4cb0b1ee6ba4a26b8b
 +    data = [":sources_content_compiled"],
 +    enable_runfiles = _ENABLE_RUNFILES,
 +    entry_point = "sources_content.js",
++)
++
++coverage_source_map_test(
++    name = "extra_lines",
++    data = [":extra_lines_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "extra_lines.js",
 +)
 +
 +# The source that the map of brackets.js names is not in the coverage manifest.

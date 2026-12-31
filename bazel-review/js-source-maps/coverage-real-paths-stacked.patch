@@ -74,7 +74,7 @@ index 339c79b354c487ad37b3eab0de3358dd2938d56b..0ec1ce7b4eee2152669eb53f2f5a2682
      ],
      outs = ["bundle.js"],
 diff --git a/js/private/coverage/bundle/c8.js b/js/private/coverage/bundle/c8.js
-index 397dd0b3054f81fe4e226fe02060b59c5df04553..e12ef89b8749254fcc98c86e995f23a26cb23617 100644
+index 397dd0b3054f81fe4e226fe02060b59c5df04553..6c440121daa3bf468d5d0f5cfe22f79d31d9fbbe 100644
 --- a/js/private/coverage/bundle/c8.js
 +++ b/js/private/coverage/bundle/c8.js
 @@ -1,6 +1,8 @@
@@ -120,7 +120,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e12ef89b8749254fcc98c86e995f23a2
      }
  
      globSync(cwd = this.root) {
-@@ -98,6 +112,105 @@ class ManifestExclude {
+@@ -98,6 +112,107 @@ class ManifestExclude {
      }
  }
  
@@ -148,6 +148,8 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e12ef89b8749254fcc98c86e995f23a2
 +    const hasCode = []
 +    let lineStart = 0
 +    decode(data.mappings).forEach((line, i) => {
++        // tsc also counts U+2028 as a line break.
++        if (i >= code.length) return
 +        line.forEach((segment, j) => {
 +            if (segment.length === 1) return
 +            const [column] = segment
@@ -226,7 +228,7 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e12ef89b8749254fcc98c86e995f23a2
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -110,7 +223,115 @@ const report = new Report({
+@@ -110,7 +225,117 @@ const report = new Report({
      reporter: ['lcovonly'],
  })
  
@@ -268,6 +270,8 @@ index 397dd0b3054f81fe4e226fe02060b59c5df04553..e12ef89b8749254fcc98c86e995f23a2
 +                moveSource(source, file, runfile)
 +            )
 +            const moved = { ...map, data: { ...map.data, sources } }
++            // Node leaves the key out of a profile without source maps.
++            profile['source-map-cache'] ??= {}
 +            profile['source-map-cache'][url] = moved
 +            sourceMaps.set(runfile, moved)
 +        }
@@ -356,7 +360,7 @@ index 2781f6fd7908d8e64d39cae42a1bf2d3c5ad6f47..d3ec3a8c32f5aaef2356b38bc34f59d3
      },
      "devDependencies": {
 diff --git a/js/private/coverage/coverage.js b/js/private/coverage/coverage.js
-index 222aa88557d332455b466ca48e0ad5a818763e1d..0ea48fdd072b792ec1542faa684226aca7d50382 100644
+index 222aa88557d332455b466ca48e0ad5a818763e1d..71377e5cfc9f763f4b34d52fda0f1168caedd4f4 100644
 --- a/js/private/coverage/coverage.js
 +++ b/js/private/coverage/coverage.js
 @@ -16,6 +16,105 @@ var require$$1$3 = require('url');
@@ -499,7 +503,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..0ea48fdd072b792ec1542faa684226ac
      }
  
      globSync(cwd = this.root) {
-@@ -16163,6 +16274,105 @@ class ManifestExclude {
+@@ -16163,6 +16274,107 @@ class ManifestExclude {
      }
  }
  
@@ -527,6 +531,8 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..0ea48fdd072b792ec1542faa684226ac
 +    const hasCode = [];
 +    let lineStart = 0;
 +    decode(data.mappings).forEach((line, i) => {
++        // tsc also counts U+2028 as a line break.
++        if (i >= code.length) return
 +        line.forEach((segment, j) => {
 +            if (segment.length === 1) return
 +            const [column] = segment;
@@ -605,7 +611,7 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..0ea48fdd072b792ec1542faa684226ac
  // `include`, `exclude`, `extension`, `excludeNodeModules` and `allowExternal` are omitted:
  // Report forwards them to the test-exclude instance it builds in its constructor, and we
  // replace that instance outright.
-@@ -16175,7 +16385,115 @@ const report = new c8Exports.Report({
+@@ -16175,7 +16387,117 @@ const report = new c8Exports.Report({
      reporter: ['lcovonly'],
  });
  
@@ -647,6 +653,8 @@ index 222aa88557d332455b466ca48e0ad5a818763e1d..0ea48fdd072b792ec1542faa684226ac
 +                moveSource(source, file, runfile)
 +            );
 +            const moved = { ...map, data: { ...map.data, sources } };
++            // Node leaves the key out of a profile without source maps.
++            profile['source-map-cache'] ??= {};
 +            profile['source-map-cache'][url] = moved;
 +            sourceMaps.set(runfile, moved);
 +        }
@@ -746,7 +754,7 @@ index 46ba328dcf7eca144973a2c16ccfce3d3a532959..00c1f4e7afd93113f06cd3a83deab64c
                  cache[url] = { data: map.payload, lineLengths: map.lineLengths }
              }
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 880ad639d94ba24dac939b5fcbed62a801aca48a..98c6ca8e869446675f1495480eb3baefbaf6aa95 100644
+index 880ad639d94ba24dac939b5fcbed62a801aca48a..e8421d85b799e89ffaeb031166f97b8c0df54cba 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -1,7 +1,9 @@
@@ -778,7 +786,7 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..98c6ca8e869446675f1495480eb3baef
  """,
      visibility = ["//visibility:public"],
  )
-@@ -180,6 +186,533 @@ coverage_transpiled_test(
+@@ -180,6 +186,553 @@ coverage_transpiled_test(
      entry_point = "transpiled.js",
  )
  
@@ -800,6 +808,8 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..98c6ca8e869446675f1495480eb3baef
 +        "",
 +        "sourceMapCovered('source map')",
 +    ])]},
++    # More lines than the file has, as tsc writes for a file with a raw U+2028.
++    "extra_lines": {"mappings": "AAEA" + 8 * ";AACA" + 3 * ";AAAA"},
 +}
 +
 +[
@@ -879,6 +889,13 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..98c6ca8e869446675f1495480eb3baef
 +    data = [":sources_content_compiled"],
 +    enable_runfiles = _ENABLE_RUNFILES,
 +    entry_point = "sources_content.js",
++)
++
++coverage_source_map_test(
++    name = "extra_lines",
++    data = [":extra_lines_compiled"],
++    enable_runfiles = _ENABLE_RUNFILES,
++    entry_point = "extra_lines.js",
 +)
 +
 +# The source that the map of brackets.js names is not in the coverage manifest.
@@ -1282,13 +1299,24 @@ index 880ad639d94ba24dac939b5fcbed62a801aca48a..98c6ca8e869446675f1495480eb3baef
 +    content = ["require('./source_map.js')"],
 +)
 +
++# The second child has no source maps: it cuts the comment and the call off [id].js.
 +write_file(
 +    name = "real_path_child_js",
 +    out = "real_path_child.js",
 +    content = [
-+        "require('node:child_process').execFileSync(process.execPath, [",
-+        "    require.resolve('./[id].js'),",
-+        "])",
++        "const { execFileSync } = require('node:child_process')",
++        "const { prototype } = require('node:module')",
++        "if (process.argv[2]) {",
++        "    const compile = prototype._compile",
++        "    prototype._compile = function (code, ...args) {",
++        "        const [functions] = code.split('sourceMapCovered(\\'')",
++        "        return compile.call(this, functions, ...args)",
++        "    }",
++        "    require('./[id].js')",
++        "} else {",
++        "    execFileSync(process.execPath, [require.resolve('./[id].js')])",
++        "    execFileSync(process.execPath, [__filename, 'no source maps'])",
++        "}",
 +    ],
 +)
 +

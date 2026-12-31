@@ -189,13 +189,13 @@ EOF
 
 package=//js/private/test/coverage
 # Without the fs patches only the entry point is mapped by the first change.
-entry_points=("$package":{source_map,sources_content,bundle,uncalled,multi_line,downleveled,shared_line,checked_in})
+entry_points=("$package":{source_map,sources_content,extra_lines,bundle,uncalled,multi_line,downleveled,shared_line,checked_in})
 imported=("$package":{brackets,no_line_lengths,bad_map,byte_order_mark,real_path_compiled,real_path_child})
 
 if [[ $RUNNER_OS != Windows ]]; then
   use coverage-source-maps.test
   must_fail "expected 'FN:3,sourceMapCovered'" coverage //js/private/test/coverage:source_map
-  for test in sources_content brackets no_line_lengths bad_map; do
+  for test in sources_content extra_lines brackets no_line_lengths bad_map; do
     must_fail "expected 'SF:js/private/test/coverage/source_map.ts'" coverage "//js/private/test/coverage:$test"
   done
   for test in uncalled multi_line downleveled shared_line byte_order_mark; do

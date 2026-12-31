@@ -1,5 +1,5 @@
 diff --git a/js/private/test/coverage/BUILD.bazel b/js/private/test/coverage/BUILD.bazel
-index 4f90bda37bfb8d4cb0b1ee6ba4a26b8b31e490af..98c6ca8e869446675f1495480eb3baefbaf6aa95 100644
+index 64f28506809bfe514573858197f69aab35b676b4..e8421d85b799e89ffaeb031166f97b8c0df54cba 100644
 --- a/js/private/test/coverage/BUILD.bazel
 +++ b/js/private/test/coverage/BUILD.bazel
 @@ -168,6 +168,10 @@ for expected in "FN:1,transpiledCovered" "FNDA:1,transpiledCovered" "FNDA:0,tran
@@ -13,7 +13,7 @@ index 4f90bda37bfb8d4cb0b1ee6ba4a26b8b31e490af..98c6ca8e869446675f1495480eb3baef
  """,
      visibility = ["//visibility:public"],
  )
-@@ -664,6 +668,51 @@ coverage_checked_in_test(
+@@ -673,6 +677,62 @@ coverage_checked_in_test(
      entry_point = "checked_in.js",
  )
  
@@ -35,13 +35,24 @@ index 4f90bda37bfb8d4cb0b1ee6ba4a26b8b31e490af..98c6ca8e869446675f1495480eb3baef
 +    content = ["require('./source_map.js')"],
 +)
 +
++# The second child has no source maps: it cuts the comment and the call off [id].js.
 +write_file(
 +    name = "real_path_child_js",
 +    out = "real_path_child.js",
 +    content = [
-+        "require('node:child_process').execFileSync(process.execPath, [",
-+        "    require.resolve('./[id].js'),",
-+        "])",
++        "const { execFileSync } = require('node:child_process')",
++        "const { prototype } = require('node:module')",
++        "if (process.argv[2]) {",
++        "    const compile = prototype._compile",
++        "    prototype._compile = function (code, ...args) {",
++        "        const [functions] = code.split('sourceMapCovered(\\'')",
++        "        return compile.call(this, functions, ...args)",
++        "    }",
++        "    require('./[id].js')",
++        "} else {",
++        "    execFileSync(process.execPath, [require.resolve('./[id].js')])",
++        "    execFileSync(process.execPath, [__filename, 'no source maps'])",
++        "}",
 +    ],
 +)
 +
