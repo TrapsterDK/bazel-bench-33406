@@ -9,7 +9,7 @@ sdk() {
   local directory
   for directory in "$1"/*dotnet_sdk*; do
     echo "$directory: $(find -L "$directory" -type f | wc -l) files"
-    find -L "$directory" -maxdepth 4 | sort | head -n 60
+    find -L "$directory" -maxdepth 4 | sort | sed -n 1,60p || true
   done
 }
 
