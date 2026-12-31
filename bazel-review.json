@@ -1,4 +1,4 @@
 [
- {"name": "bazel 33722, Java workers after edits, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33722", "os": "windows-2022"},
- {"name": "bazel 33892, inputs of sandboxed workers, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "perf-33892", "os": "windows-2022"}
+ {"name": "contents cache read-only and shared entries, windows", "repo": "TrapsterDK/bazel", "base": "809883ae9fcb1e87c559cd5800f73d46e9ba17d0", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
+ {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "d593de1cd5b04b5f598cef20bb271e454bf62524", "script": "contents-cache-macos-vendor", "os": "macos-15"}
 ]
