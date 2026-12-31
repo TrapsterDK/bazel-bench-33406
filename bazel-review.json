@@ -1,9 +1,16 @@
 [
- {
-  "name": "gazelle go_deps module names, ubuntu-24.04",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-go-deps-module-names",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_ruby install isolation, two output bases, windows-2025",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-install-isolation",
+    "os": "windows-2025"
+  },
+  {
+    "name": "rules_ruby install isolation, two output bases, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-install-isolation",
+    "os": "windows-2022"
+  }
 ]

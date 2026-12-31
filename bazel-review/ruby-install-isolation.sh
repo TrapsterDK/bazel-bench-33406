@@ -92,7 +92,15 @@ own() {
   cat /tmp/entry
   grep -F "opens D:\\$name\\" /tmp/entry || { echo "WRONG: D:/$name is not in the Start menu"; exit 1; }
 }
-native_gem() { "$1/bin/gem.cmd" install racc -v 1.8.1 --platform=ruby --no-document; }
+gem_install() { "$1/bin/gem.cmd" install racc -v 1.8.1 --platform=ruby --no-document; }
+# The Makefile of a gem has /D/o/... as the path of the headers. MSYS2 has to convert it for gcc, and
+# the workflow turns that off.
+native_gem() (
+  unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL
+  gem_install "$1"
+)
+headers() { grep '^./include/' "/tmp/$1.files"; }
+same_headers() { headers "$1" | grep '/ruby\.h$' && diff <(headers "$1") <(headers "$2"); }
 gcc() { "$1/bin/ridk.cmd" exec gcc --version; }
 no_uninstaller() { ! ls "$1"/unins*.exe; }
 
@@ -117,6 +125,8 @@ fetch base3
 must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact base2 "$(dist base2)"
 must_fail 'Ruby does not run' runs "$(dist base2)"
 must_pass gcc "$(dist base3)"
+must_fail 'ruby.h: No such file or directory' gem_install "$(dist base3)"
+must_pass native_gem "$(dist base3)"
 build_again base2 "files lost while no server ran"
 for name in base1 base2 base3; do w "$name" clean --expunge; done
 forget_ruby
@@ -130,6 +140,8 @@ must_pass intact fix1 "$(dist fix1)"
 must_pass sum_is_3 fix1
 must_pass sum_is_3 fix2
 must_pass gcc "$(dist fix2)"
+must_pass same_headers base3 fix2
+echo "RESULT info: all files, base and fix: $(diff /tmp/base3.files /tmp/fix2.files | grep '^[<>]' | head -20 | tr '\n' ' ')"
 must_pass native_gem "$(dist fix2)"
 echo "=== the user installs the same version afterwards"
 own own2 "$ruby"
@@ -155,6 +167,7 @@ for name in oldbase1 oldbase2; do w "$name" clean --expunge; done
 forget_ruby
 use windows-install-isolation
 fetch oldfix1
+must_pass same_headers oldbase1 oldfix1
 must_pass native_gem "$(dist oldfix1)"
 fetch oldfix2
 must_pass intact oldfix1 "$(dist oldfix1)"
