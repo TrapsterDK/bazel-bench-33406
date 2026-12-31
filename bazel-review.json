@@ -1,9 +1,23 @@
 [
  {
-  "name": "rules_scala empty scala_test, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
-  "script": "rules-scala-empty-test",
+  "name": "rules_perl tests that run no tests, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_perl",
+  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
+  "script": "perl-empty-test-fails",
   "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_perl tests that run no tests, macos-15",
+  "repo": "bazel-contrib/rules_perl",
+  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
+  "script": "perl-empty-test-fails",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_perl tests that run no tests, windows-2022",
+  "repo": "bazel-contrib/rules_perl",
+  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
+  "script": "perl-empty-test-fails",
+  "os": "windows-2022"
  }
 ]

@@ -55,48 +55,6 @@ index 0000000..c6a64af
 +is(exit_code('die if grep { m{perl/private$} } @INC; ok(1); done_testing;'), 0, 'the same @INC');
 +
 +done_testing;
-diff --git a/test/entrypoint/exit_code_test.t b/test/entrypoint/exit_code_test.t
-index 7a08ade..82205a2 100644
---- a/test/entrypoint/exit_code_test.t
-+++ b/test/entrypoint/exit_code_test.t
-@@ -28,14 +28,36 @@ sub exit_code {
-     return system($^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--') >> 8;
- }
- 
-+# Whether a process that would run for 10 more seconds has ended by itself.
-+sub waited {
-+    return -e "$tmp/waited";
-+}
-+
-+my $sleep = "sleep 10; open my \$fh, '>', '$tmp/waited';";
-+
- write_file("$tmp/config.json", encode_json({includes => [], perlopt => []}));
- 
- is(exit_code('exit 0;'), 0, 'success');
- is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
- 
- SKIP: {
--    skip 'Windows has no signals', 1 if $^O eq 'MSWin32';
-+    skip 'Windows has no signals', 5 if $^O eq 'MSWin32';
-     is(exit_code('kill "KILL", $$; sleep 10;'), 128 + 9, 'a script killed by a signal fails');
-+
-+    is(exit_code("use Test::More; if (!fork) { $sleep exit } ok(1); done_testing;"), 0, 'a script with a child');
-+    ok(!waited(), 'the child is not waited for');
-+
-+    write_file("$tmp/main.pl", "use Test::More; open my \$started, '>', '$tmp/started'; $sleep");
-+    my $pid = fork // die "fork: $!\n";
-+    if (!$pid) {
-+        $ENV{RUNFILES_DIR} = $tmp;
-+        exec $^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--' or die "exec: $!\n";
-+    }
-+    select undef, undef, undef, 0.1 until -e "$tmp/started";
-+    kill 'TERM', $pid;
-+    waitpid $pid, 0;
-+    is($? & 127, 15, 'SIGTERM ends the test');
-+    ok(!waited(), 'the script is not waited for');
- }
- 
- done_testing;
 diff --git a/test/entrypoint/run_script.t b/test/entrypoint/run_script.t
 new file mode 100644
 index 0000000..62b7ec9

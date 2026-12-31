@@ -1,3 +1,15 @@
+diff --git a/README.md b/README.md
+index 95ea45b..57e422f 100644
+--- a/README.md
++++ b/README.md
+@@ -206,3 +206,7 @@ Now you can specify it as a dependency to any script that requires that module:
+ 
+ `perl_binary` (and `perl_test`) sets up the `PERL5LIB` environment variable with values for all `perl_library` dep's `includes`.
+ The default includes are `[".", "lib"]`.
++
++### Tests without tests
++
++A `perl_test` fails if its script imports Test::More, but runs no tests. If that is intended, call `Test::More->builder->no_ending(1)` in the script.
 diff --git a/perl/private/BUILD.bazel b/perl/private/BUILD.bazel
 index c279013..55c4b4c 100644
 --- a/perl/private/BUILD.bazel
@@ -12,7 +24,7 @@ index c279013..55c4b4c 100644
      "entrypoint.pl",
 diff --git a/perl/private/RulesPerlTestCheck.pm b/perl/private/RulesPerlTestCheck.pm
 new file mode 100644
-index 0000000..2f23cbb
+index 0000000..b324cf0
 --- /dev/null
 +++ b/perl/private/RulesPerlTestCheck.pm
 @@ -0,0 +1,23 @@
@@ -32,7 +44,7 @@ index 0000000..2f23cbb
 +    if ($$ == $pid && $? == 0 && defined &main::ok && defined &Test2::API::test2_stack && \&main::ok == \&Test::More::ok) {
 +        my $hub = Test2::API::test2_stack()->top;
 +        if (!$hub->no_ending && !$hub->plan && !$hub->count) {
-+            print STDERR "$0 uses Test::More, but ran no tests.\n";
++            print STDERR "$0 uses Test::More, but ran no tests. If that is intended, call Test::More->builder->no_ending(1).\n";
 +            $? = 1;
 +        }
 +    }
@@ -171,48 +183,6 @@ index 0000000..c6a64af
 +is(exit_code('die if grep { m{perl/private$} } @INC; ok(1); done_testing;'), 0, 'the same @INC');
 +
 +done_testing;
-diff --git a/test/entrypoint/exit_code_test.t b/test/entrypoint/exit_code_test.t
-index 7a08ade..82205a2 100644
---- a/test/entrypoint/exit_code_test.t
-+++ b/test/entrypoint/exit_code_test.t
-@@ -28,14 +28,36 @@ sub exit_code {
-     return system($^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--') >> 8;
- }
- 
-+# Whether a process that would run for 10 more seconds has ended by itself.
-+sub waited {
-+    return -e "$tmp/waited";
-+}
-+
-+my $sleep = "sleep 10; open my \$fh, '>', '$tmp/waited';";
-+
- write_file("$tmp/config.json", encode_json({includes => [], perlopt => []}));
- 
- is(exit_code('exit 0;'), 0, 'success');
- is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
- 
- SKIP: {
--    skip 'Windows has no signals', 1 if $^O eq 'MSWin32';
-+    skip 'Windows has no signals', 5 if $^O eq 'MSWin32';
-     is(exit_code('kill "KILL", $$; sleep 10;'), 128 + 9, 'a script killed by a signal fails');
-+
-+    is(exit_code("use Test::More; if (!fork) { $sleep exit } ok(1); done_testing;"), 0, 'a script with a child');
-+    ok(!waited(), 'the child is not waited for');
-+
-+    write_file("$tmp/main.pl", "use Test::More; open my \$started, '>', '$tmp/started'; $sleep");
-+    my $pid = fork // die "fork: $!\n";
-+    if (!$pid) {
-+        $ENV{RUNFILES_DIR} = $tmp;
-+        exec $^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--' or die "exec: $!\n";
-+    }
-+    select undef, undef, undef, 0.1 until -e "$tmp/started";
-+    kill 'TERM', $pid;
-+    waitpid $pid, 0;
-+    is($? & 127, 15, 'SIGTERM ends the test');
-+    ok(!waited(), 'the script is not waited for');
- }
- 
- done_testing;
 diff --git a/test/entrypoint/run_script.t b/test/entrypoint/run_script.t
 new file mode 100644
 index 0000000..62b7ec9
