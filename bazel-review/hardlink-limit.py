@@ -142,6 +142,9 @@ watcher.join()
 print(f"RESULT {label} exit={code} wall={wall:.0f}s peak_used=+{peak['used_gb']:.1f}GB "
       f"peak_links={peak['links']} peak_trash_trees={peak['trash_trees']} "
       f"peak_copies={peak['live_copies'] + peak['trash_copies']}", flush=True)
+# Without copies the run only counts if the tool really had about as many links as NTFS allows.
+ok = code == 0 and peak["links"] >= 1000 and peak["live_copies"] + peak["trash_copies"] == 0
+print(f"RESULT {label} limit_reached_without_copies={ok}", flush=True)
 for _ in range(4):
     time.sleep(10)
     sample()
@@ -161,4 +164,4 @@ subprocess.run(startup + ["shutdown"], cwd=ws)
 time.sleep(5)
 sample()
 shutil.rmtree(base, ignore_errors=True)
-sys.exit(code)
+sys.exit(0 if ok else 1)

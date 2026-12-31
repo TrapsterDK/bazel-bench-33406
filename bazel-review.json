@@ -1,9 +1,4 @@
 [
-  {
-    "name": "existing directories alone, windows-2022",
-    "repo": "bazelbuild/bazel",
-    "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-    "script": "existing-dirs",
-    "os": "windows-2022"
-  }
+ {"name": "hard link limit, fix on master, ubuntu", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "ubuntu-24.04"},
+ {"name": "hard link limit, fix on the hard link strategy, windows", "repo": "devhusdk/bazel", "base": "53ea36eb7bc90e10803b07692f1e40e7cc2ecada", "script": "hardlink-limit-fix", "os": "windows-2022"}
 ]

@@ -1,4 +1,4 @@
-From 5750e78fa6592aa6cb927ad72a336f1555e0bb38 Mon Sep 17 00:00:00 2001
+From 4707296dfebc31c343966d715e90ad690ce048c4 Mon Sep 17 00:00:00 2001
 From: TrapsterDK <56176095+TrapsterDK@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 16:53:28 +0100
 Subject: [PATCH] Delete waiting sandboxes when a file can't get another hard
@@ -16,8 +16,8 @@ the file if no sandbox is waiting.
  .../lib/sandbox/AsynchronousTreeDeleter.java  |  11 ++
  .../lib/sandbox/HardlinkedSandboxedSpawn.java |  22 ++-
  .../google/devtools/build/lib/sandbox/BUILD   |   1 +
- .../sandbox/HardlinkedSandboxedSpawnTest.java | 127 ++++++++++++++++++
- 5 files changed, 165 insertions(+), 5 deletions(-)
+ .../sandbox/HardlinkedSandboxedSpawnTest.java | 129 ++++++++++++++++++
+ 5 files changed, 167 insertions(+), 5 deletions(-)
  create mode 100644 src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java
 
 diff --git a/src/main/java/com/google/devtools/build/lib/exec/TreeDeleter.java b/src/main/java/com/google/devtools/build/lib/exec/TreeDeleter.java
@@ -112,10 +112,10 @@ index d85ac360fe0..170ca0c8d78 100644
              "SandboxOptionsTest.java",
 diff --git a/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java b/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java
 new file mode 100644
-index 00000000000..42e89d26d8a
+index 00000000000..78314382f00
 --- /dev/null
 +++ b/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkedSandboxedSpawnTest.java
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,129 @@
 +// Copyright 2026 The Bazel Authors. All rights reserved.
 +//
 +// Licensed under the Apache License, Version 2.0 (the "License");
@@ -167,8 +167,10 @@ index 00000000000..42e89d26d8a
 +            @Override
 +            public void createFSDependentHardLink(PathFragment link, PathFragment original)
 +                throws IOException {
-+              if (treesWithLinks.stream().anyMatch(Path::exists)) {
-+                throw new IOException("Too many links");
++              for (Path tree : treesWithLinks) {
++                if (tree.exists()) {
++                  throw new IOException("Too many links");
++                }
 +              }
 +              super.createFSDependentHardLink(link, original);
 +            }
