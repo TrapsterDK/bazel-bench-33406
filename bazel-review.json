@@ -1,30 +1,9 @@
 [
- {
-  "name": "hardlink-sandbox source directory links, tests, final change, windows-2022",
-  "repo": "bazelbuild/bazel",
-  "base": "220b36d59e63de2472a7eb56fc42f5385eac6642",
-  "script": "source-dir-links-test",
-  "os": "windows-2022"
- },
- {
-  "name": "hardlink-sandbox source directory links, tests, version before the review fails two of them, windows-2022",
-  "repo": "bazelbuild/bazel",
-  "base": "220b36d59e63de2472a7eb56fc42f5385eac6642",
-  "script": "source-dir-links-test-old",
-  "os": "windows-2022"
- },
- {
-  "name": "hardlink-sandbox source directory links, synthetic benchmark, windows-2022",
-  "repo": "bazelbuild/bazel",
-  "base": "220b36d59e63de2472a7eb56fc42f5385eac6642",
-  "script": "source-dir-links-bench-synthetic",
-  "os": "windows-2022"
- },
- {
-  "name": "hardlink-sandbox source directory links, Rust benchmark, windows-2022",
-  "repo": "bazelbuild/bazel",
-  "base": "220b36d59e63de2472a7eb56fc42f5385eac6642",
-  "script": "source-dir-links-bench-rust",
-  "os": "windows-2022"
- }
+  {
+    "name": "rules_go SDK repository labels, two tests alone, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_go",
+    "base": "4c384df8f31eef6ac99e35379c84ea685c48647d",
+    "script": "rules-go-sdk-repos-alone",
+    "os": "ubuntu-24.04"
+  }
 ]
