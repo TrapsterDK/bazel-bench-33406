@@ -1,0 +1,45 @@
+# Measures idle persistent workers next to a large action. A push to idle-worker-memory starts a run.
+name: idle-worker-memory
+
+on:
+  push:
+    branches: [idle-worker-memory]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare
+        id: prepare
+        run: |
+          sudo swapoff -a
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 kernel.dmesg_restrict=0
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/bazel" https://github.com/bazelbuild/bazel/releases/download/10.0.0rc5/bazel-10.0.0rc5-linux-x86_64
+          echo "729e5ff42d8101b94acddd790f5e760aa09c37f3a730451422202d288ff3c4f4  $RUNNER_TEMP/bazel" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/bazel"
+          nproc; uname -r; free -m; cat /proc/pressure/memory /proc/self/oom_score_adj
+          systemctl is-active systemd-oomd earlyoom || true
+      - name: 6 GB of workers, 8 GB action
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          sudo prlimit --pid $$ --memlock=unlimited:unlimited
+          sudo choom -n -900 -p $$
+          python3 bazel-review/idle-worker-memory/run.py measure "$RUNNER_TEMP/bazel" "$RUNNER_TEMP/out" --workers-mb=6144 --action-mb=8192
+      - name: 7 GB of workers, 8 GB action
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          sudo prlimit --pid $$ --memlock=unlimited:unlimited
+          sudo choom -n -900 -p $$
+          python3 bazel-review/idle-worker-memory/run.py measure "$RUNNER_TEMP/bazel" "$RUNNER_TEMP/out" --workers-mb=7168 --action-mb=8192
+      - name: Table
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          python3 bazel-review/idle-worker-memory/run.py table "$RUNNER_TEMP/out" --expect=12 | tee -a "$GITHUB_STEP_SUMMARY"
