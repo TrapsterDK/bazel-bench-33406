@@ -1,30 +1,34 @@
-# Why does //spec:check_platform of #488 fail on TruffleRuby? This row shows the cause, it has no fix.
+# //spec:check_platform of #488: the failure of CI on TruffleRuby with the output of the script, then the fix.
 source "$(dirname "$0")/nodraft/common.sh"
-use ruby-488
+ruby=${ruby:-truffleruby-40.0.0}
+spec=examples/gem/spec/check_platform_spec.rb
+# The spec shows only true or false: also print what the script wrote and the options it got from Bundler.
+show_output() {
+  perl -pi -e 's/^(\s*)\[status\.success\?, output\]/$1warn "CHILD #{status.exitstatus} #{options} #{target} RUBYOPT=#{ENV["RUBYOPT"]}: #{output}"\n$&/' "$root/$spec"
+  grep -q CHILD "$root/$spec" || { echo "WRONG: the spec was not changed"; exit 1; }
+}
+run() {
+  use "$@"
+  show_output
+  cd examples/gem
+  echo "$ruby" >.ruby-version
+  status=0
+  b test --nocache_test_results --test_output=all //spec:check_platform >"$log" 2>&1 || status=$?
+  cat "$log"
+  grep -qE 'out of [1-9][0-9]* tests?:' "$log" || { echo "WRONG: no tests ran"; exit 1; }
+  grep -q '^CHILD ' "$log" || { echo "WRONG: the script did not run"; exit 1; }
+  grep -qE '^4 examples, ' "$log" || { echo "WRONG: not 4 examples"; exit 1; }
+  result "$ruby, ${*: -1}" "exit $status, $(grep -E '^4 examples, ' "$log")"
+}
+run ruby-488
+if [[ $ruby == truffleruby* ]]; then
+  [[ $status != 0 ]] || { echo "WRONG: the failure of CI did not happen"; exit 1; }
+  grep -q 'got: \[false, false, false\]' "$log" || { echo "WRONG: other failure"; exit 1; }
+fi
+run ruby-488 ruby-488-fix
+[[ $status == 0 ]] || { echo "WRONG: fails with the fix"; exit 1; }
+# The unchanged spec.
+use ruby-488 ruby-488-fix
 cd examples/gem
-echo 4.0.7 >.ruby-version
+echo "$ruby" >.ruby-version
 must_pass b test --test_output=errors //spec:check_platform
-echo truffleruby-40.0.0 >.ruby-version
-status=0
-b test --test_output=errors //spec:check_platform >"$log" 2>&1 || status=$?
-cat "$log"
-grep -qE 'out of [1-9][0-9]* tests?:' "$log" || { echo "WRONG: no tests ran"; exit 1; }
-result "//spec:check_platform on TruffleRuby" "exit $status"
-
-# The commands of the spec, by hand.
-truffleruby=$(ls -d "$(b info output_base 2>/dev/null)"/external/rules_ruby*/dist/bin/truffleruby | head -n 1)
-"$truffleruby" --version
-check="$root/ruby/private/bundle_install/check_platform.rb"
-try() { local code=0; echo "--- $*"; "$truffleruby" "$@" 2>&1 || code=$?; echo "RESULT exit $code: ${*##*/}"; }
-bundle=$(mktemp -d)
-echo "RbConfig::CONFIG['arch'] = 'universal-darwin22'" >"$bundle/universal.rb"
-mkdir -p "$bundle/ruby/4.0.0/extensions/x86_64-linux/4.0.0/json-2.9.1" "$bundle/ruby/4.0.0/gems/nokogiri-1.18.0-x86_64-linux-gnu"
-try -e 'p RbConfig::CONFIG["arch"], RbConfig.ruby'
-try -r "$bundle/universal.rb" -e 'p RbConfig::CONFIG["arch"]'
-try -e 'p Dir.glob("*/*/extensions/*/*/*", base: ARGV[0]), Dir.glob("*/*/gems/*", base: ARGV[0])' "$bundle"
-try "$check" "$bundle" "$bundle/marker" x86_64-linux
-try "$check" "$bundle" "$bundle/marker" other
-for target in 'aarch64|arm64 darwin' 'x86_64|x64 darwin' 'x86_64|x64 linux'; do
-  try -r "$bundle/universal.rb" "$check" "$bundle" "$bundle/marker" $target
-done
-[[ $status != 0 ]] || { echo "WRONG: the failure of CI did not happen"; exit 1; }

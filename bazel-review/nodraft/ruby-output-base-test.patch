@@ -139,7 +139,7 @@ index 6e64e041..5ecd4335 100644
      srcs = ["env_spec.rb"],
 diff --git a/examples/gem/spec/native_extension_test.rb b/examples/gem/spec/native_extension_test.rb
 new file mode 100644
-index 00000000..b4b3a5b7
+index 00000000..7b8f1804
 --- /dev/null
 +++ b/examples/gem/spec/native_extension_test.rb
 @@ -0,0 +1,54 @@
@@ -167,14 +167,14 @@ index 00000000..b4b3a5b7
 +SOURCE = <<~C
 +  #include <ruby.h>
 +  #include <answer.h>
-+  void Init_example(void) { rb_define_global_const("ANSWER", INT2FIX(answer())); }
++  void Init_example(void) { rb_define_global_const("ANSWER", INT2FIX(answer)); }
 +C
 +
 +Dir.mktmpdir do |tmp|
 +  root = File.realpath(tmp)
 +  ext = "#{root}/bundle/ext"
 +  FileUtils.mkdir_p([ext, "#{root}/include"])
-+  File.write("#{root}/include/answer.h", 'static int answer(void) { return 42; }')
++  File.write("#{root}/include/answer.h", 'int answer = 42;')
 +  File.write("#{ext}/example.c", SOURCE)
 +  File.write("#{ext}/extconf.rb", EXTCONF)
 +  env = { 'RULES_RUBY_BUILD_ROOT' => root, 'RULES_RUBY_BUNDLE_PATH' => "#{root}/bundle" }

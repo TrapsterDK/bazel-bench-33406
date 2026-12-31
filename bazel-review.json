@@ -1,4 +1,51 @@
 [
- {"name": "hard link limit, fix on master, ubuntu", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "ubuntu-24.04"},
- {"name": "hard link limit, fix on the hard link strategy, windows", "repo": "devhusdk/bazel", "base": "53ea36eb7bc90e10803b07692f1e40e7cc2ecada", "script": "hardlink-limit-fix", "os": "windows-2022"}
+  {
+    "name": "rules_ruby restacked again, bundle output base, Ruby 4.0.7, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby restacked again, all bundle changes merged, Ruby 4.0.7, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-bundle-all",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby restacked again, bundle logs on Windows, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-windows-logs",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby restacked again, failed install on Windows, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-windows-failed-install",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby restacked again, bundle output base, Ruby 4.0.7, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-output-base",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby 488 spec fix, TruffleRuby 40.0.0, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-check-platform",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby 488 spec fix, Ruby 4.0.7, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-check-platform-4.0.7",
+    "os": "ubuntu-24.04"
+  }
 ]
