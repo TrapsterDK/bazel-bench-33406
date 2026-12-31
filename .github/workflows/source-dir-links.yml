@@ -1,0 +1,115 @@
+# Compares the hardlink-sandbox strategy with and without fix.patch, one job per row of
+# source-dir-links.json. A push that changes that file starts a run.
+name: source-dir-links
+
+on:
+  push:
+    branches: [platform-runs]
+    paths: [source-dir-links.json]
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      runs: ${{ steps.runs.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 bazel-review/source-dir-links/selftest.py
+      - id: runs
+        run: echo "runs=$(jq -c . source-dir-links.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: setup
+    name: build ${{ matrix.arch }}
+    # 10.0.0rc5 builds with the Visual Studio that this image has. Later commits download Microsoft's
+    # compiler and SDK, which needs their license to be accepted.
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: x64, flags: ""}
+          - {arch: arm64, flags: "--config=windows_arm64"}
+    steps:
+      - name: Set up git and the shell
+        run: |
+          git config --global core.autocrlf false
+          "BAZEL_SH=C:\msys64\usr\bin\bash.exe" >> $env:GITHUB_ENV
+      - uses: actions/checkout@v4
+        with:
+          path: bench
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: 220b36d59e63de2472a7eb56fc42f5385eac6642 # 10.0.0rc5
+          path: bazel
+          persist-credentials: false
+      - run: C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed zip unzip patch diffutils
+      - uses: bazelbuild/setup-bazelisk@v3
+      - name: Build both binaries
+        shell: bash
+        working-directory: bazel
+        run: |
+          mkdir ../out
+          for side in base fix; do
+            patch=hardlink-sandbox
+            if [ "$side" = fix ]; then patch=fix; fi
+            git apply --verbose "../bench/bazel-review/source-dir-links/$patch.patch"
+            bazel --output_user_root=C:/b build -c opt --copt=-w --host_copt=-w --color=no --curses=no \
+              --show_progress_rate_limit=60 ${{ matrix.flags }} //src:bazel.exe
+            cp bazel-bin/src/bazel.exe "../out/$side.exe"
+          done
+          sha256sum ../out/*.exe
+          if cmp -s ../out/base.exe ../out/fix.exe; then echo "fix.patch changed nothing"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-dir-links-${{ matrix.arch }}
+          path: out/*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  measure:
+    needs: [setup, build]
+    if: ${{ !cancelled() && needs.setup.result == 'success' }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.setup.outputs.runs) }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: source-dir-links-${{ matrix.arch }}
+          path: binaries
+      - name: Measure
+        shell: bash
+        run: |
+          set -o pipefail
+          nproc; df -h C:/
+          export PYTHONUTF8=1
+          export BAZEL_SH='C:\Program Files\Git\bin\bash.exe'
+          python bazel-review/source-dir-links/run.py binaries/base.exe binaries/fix.exe C:/m \
+            --pairs=${{ matrix.pairs }} | tee result.txt
+      - name: Show the summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: if [ -f summary.md ]; then cat summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: source-dir-links-result-${{ matrix.arch }}
+          path: result.txt
+          retention-days: 30

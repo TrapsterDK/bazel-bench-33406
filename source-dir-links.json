@@ -1,0 +1,4 @@
+[
+ {"name": "source dir links, windows x64", "arch": "x64", "os": "windows-2025", "pairs": 5},
+ {"name": "source dir links, windows arm64", "arch": "arm64", "os": "windows-11-arm", "pairs": 5}
+]

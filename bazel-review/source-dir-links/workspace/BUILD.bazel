@@ -1,0 +1,12 @@
+filegroup(
+    name = "crates",
+    srcs = [
+        "@harfbuzz-sys",
+        "@libgit2-sys",
+        "@libssh2-sys",
+        "@libz-sys",
+        "@onig_sys",
+        "@openssl-src",
+        "@zstd-sys",
+    ],
+)

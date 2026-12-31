@@ -1,0 +1,131 @@
+module(name = "source_dir_links")
+
+bazel_dep(name = "rules_rust", version = "0.76.2")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "cc",
+    build_file = "//crates:cc.BUILD",
+    sha256 = "7739e4728d64ba8d226aaa7b43327ae0f9c96845bd55e846e2611132900b3be4",
+    strip_prefix = "cc-1.16.0",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/cc/cc-1.16.0.crate",
+)
+
+http_archive(
+    name = "find-msvc-tools",
+    build_file = "//crates:find-msvc-tools.BUILD",
+    sha256 = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1",
+    strip_prefix = "find-msvc-tools-0.1.18",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/find-msvc-tools/find-msvc-tools-0.1.18.crate",
+)
+
+http_archive(
+    name = "harfbuzz-sys",
+    build_file = "//crates:harfbuzz-sys.BUILD",
+    sha256 = "b13f1cead31867a0d5b5e8905c262bc02b77701b8cd45ef402988f33745f9b7c",
+    strip_prefix = "harfbuzz-sys-0.8.0",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/harfbuzz-sys/harfbuzz-sys-0.8.0.crate",
+)
+
+http_archive(
+    name = "libc",
+    build_file = "//crates:libc.BUILD",
+    sha256 = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308",
+    strip_prefix = "libc-0.2.192",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/libc/libc-0.2.192.crate",
+)
+
+http_archive(
+    name = "libgit2-sys",
+    build_file = "//crates:libgit2-sys.BUILD",
+    sha256 = "0124c60fca92c1c21f68e342143c8f40e8731af94856c6bfde41ef0ee2de0750",
+    strip_prefix = "libgit2-sys-0.19.0+2.0.0",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/libgit2-sys/libgit2-sys-0.19.0+2.0.0.crate",
+)
+
+http_archive(
+    name = "libssh2-sys",
+    build_file = "//crates:libssh2-sys.BUILD",
+    sha256 = "fce5a0b125f6aeac93b304b35f7f1e9f054aad29ddac57091928e41df3ccd233",
+    strip_prefix = "libssh2-sys-0.3.4",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/libssh2-sys/libssh2-sys-0.3.4.crate",
+)
+
+http_archive(
+    name = "libz-sys",
+    build_file = "//crates:libz-sys.BUILD",
+    sha256 = "fee3f59f4321dab0c78d828942e7aa09d0bd8ad6e78a501977e6bf3d02938045",
+    strip_prefix = "libz-sys-1.1.33",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/libz-sys/libz-sys-1.1.33.crate",
+)
+
+http_archive(
+    name = "onig_sys",
+    build_file = "//crates:onig_sys.BUILD",
+    sha256 = "1e68317604e77e53b85896388e1a803c1d21b74c899ec9e5e1112db90735edd7",
+    strip_prefix = "onig_sys-69.9.3",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/onig_sys/onig_sys-69.9.3.crate",
+)
+
+http_archive(
+    name = "openssl-src",
+    build_file = "//crates:openssl-src.BUILD",
+    sha256 = "3d7dbf75536463b8819db223632b7feac23407bdb4297487b19973883726e4de",
+    strip_prefix = "openssl-src-400.1.1+4.1.1",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/openssl-src/openssl-src-400.1.1+4.1.1.crate",
+)
+
+http_archive(
+    name = "pkg-config",
+    build_file = "//crates:pkg-config.BUILD",
+    sha256 = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+    strip_prefix = "pkg-config-0.3.34",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/pkg-config/pkg-config-0.3.34.crate",
+)
+
+http_archive(
+    name = "semver",
+    build_file = "//crates:semver.BUILD",
+    sha256 = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd",
+    strip_prefix = "semver-1.0.28",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/semver/semver-1.0.28.crate",
+)
+
+http_archive(
+    name = "shlex",
+    build_file = "//crates:shlex.BUILD",
+    sha256 = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba",
+    strip_prefix = "shlex-2.0.1",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/shlex/shlex-2.0.1.crate",
+)
+
+http_archive(
+    name = "vcpkg",
+    build_file = "//crates:vcpkg.BUILD",
+    sha256 = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426",
+    strip_prefix = "vcpkg-0.2.15",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/vcpkg/vcpkg-0.2.15.crate",
+)
+
+http_archive(
+    name = "zstd-sys",
+    build_file = "//crates:zstd-sys.BUILD",
+    sha256 = "f2942abde77c8e89708627091e1001f664c8f50e4979ca99d0d30a4ee5f40127",
+    strip_prefix = "zstd-sys-2.2.1+zstd.1.6.0",
+    type = "tar.gz",
+    url = "https://static.crates.io/crates/zstd-sys/zstd-sys-2.2.1+zstd.1.6.0.crate",
+)
