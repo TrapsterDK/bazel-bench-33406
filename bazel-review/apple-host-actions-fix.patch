@@ -12,6 +12,19 @@ index bd72396..47d5693 100644
  force_exec(
      name = "exec_layering_check_modulemap",
      target = ":generate_layering_check_modulemap",
+diff --git a/crosstool/universal_exec_tool.bzl b/crosstool/universal_exec_tool.bzl
+index 3372c47..1daa535 100644
+--- a/crosstool/universal_exec_tool.bzl
++++ b/crosstool/universal_exec_tool.bzl
+@@ -11,7 +11,7 @@ def _force_exec_impl(ctx):
+         ),
+     ]
+ 
+-# TODO: Remove once we drop bazel 8.x and the legacy toolchain
++# TODO: Use only for the module map once we drop bazel 8.x and the legacy toolchain
+ force_exec = rule(
+     attrs = {
+         "target": attr.label(
 diff --git a/toolchain/BUILD b/toolchain/BUILD
 index f16db3b..9aaa409 100644
 --- a/toolchain/BUILD

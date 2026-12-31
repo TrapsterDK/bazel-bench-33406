@@ -1,9 +1,9 @@
 [
- {
-  "name": "rules_ruby launcher in moved and spaced paths, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_ruby",
-  "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-  "script": "ruby-launcher",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "apple_support layering check with another Xcode, macos-26",
+    "repo": "bazelbuild/apple_support",
+    "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
+    "script": "apple-host-actions-compile",
+    "os": "macos-26"
+  }
 ]
