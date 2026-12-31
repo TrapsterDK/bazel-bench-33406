@@ -1,3 +1,3 @@
 [
- {"name": "worker sandbox tracking by default, linux", "repo": "TrapsterDK/bazel", "base": "888d03703324a7f37c0eff63dafba115efb849f3", "script": "worker-staging-bench", "os": "ubuntu-24.04"}
+ {"name": "dynamic execution test repeated, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "dynamic-logs-windows", "os": "windows-2022"}
 ]
