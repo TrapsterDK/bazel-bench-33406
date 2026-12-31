@@ -55,7 +55,9 @@ try() {
 launcher() {
   printf '%s/%s' "$PWD" "$(b cquery "$@" --output=starlark --starlark:expr='target.files_to_run.executable.path' 'config(//probe:tool, target)' 2>/dev/null | tr -d '\r')"
 }
-direct() { (cd "$1" && as_user "$exe"); }
+# direct <directory> <BAZEL_BINDIR> <command>: starts it without Bazel. Every js_binary needs BAZEL_BINDIR
+# then: the output directory in the execroot, as js_run_binary sets it, and "." anywhere else.
+direct() { (cd "$1" && export BAZEL_BINDIR=$2 && shift 2 && as_user "$@"); }
 execroot=$(b info execution_root 2>/dev/null | tr -d '\r')
 for kind in bash hermetic; do
   for tree in enable noenable; do
@@ -74,11 +76,12 @@ for kind in bash hermetic; do
     try $in_run "$what, bazel run" as_user b run "${flags[@]}" probe:tool
     must_pass b build "${flags[@]}" //probe:tool
     exe=$(launcher "${flags[@]}")
-    try works "$what, started directly in the execroot" direct "$execroot"
-    try $elsewhere "$what, started directly in /" direct /
-    if direct "$execroot" >/dev/null 2>&1; then
+    bindir=$(grep -oE 'bazel-out/[^/]+/bin' <<<"$exe" | head -n 1)
+    try works "$what, started directly in the execroot" direct "$execroot" "$bindir" "$exe"
+    try $elsewhere "$what, started directly outside the execroot" direct / . "$exe"
+    if direct "$execroot" "$bindir" "$exe" >/dev/null 2>&1; then
       begin=$(date +%s%N)
-      for _ in {1..20}; do direct "$execroot" >/dev/null; done
+      for _ in {1..20}; do direct "$execroot" "$bindir" "$exe" >/dev/null; done
       result "$what, one start" "$(( ($(date +%s%N) - begin) / 20000000 )) ms"
     fi
   done
@@ -86,7 +89,7 @@ done
 node=$(ls -d D:/b/external/*nodejs_windows_amd64*/bin/nodejs/node.exe D:/b/external/*nodejs_windows_amd64*/node.exe 2>/dev/null | head -n 1) || true
 if [[ -n $node ]]; then
   begin=$(date +%s%N)
-  for _ in {1..20}; do "$node" probe/tool.cjs >/dev/null; done
+  for _ in {1..20}; do direct "$PWD" . "$node" probe/tool.cjs >/dev/null; done
   result "node alone, one start" "$(( ($(date +%s%N) - begin) / 20000000 )) ms"
 fi
 (( wrong == 0 )) || { echo "WRONG: $wrong results are not what the issue says"; exit 1; }
