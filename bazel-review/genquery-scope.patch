@@ -1,0 +1,101 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
+index 57b01686807..bc46fa6a6c4 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
+@@ -1422,7 +1422,7 @@ public abstract class SkyframeExecutor implements WalkableGraphFactory {
+   protected abstract Injectable injectable();
+ 
+   /**
+-   * Types that are created during loading, use significant space, and are definitely not needed
++   * Types that are created before execution, use significant space, and are definitely not needed
+    * during execution unless explicitly named.
+    *
+    * <p>Some keys, like globs, may be re-evaluated during execution, so these types should only be
+@@ -1430,7 +1430,11 @@ public abstract class SkyframeExecutor implements WalkableGraphFactory {
+    */
+   private static final ImmutableSet<SkyFunctionName> LOADING_TYPES =
+       ImmutableSet.of(
+-          SkyFunctions.PACKAGE, SkyFunctions.BZL_LOAD, SkyFunctions.BZL_COMPILE, SkyFunctions.GLOB);
++          SkyFunctions.PACKAGE,
++          SkyFunctions.BZL_LOAD,
++          SkyFunctions.BZL_COMPILE,
++          SkyFunctions.GLOB,
++          GenQueryPackageProviderFactory.GENQUERY_SCOPE);
+ 
+   /** Data that should be discarded in {@link #discardPreExecutionCache}. */
+   protected enum DiscardType {
+diff --git a/src/test/java/com/google/devtools/build/lib/buildtool/BUILD b/src/test/java/com/google/devtools/build/lib/buildtool/BUILD
+index 28ad84cb97a..293c858dca7 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildtool/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/buildtool/BUILD
+@@ -315,7 +315,9 @@ java_test(
+         "//src/main/java/com/google/devtools/build/lib/actions",
+         "//src/main/java/com/google/devtools/build/lib/actions:artifacts",
+         "//src/main/java/com/google/devtools/build/lib/analysis:view_creation_failed_exception",
++        "//src/main/java/com/google/devtools/build/lib/rules/genquery:genquery_package_providers",
+         "//src/main/java/com/google/devtools/build/lib/skyframe:transitive_target_key",
++        "//src/main/java/com/google/devtools/build/skyframe:skyframe-objects",
+         "//src/test/java/com/google/devtools/build/lib/analysis/util",
+         "//src/test/java/com/google/devtools/build/lib/buildtool/util",
+         "//third_party/java/guava:collect",
+diff --git a/src/test/java/com/google/devtools/build/lib/buildtool/GenQueryIntegrationTest.java b/src/test/java/com/google/devtools/build/lib/buildtool/GenQueryIntegrationTest.java
+index 0ba62e28617..4f674d08831 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildtool/GenQueryIntegrationTest.java
++++ b/src/test/java/com/google/devtools/build/lib/buildtool/GenQueryIntegrationTest.java
+@@ -25,7 +25,9 @@ import com.google.devtools.build.lib.actions.BuildFailedException;
+ import com.google.devtools.build.lib.analysis.ViewCreationFailedException;
+ import com.google.devtools.build.lib.analysis.util.AnalysisMock;
+ import com.google.devtools.build.lib.buildtool.util.BuildIntegrationTestCase;
++import com.google.devtools.build.lib.rules.genquery.GenQueryPackageProviderFactory;
+ import com.google.devtools.build.lib.skyframe.TransitiveTargetKey;
++import com.google.devtools.build.skyframe.SkyFunctionName;
+ import com.google.protobuf.ByteString;
+ import com.google.testing.junit.testparameterinjector.TestParameter;
+ import com.google.testing.junit.testparameterinjector.TestParameterInjector;
+@@ -1063,6 +1065,46 @@ public class GenQueryIntegrationTest extends BuildIntegrationTestCase {
+     assertQueryResult("//fruits:q", "//fruits:melon");
+   }
+ 
++  @Test
++  public void testScopeDiscardedWithoutIncrementalState(@TestParameter boolean skymeld)
++      throws Exception {
++    addOptions("--experimental_merged_skyframe_analysis_execution=" + skymeld);
++    write(
++        "fruits/BUILD",
++        """
++        load('//test_defs:foo_library.bzl', 'foo_library')
++        foo_library(
++            name = "melon",
++            deps = ["//vegetables:tomato"],
++        )
++
++        genquery(
++            name = "q",
++            expression = "deps(//fruits:melon)",
++            scope = [":melon"],
++        )
++        """);
++    write(
++        "vegetables/BUILD",
++        """
++        load('//test_defs:foo_library.bzl', 'foo_library')
++        foo_library(name = "tomato")
++        """);
++
++    buildTarget("//fruits:q");
++    assertThat(hasScopeInGraph()).isTrue();
++
++    addOptions("--notrack_incremental_state");
++    buildTarget("//fruits:q");
++    assertThat(hasScopeInGraph()).isFalse();
++    assertContents("//fruits:melon\n//vegetables:tomato", "//fruits:q");
++  }
++
++  private boolean hasScopeInGraph() {
++    return getAllKeysInGraph().stream()
++        .anyMatch(SkyFunctionName.functionIs(GenQueryPackageProviderFactory.GENQUERY_SCOPE));
++  }
++
+   private void assertQueryResult(String queryTarget, String... expected) throws Exception {
+     assertThat(getQueryResult(queryTarget).split("\n"))
+         .asList()
