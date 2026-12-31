@@ -23,3 +23,28 @@ index 36c4c6602a82a8e1504f792bbc87d7bba4015b9f..1d5748bc4c7a9950be8ff389a8dfce4f
    });
  
    test('fails with the browser\'s last words when it will not take a '
+diff --git a/tools/dev_tool/test/chrome_session_test.dart b/tools/dev_tool/test/chrome_session_test.dart
+index d3a6875afd4876483fecabe3ca4a36d82a2745b9..0c7b35ee80e7c6ef50c8832ec18a79107c0fc710 100644
+--- a/tools/dev_tool/test/chrome_session_test.dart
++++ b/tools/dev_tool/test/chrome_session_test.dart
+@@ -218,9 +218,7 @@ void main() {
+       final launch = start();
+       await announce(launch);
+       await browser.discovering;
+-      await browser.dropBrowserConnections();
+-
+-      await expectLater(
++      final failed = expectLater(
+         launch.result,
+         throwsA(
+           isA<StateError>().having(
+@@ -230,6 +228,9 @@ void main() {
+           ),
+         ),
+       );
++
++      await browser.dropBrowserConnections();
++      await failed;
+       expect(
+         await launch.proc.exitCode,
+         isNotNull,

@@ -1,23 +1,9 @@
 [
-  {
-    "name": "rules_ruby gem install shebang, own gem, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-shebang-gem",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_ruby gem install shebang, own gem, macos-15",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-shebang-gem",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_ruby gem install shebang, own gem, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "ruby-shebang-gem",
-    "os": "windows-2022"
-  }
+ {
+  "name": "rules_flutter chrome session drop race, windows-2025",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-chrome-session-drop-race",
+  "os": "windows-2025"
+ }
 ]
