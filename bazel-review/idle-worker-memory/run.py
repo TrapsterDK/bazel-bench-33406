@@ -190,6 +190,7 @@ def cell(bazel, sampler, arm, workers_mb, action_mb):
     result["idle_workers"], result["idle_workers_mb"] = len(idle), resident_mb(idle)
     phase("evict", lambda: kill(lambda: workers(bazel.out)) if arm == "B" else None)
     result["available_before_large_mb"] = available_mb()
+    print("before large " + json.dumps(result), flush=True)
     phase("large", lambda: bazel.build("large"))
     result["workers_after_large"] = len(workers(bazel.out))
     phase("requests", lambda: bazel.build("requests"))
@@ -221,7 +222,7 @@ def measure(args):
     if any(trial[name]["exit"] for name in ("warm", "large", "requests")):
         sys.exit("the trial at 40 MB failed")
     for number in range(args.rounds):
-        for arm in "AB" if number % 2 == 0 else "BA":
+        for arm in args.arms if number % 2 == 0 else args.arms[::-1]:
             result = {"round": number + 1,
                       **cell(bazel, sampler, arm, args.workers_mb, args.action_mb)}
             line = json.dumps(result)
@@ -271,6 +272,7 @@ def main():
     command.add_argument("out", type=pathlib.Path)
     command.add_argument("--workers-mb", type=int, required=True)
     command.add_argument("--action-mb", type=int, required=True)
+    command.add_argument("--arms", choices=["A", "B", "AB"], default="AB")
     command.add_argument("--rounds", type=int, default=3)
     command.add_argument("--phase-timeout", type=int, default=120, help="seconds")
     command = commands.add_parser("table")

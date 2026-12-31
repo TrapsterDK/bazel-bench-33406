@@ -11,7 +11,13 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [A, B]
+        try: [1, 2, 3, 4]
+    name: 7 GB of workers, arm ${{ matrix.arm }}, try ${{ matrix.try }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,20 +32,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/bazel"
           nproc; uname -r; free -m; cat /proc/pressure/memory /proc/self/oom_score_adj
           systemctl is-active systemd-oomd earlyoom || true
-      - name: 6 GB of workers, 8 GB action
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: |
-          sudo prlimit --pid $$ --memlock=unlimited:unlimited
-          sudo choom -n -900 -p $$
-          python3 bazel-review/idle-worker-memory/run.py measure "$RUNNER_TEMP/bazel" "$RUNNER_TEMP/out" --workers-mb=6144 --action-mb=8192
       - name: 7 GB of workers, 8 GB action
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           sudo prlimit --pid $$ --memlock=unlimited:unlimited
           sudo choom -n -900 -p $$
-          python3 bazel-review/idle-worker-memory/run.py measure "$RUNNER_TEMP/bazel" "$RUNNER_TEMP/out" --workers-mb=7168 --action-mb=8192
+          python3 bazel-review/idle-worker-memory/run.py measure "$RUNNER_TEMP/bazel" "$RUNNER_TEMP/out" --workers-mb=7168 --action-mb=8192 --rounds=1 --arms=${{ matrix.arm }}
       - name: Table
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: |
           set -o pipefail
-          python3 bazel-review/idle-worker-memory/run.py table "$RUNNER_TEMP/out" --expect=12 | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 bazel-review/idle-worker-memory/run.py table "$RUNNER_TEMP/out" --expect=1 | tee -a "$GITHUB_STEP_SUMMARY"
