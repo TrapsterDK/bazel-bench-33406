@@ -1,23 +1,3 @@
 [
- {
-  "name": "rules_haskell inputs of ghc-pkg, linux",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-ghc-pkg-inputs",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_haskell inputs of ghc-pkg, macos",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-ghc-pkg-inputs",
-  "os": "macos-15"
- },
- {
-  "name": "rules_haskell inputs of ghc-pkg, windows",
-  "repo": "tweag/rules_haskell",
-  "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-ghc-pkg-inputs",
-  "os": "windows-2022"
- }
+ {"name": "hard link limit, typed error on 72db11e81b8, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "hardlink-limit-windows", "os": "windows-2022"}
 ]
