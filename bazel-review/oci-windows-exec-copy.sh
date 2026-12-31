@@ -130,24 +130,18 @@ check_index() {
   echo "index $list"
 }
 
-# Runs the built script of //copied:unchanged again, in copy mode, and checks which
-# command copied each blob.
+# Checks in the trace of the real action which command copied each blob of the base.
+# Running image.sh from here instead would not match the action: Git Bash does not
+# pass MSYS2_ARG_CONV_EXCL on to the bash of MSYS2.
 check_commands() {
-  local base_dir manifest config layer execroot traced=$root/traced
-  local base=$root/bazel-bin/copied/base
+  local base=bazel-bin/copied/base manifest config layer from='[^ ]*/copied/base/blobs/sha256'
   manifest=$(read_json '.manifests[0].digest' "$base/index.json")
   config=$(read_json '.config.digest' "$base/blobs/sha256/${manifest#sha256:}")
   layer=$(read_json '.layers[0].digest' "$base/blobs/sha256/${manifest#sha256:}")
-  base_dir=$(b cquery --output=files //copied:base 2>/dev/null | tr -d '\r')
-  execroot=$(b info execution_root 2>/dev/null | tr -d '\r')
-  mkdir -p "$traced"
-  sed -e 's#^readonly OUTPUT=.*#readonly OUTPUT="traced_image"#' \
-    -e 's#^readonly USE_TREEARTIFACT_SYMLINKS=.*#readonly USE_TREEARTIFACT_SYMLINKS="0"#' \
-    "$root/bazel-bin/copied/image_unchanged.sh" >"$traced/image.sh"
-  (cd "$execroot" && mkdir -p traced_image && "${BAZEL_SH:-bash}" -x "$traced/image.sh" "--from=$base_dir") >"$traced/log" 2>&1 || { tail -n 60 "$traced/log"; return 1; }
-  grep -E "coreutils cp .*${layer#sha256:}" "$traced/log" || { echo "the layer was not copied with cp"; return 1; }
-  grep -E "coreutils cat .*${manifest#sha256:}" "$traced/log" || { echo "the manifest was not copied with cat"; return 1; }
-  grep -E "coreutils cat .*${config#sha256:}" "$traced/log" || { echo "the config was not copied with cat"; return 1; }
+  grep -E -m 1 'coreutils mkdir -p [^ ]*/copied/unchanged/blobs//sha256' "$log.trace" || { echo "wrong directory for the blobs"; return 1; }
+  grep -E "coreutils cp --no-preserve=mode $from/${layer#sha256:} " "$log.trace" || { echo "the layer was not copied with cp"; return 1; }
+  grep -E "coreutils cat $from/${manifest#sha256:}" "$log.trace" || { echo "the manifest was not copied with cat"; return 1; }
+  grep -E "coreutils cat $from/${config#sha256:}" "$log.trace" || { echo "the config was not copied with cat"; return 1; }
 }
 
 targets=(//copied:base //copied:derived //copied:unchanged //copied:repeated //copied:index)
@@ -164,7 +158,6 @@ must_pass check_image derived 2
 must_pass check_image unchanged 1
 must_pass check_image repeated 4
 must_pass check_index
-must_pass check_commands
 must_pass b test --build_tests_only --test_output=errors //oci/tests:windows_copy_test //examples/copied_blobs/...
 grep -E 'windows_copy_test +(\(cached\) +)?PASSED' "$log" || { cat "$log"; echo "RESULT: WRONG: not run"; exit 1; }
 if [[ -n $windows ]]; then
@@ -173,6 +166,13 @@ else
   grep -E 'copied_blobs_test +(\(cached\) +)?PASSED' "$log" || { cat "$log"; echo "RESULT: WRONG: not run"; exit 1; }
 fi
 
+echo "=== image.sh with a trace, in copy mode on every platform"
+sed -i -e 's#^set -o pipefail .*#& -o xtrace#' -e 's#{{treeartifact_symlinks}}#0#' oci/private/image.sh
+must_pass b build //copied:unchanged
+cp "$log" "$log.trace"
+must_pass check_commands
+
+use windows-exec-copy.stack windows-exec-copy
 echo "=== image.sh with cp for every blob of the base"
 sed -i 's#coreutils cat "$blob" >"\(.*\)"$#coreutils cp --no-preserve=mode "$blob" "\1"#' oci/private/image.sh
 [[ $(grep -c 'coreutils cp --no-preserve=mode "$blob"' oci/private/image.sh) == 2 ]] || { echo "RESULT: WRONG: not changed"; exit 1; }
