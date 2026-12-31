@@ -1,0 +1,88 @@
+diff --git a/test/cargo_build_script/target_cfg/BUILD.bazel b/test/cargo_build_script/target_cfg/BUILD.bazel
+index 747a03dbf..09bf646c7 100644
+--- a/test/cargo_build_script/target_cfg/BUILD.bazel
++++ b/test/cargo_build_script/target_cfg/BUILD.bazel
+@@ -50,7 +50,7 @@ cargo_build_script(
+     name = "build_script",
+     srcs = ["build.rs"],
+     compile_data = ["script_flags"],
+-    rustc_flags = ["@$(location script_flags)"],
++    rustc_flags = ["@$(execpath script_flags)"],
+     tags = ["manual"],
+     use_cc_toolchain = 0,
+ )
+diff --git a/test/cargo_build_script/target_cfg/build.rs b/test/cargo_build_script/target_cfg/build.rs
+index 2855e52e1..65c0af4ba 100644
+--- a/test/cargo_build_script/target_cfg/build.rs
++++ b/test/cargo_build_script/target_cfg/build.rs
+@@ -10,6 +10,8 @@ fn main() {
+     // Set through the `extra_rustc_flags` and `extra_rustc_flag` settings.
+     assert!(features.contains(&"aes"), "{features:?}");
+     assert!(features.contains(&"sha"), "{features:?}");
++    // `extra_rustc_env` is for rustc only.
++    assert!(std::env::var_os("RUSTC_BOOTSTRAP").is_none());
+     // Exec and crate-type flags must not enter this configuration-wide query.
+     assert!(!features.contains(&"avx512f"), "{features:?}");
+     assert!(!features.contains(&"build_script_only"), "{features:?}");
+diff --git a/test/cargo_build_script/target_cfg/target_cfg_test.bzl b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
+index 7479ea133..91cd0d83d 100644
+--- a/test/cargo_build_script/target_cfg/target_cfg_test.bzl
++++ b/test/cargo_build_script/target_cfg/target_cfg_test.bzl
+@@ -36,25 +36,26 @@ def _query_toolchain_impl(ctx):
+ query_toolchain = rule(
+     implementation = _query_toolchain_impl,
+     attrs = {
+-        "windows": attr.bool(default = True),
+-        "extra_rustc_flags": attr.string_list(),
+-        "explicit_sysroot": attr.bool(),
+         "base": attr.label(
+             default = "//rust/toolchain:current_rust_toolchain",
+             cfg = "exec",
+         ),
++        "explicit_sysroot": attr.bool(),
++        "extra_rustc_flags": attr.string_list(),
++        "windows": attr.bool(default = True),
+     },
+ )
+ 
+ def _query_configuration_impl(settings, attr):
+     return {
+-        "//command_line_option:platforms": str(Label(":windows_query" if attr.windows else ":native_query")),
+         "//command_line_option:extra_toolchains": [str(attr.toolchain)] + settings["//command_line_option:extra_toolchains"],
+-        "//rust/settings:toolchain_generated_sysroot": attr.generated_sysroot,
++        "//command_line_option:platforms": str(Label(":windows_query" if attr.windows else ":native_query")),
+         "//rust/settings:error_format": attr.error_format,
++        "//rust/settings:extra_rustc_env": ["RUSTC_BOOTSTRAP=1"] if attr.windows else [],
+         "//rust/settings:extra_rustc_flag": ["-Ctarget-feature=+sha"] if attr.windows else [],
+-        "//rust/settings:extra_rustc_flags": ["-Ctarget-feature=+aes"] if attr.windows else [],
++        "//rust/settings:extra_rustc_flags": ["-Ctarget-feature=+aes", "-Zshare-generics=y"] if attr.windows else [],
+         "//rust/settings:rustc_output_diagnostics": attr.capture_diagnostics,
++        "//rust/settings:toolchain_generated_sysroot": attr.generated_sysroot,
+     }
+ 
+ _query_configuration = transition(
+@@ -65,6 +66,7 @@ _query_configuration = transition(
+         "//command_line_option:extra_toolchains",
+         "//rust/settings:toolchain_generated_sysroot",
+         "//rust/settings:error_format",
++        "//rust/settings:extra_rustc_env",
+         "//rust/settings:extra_rustc_flag",
+         "//rust/settings:extra_rustc_flags",
+         "//rust/settings:rustc_output_diagnostics",
+@@ -77,12 +79,12 @@ def _configured_build_script_impl(ctx):
+ configured_build_script = rule(
+     implementation = _configured_build_script_impl,
+     attrs = {
++        "capture_diagnostics": attr.bool(),
++        "error_format": attr.string(default = "human"),
++        "generated_sysroot": attr.bool(default = True),
+         "script": attr.label(cfg = _query_configuration),
+-        "windows": attr.bool(default = True),
+         "toolchain": attr.label(default = ":query_toolchain"),
+-        "generated_sysroot": attr.bool(default = True),
+-        "error_format": attr.string(default = "human"),
+-        "capture_diagnostics": attr.bool(),
++        "windows": attr.bool(default = True),
+         "_allowlist_function_transition": attr.label(
+             default = "@bazel_tools//tools/allowlists/function_transition_allowlist",
+         ),

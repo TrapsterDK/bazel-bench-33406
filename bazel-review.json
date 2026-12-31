@@ -1,37 +1,4 @@
 [
- {
-  "name": "rules_flutter macro labels, ubuntu-24.04",
-  "repo": "aran/rules_flutter",
-  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
-  "script": "flutter-macro-labels",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_flutter macro labels, macos-15",
-  "repo": "aran/rules_flutter",
-  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
-  "script": "flutter-macro-labels",
-  "os": "macos-15"
- },
- {
-  "name": "rules_android zip entry separators, windows-2022",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-zip-separators",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_android zip entry separators, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-zip-separators",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_android unread manifest merger log, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-merger-log",
-  "os": "ubuntu-24.04"
- }
+ {"name": "bazelbuild/rules_rust extra env in build script cfg query, linux", "repo": "bazelbuild/rules_rust", "base": "34ccc8c0b70a03809023300de686aa3ea70bcf5c", "script": "rules-rust-cfg-env-bb", "os": "ubuntu-24.04"},
+ {"name": "hermeticbuild/rules_rust extra env in build script cfg query, linux", "repo": "hermeticbuild/rules_rust", "base": "83e8bfef9ffd352c050b376a3c06d85e66e6b89a", "script": "rules-rust-cfg-env-hb", "os": "ubuntu-24.04"}
 ]

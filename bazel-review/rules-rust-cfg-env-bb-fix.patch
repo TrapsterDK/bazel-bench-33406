@@ -1,0 +1,161 @@
+diff --git a/cargo/private/cargo_build_script.bzl b/cargo/private/cargo_build_script.bzl
+index ad19657ae..5bc0bdceb 100644
+--- a/cargo/private/cargo_build_script.bzl
++++ b/cargo/private/cargo_build_script.bzl
+@@ -14,6 +14,7 @@ load("//rust:rust_common.bzl", "BuildInfo", "DepInfo")
+ load(
+     "//rust/private:rustc.bzl",
+     "collect_cfg_query_rustc_flags",
++    "collect_configuration_rustc_env",
+     "get_compilation_mode_opts",
+     "get_linker_and_args",
+ )
+@@ -679,6 +680,10 @@ def _cargo_build_script_impl(ctx):
+             format_each = "--target_rustc_flag=--sysroot=%s",
+         )
+     args.add_all(collect_cfg_query_rustc_flags(ctx, toolchain), format_each = "--target_rustc_flag=%s")
++    args.add_all(
++        ["{}={}".format(key, value) for key, value in collect_configuration_rustc_env(ctx).items()],
++        format_each = "--target_rustc_env=%s",
++    )
+     args.add(script, format = "--script=%s")
+     args.add(links, format = "--links=%s")
+     args.add_all([out_dir], format_each = "--out_dir=%s", expand_directories = False)
+@@ -966,12 +971,18 @@ cargo_build_script = rule(
+         "_experimental_symlink_execroot": attr.label(
+             default = Label("//cargo/settings:experimental_symlink_execroot"),
+         ),
++        "_extra_exec_rustc_env": attr.label(
++            default = Label("//rust/settings:extra_exec_rustc_env"),
++        ),
+         "_extra_exec_rustc_flag": attr.label(
+             default = Label("//rust/settings:extra_exec_rustc_flag"),
+         ),
+         "_extra_exec_rustc_flags": attr.label(
+             default = Label("//rust/settings:extra_exec_rustc_flags"),
+         ),
++        "_extra_rustc_env": attr.label(
++            default = Label("//rust/settings:extra_rustc_env"),
++        ),
+         "_extra_rustc_flag": attr.label(
+             default = Label("//rust/settings:extra_rustc_flag"),
+         ),
+diff --git a/cargo/private/cargo_build_script_runner/bin.rs b/cargo/private/cargo_build_script_runner/bin.rs
+index 8edf5586d..5dd558ba2 100644
+--- a/cargo/private/cargo_build_script_runner/bin.rs
++++ b/cargo/private/cargo_build_script_runner/bin.rs
+@@ -90,6 +90,7 @@ fn run_buildrs() -> Result<(), String> {
+         input_dep_env_paths,
+         dep_out_dirs,
+         target_rustc_flags,
++        target_rustc_env,
+         cargo_manifest_maker,
+     } = Args::parse();
+ 
+@@ -131,7 +132,11 @@ fn run_buildrs() -> Result<(), String> {
+         .iter()
+         .map(|flag| flag.replace("${pwd}", &exec_root.to_string_lossy()))
+         .collect();
+-    let target_env_vars = get_target_env_vars(&rustc_env, &target_rustc_flags)
++    let target_rustc_env: Vec<_> = target_rustc_env
++        .into_iter()
++        .map(|(key, value)| (key, value.replace("${pwd}", &exec_root.to_string_lossy())))
++        .collect();
++    let target_env_vars = get_target_env_vars(&rustc_env, &target_rustc_flags, target_rustc_env)
+         .expect("Error getting target env vars from rustc");
+ 
+     let working_directory = resolve_rundir(&rundir, &exec_root, &manifest_dir)?;
+@@ -463,6 +468,7 @@ struct Args {
+     /// `(token key, path)` for each dependency build script `OUT_DIR`.
+     dep_out_dirs: Vec<(String, String)>,
+     target_rustc_flags: Vec<String>,
++    target_rustc_env: Vec<(String, String)>,
+     cargo_manifest_maker: RunfilesMaker,
+ }
+ 
+@@ -493,6 +499,7 @@ impl Args {
+         let mut input_dep_env_paths = Vec::new();
+         let mut dep_out_dirs = Vec::new();
+         let mut target_rustc_flags = Vec::new();
++        let mut target_rustc_env = Vec::new();
+         let mut cargo_manifest_maker: Result<RunfilesMaker, String> =
+             Err("Argument `cargo_manifest_args` not provided".to_owned());
+ 
+@@ -532,6 +539,11 @@ impl Args {
+                 dep_out_dirs.push((key.to_owned(), path.to_owned()));
+             } else if arg.starts_with("--target_rustc_flag=") {
+                 target_rustc_flags.push(arg.split_off("--target_rustc_flag=".len()));
++            } else if let Some(variable) = arg.strip_prefix("--target_rustc_env=") {
++                let (key, value) = variable
++                    .split_once('=')
++                    .expect("`--target_rustc_env` requires KEY=VALUE");
++                target_rustc_env.push((key.to_owned(), value.to_owned()));
+             } else if arg.starts_with("--cargo_manifest_args=") {
+                 cargo_manifest_maker = Ok(RunfilesMaker::from_param_file(
+                     &arg.split_off("--cargo_manifest_args=".len()),
+@@ -556,6 +568,7 @@ impl Args {
+             input_dep_env_paths,
+             dep_out_dirs,
+             target_rustc_flags,
++            target_rustc_env,
+             cargo_manifest_maker: cargo_manifest_maker.unwrap(),
+         }
+     }
+@@ -564,6 +577,7 @@ impl Args {
+ fn get_target_env_vars<P: AsRef<Path>>(
+     rustc: &P,
+     target_rustc_flags: &[String],
++    target_rustc_env: Vec<(String, String)>,
+ ) -> Result<BTreeMap<String, String>, String> {
+     // As done by Cargo when constructing a cargo::core::compiler::build_context::target_info::TargetInfo.
+     let output = Command::new(rustc.as_ref())
+@@ -573,6 +587,7 @@ fn get_target_env_vars<P: AsRef<Path>>(
+             env::var("TARGET").expect("missing TARGET")
+         ))
+         .args(target_rustc_flags)
++        .envs(target_rustc_env)
+         .output()
+         .map_err(|err| format!("Error running rustc to get target information: {err}"))?;
+     if !output.status.success() {
+diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
+index b802c25d9..36bc8f597 100644
+--- a/rust/private/rustc.bzl
++++ b/rust/private/rustc.bzl
+@@ -1913,12 +1913,7 @@ def construct_arguments(
+     if toolchain._rename_first_party_crates:
+         env["RULES_RUST_THIRD_PARTY_DIR"] = toolchain._third_party_dir
+ 
+-    # extra_rustc_env applies to the target configuration, not the exec configuration.
+-    if hasattr(ctx.attr, "_extra_rustc_env") and not is_exec_configuration(ctx):
+-        env.update(ctx.attr._extra_rustc_env[ExtraRustcEnvInfo].extra_rustc_env)
+-
+-    if hasattr(ctx.attr, "_extra_exec_rustc_env") and is_exec_configuration(ctx):
+-        env.update(ctx.attr._extra_exec_rustc_env[ExtraExecRustcEnvInfo].extra_exec_rustc_env)
++    env.update(collect_configuration_rustc_env(ctx))
+ 
+     # Strip any `-Zallow-features=` entries out of the toolchain's extra
+     # rustc flags into `all_allowed_unstable_features` and, when
+@@ -2120,6 +2115,23 @@ def collect_configuration_rustc_flags(ctx, toolchain):
+ 
+     return flags
+ 
++def collect_configuration_rustc_env(ctx):
++    """Gather the environment variables that the build settings add to rustc.
++
++    Args:
++        ctx (ctx): The current rule's context object.
++
++    Returns:
++        Dict[str, str]: The variables for the current configuration.
++    """
++    if is_exec_configuration(ctx):
++        if hasattr(ctx.attr, "_extra_exec_rustc_env"):
++            return ctx.attr._extra_exec_rustc_env[ExtraExecRustcEnvInfo].extra_exec_rustc_env
++    elif hasattr(ctx.attr, "_extra_rustc_env"):
++        return ctx.attr._extra_rustc_env[ExtraRustcEnvInfo].extra_rustc_env
++
++    return {}
++
+ def collect_cfg_query_rustc_flags(ctx, toolchain):
+     """Prepare configuration-wide flags for rustc's source-free cfg query.
+ 
