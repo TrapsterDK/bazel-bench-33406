@@ -1,0 +1,141 @@
+# Runs the actions that call ghc-pkg with nothing but their listed inputs, as remote execution does,
+# and measures what the longer list costs.
+set -eu
+. ../bench/bazel-review/rules-haskell-common.sh
+setup rules-haskell-ghc-pkg-inputs
+new_test=//tests/library-with-cbits:ghc-pkg-inputs-test
+must_fail "new test without the fix" 'settings' test $flags --test_output=errors $new_test
+
+if [ "$config" = linux-bindist ]; then
+  cat > "$temp/only-inputs.py" <<'PY'
+"""Runs the actions of an aquery in directories that only have their inputs."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+aquery, output_base, execroot, work = sys.argv[1:]
+with open(aquery, encoding="utf-8") as file:
+    graph = json.load(file)
+fragments = {f["id"]: f for f in graph["pathFragments"]}
+artifacts = {a["id"]: a["pathFragmentId"] for a in graph["artifacts"]}
+depsets = {d["id"]: d for d in graph["depSetOfFiles"]}
+
+
+def path(artifact):
+    parts, fragment = [], artifacts[artifact]
+    while fragment:
+        parts.append(fragments[fragment]["label"])
+        fragment = fragments[fragment].get("parentId")
+    return "/".join(reversed(parts))
+
+
+def inputs(ids):
+    seen, todo, files = set(), list(ids), set()
+    while todo:
+        depset = todo.pop()
+        if depset not in seen:
+            seen.add(depset)
+            files.update(depsets[depset].get("directArtifactIds", []))
+            todo += depsets[depset].get("transitiveDepSetIds", [])
+    return sorted(path(file) for file in files)
+
+
+for number, action in enumerate(graph["actions"]):
+    root = os.path.join(work, str(number))
+    files = inputs(action["inputDepSetIds"])
+    for file in files:
+        source = os.path.join(output_base if file.startswith("external/") else execroot, file)
+        target = os.path.join(root, file)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        try:
+            os.link(os.path.realpath(source), target)
+        except OSError:
+            shutil.copy(source, target)
+    outputs = [os.path.join(root, path(output)) for output in action["outputIds"]]
+    for output in outputs:
+        os.makedirs(os.path.dirname(output), exist_ok=True)
+    env = {v["key"]: v.get("value", "") for v in action.get("environmentVariables", [])}
+    run = subprocess.run(action["arguments"], cwd=root, env=env, capture_output=True, text=True)
+    written = all(os.path.exists(o) and os.path.getsize(o) for o in outputs)
+    print(f"{action['mnemonic']}: {len(files)} inputs, exit {run.returncode}, output {'written' if written else 'missing'}")
+    print(run.stderr[:600], file=sys.stderr)
+PY
+  # In 9.10 bin/ghc-pkg of the bindist is the program. In 9.6 it is a script with the absolute path of
+  # the installed GHC, so it can't run anywhere else, whatever the inputs are.
+  only_inputs() {
+    GHC_VERSION=9.10.3 bazel build $flags --noenable_bzlmod //tests/library-with-cbits:library-with-cbits > "$temp/log" 2>&1 || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "build failed"; return; }
+    GHC_VERSION=9.10.3 bazel aquery $flags --noenable_bzlmod --output=jsonproto 'mnemonic("HaskellPackageDatabaseDump|HaskellRegisterPackage", @rules_haskell_ghc_linux_amd64//:toolchain-impl + //tests/library-with-cbits:library-with-cbits)' > "$temp/aquery.json" 2> "$temp/log" || { tail -40 "$temp/log" >&2; echo "aquery failed"; return; }
+    rm -rf "$temp/work"
+    python3 "$temp/only-inputs.py" "$temp/aquery.json" "$(bazel info $flags --noenable_bzlmod output_base 2> /dev/null)" "$(bazel info $flags --noenable_bzlmod execution_root 2> /dev/null)" "$temp/work" > "$temp/only" || { echo "script failed"; return; }
+    cat "$temp/only" >&2
+    sed -E 's/: [0-9]+ inputs//; s/exit [1-9][0-9]*/failed/' "$temp/only" | sort -u | tr '\n' ';'
+  }
+  result "only listed inputs, without the fix" "$(only_inputs)" "HaskellPackageDatabaseDump, failed, output missing;HaskellRegisterPackage, failed, output missing;"
+  with_fix
+  result "only listed inputs, with the fix" "$(only_inputs)" "HaskellPackageDatabaseDump, exit 0, output written;HaskellRegisterPackage, exit 0, output written;"
+  rm -rf "$temp/work"
+
+  bazel build $flags //tests/library-with-cbits:library-with-cbits > /dev/null 2>&1
+  echo "bin/ghc-pkg of GHC 9.6.7:"
+  head -c 600 "$(bazel info $flags output_base 2> /dev/null)/external/rules_haskell~~haskell_toolchains~rules_haskell_ghc_linux_amd64/bin/ghc-pkg" | tr -d '\0' || true
+
+  # 200 small libraries, one HaskellRegisterPackage action each.
+  mkdir tests/register_cost
+  cat > tests/register_cost/BUILD.bazel <<'BUILD'
+load("@rules_haskell//haskell:defs.bzl", "haskell_library")
+
+package(default_testonly = 1)
+
+[
+    genrule(
+        name = "src%d" % i,
+        outs = ["M%d.hs" % i],
+        cmd = "echo 'module M%d where' > $@" % i,
+    )
+    for i in range(200)
+]
+
+[
+    haskell_library(
+        name = "lib%d" % i,
+        srcs = ["M%d.hs" % i],
+        deps = ["//tests/hackage:base"],
+    )
+    for i in range(200)
+]
+BUILD
+  cat > "$temp/cost.py" <<'PY'
+import gzip
+import json
+import statistics
+import sys
+
+with gzip.open(sys.argv[2], "rt", encoding="utf-8") as file:
+    events = json.load(file)["traceEvents"]
+times = [e["dur"] / 1000 for e in events if e.get("cat") == "action processing" and "HaskellRegisterPackage" in e["name"]]
+if not times:
+    print(f"RESULT cost {sys.argv[1]}: no actions in the profile")
+    sys.exit(1)
+print(f"RESULT cost {sys.argv[1]}: {len(times)} register actions, median {statistics.median(times):.0f} ms, sum {sum(times) / 1000:.1f} s, whole build {sys.argv[3]} s")
+PY
+  cost() {
+    bazel clean > /dev/null 2>&1
+    local start=$SECONDS
+    must_pass "200 libraries, $1" build $flags --profile="$temp/profile.gz" //tests/register_cost:all
+    python3 "$temp/cost.py" "$1" "$temp/profile.gz" $((SECONDS - start)) || status=1
+  }
+  for round in 1 2 3; do
+    without_fix
+    cost "without the fix, round $round"
+    with_fix
+    cost "with the fix, round $round"
+  done
+  rm -r tests/register_cost
+else
+  with_fix
+fi
+must_pass "new test with the fix" test $flags --test_output=errors $new_test
+all_tests //tests/library-with-cbits/... //tests/binary-with-lib/... //tests/library-deps/... //tests/binary-simple/... //tests/haskell_cabal_package/... //tests/package-reexport/...
+finish

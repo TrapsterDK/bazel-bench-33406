@@ -1,0 +1,66 @@
+diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
+index cbb4b5e5..a73ffe35 100644
+--- a/haskell/private/actions/link.bzl
++++ b/haskell/private/actions/link.bzl
+@@ -131,6 +131,9 @@ def link_binary(
+ 
+     args = hs.actions.args()
+     args.add_all(cc.linker_flags, format_each = "-optl%s")
++
++    # GHC also compiles a C file for the main function when it links.
++    args.add_all(cc.compiler_flags, format_each = "-optc%s")
+     if with_profiling:
+         args.add("-prof")
+ 
+diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
+index 22ad87f1..607fd3ca 100644
+--- a/rules_haskell_tests/tests/analysis_tests.bzl
++++ b/rules_haskell_tests/tests/analysis_tests.bzl
+@@ -33,3 +33,23 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+         ),
+     },
+ )
++
++def _link_compiler_flags_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    c_flags = {}
++    for action in analysistest.target_actions(env):
++        output = action.outputs.to_list()[0].basename
++        if output.startswith("extra_args_"):
++            c_flags["link" if output.endswith("_HaskellLinkBinary") else "compile"] = [
++                flag
++                for flag in action.content.splitlines()
++                if flag.startswith("-optc")
++            ]
++
++    missing = [flag for flag in c_flags["compile"] if flag not in c_flags["link"]]
++    asserts.equals(env, [], missing)
++
++    return analysistest.end(env)
++
++link_compiler_flags_test = analysistest.make(_link_compiler_flags_test_impl)
+diff --git a/rules_haskell_tests/tests/binary-simple/BUILD.bazel b/rules_haskell_tests/tests/binary-simple/BUILD.bazel
+index 3a142a96..c5a6a019 100644
+--- a/rules_haskell_tests/tests/binary-simple/BUILD.bazel
++++ b/rules_haskell_tests/tests/binary-simple/BUILD.bazel
+@@ -2,6 +2,7 @@ load(
+     "@rules_haskell//haskell:defs.bzl",
+     "haskell_test",
+ )
++load("//tests:analysis_tests.bzl", "link_compiler_flags_test")
+ 
+ package(default_testonly = 1)
+ 
+@@ -14,6 +15,11 @@ haskell_test(
+     deps = ["//tests/hackage:base"],
+ )
+ 
++link_compiler_flags_test(
++    name = "link-compiler-flags-test",
++    target_under_test = ":binary-simple",
++)
++
+ filegroup(
+     name = "all_files",
+     testonly = True,

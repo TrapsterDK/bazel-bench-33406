@@ -1,0 +1,67 @@
+diff --git a/haskell/cc.bzl b/haskell/cc.bzl
+index 9469d115..d1c7f8ff 100644
+--- a/haskell/cc.bzl
++++ b/haskell/cc.bzl
+@@ -226,7 +226,11 @@ def ghc_cc_program_args(hs, cc, ld):
+         "-optc-fno-stack-protector",
+     ]
+     if hs.toolchain.numeric_version >= [9, 4, 1]:
+-        args.append("-pgml-supports-no-pie")
++        args.extend([
++            "-pgml-supports-no-pie",
++            "-pgmcxx",
++            cc,
++        ])
+     elif hs.toolchain.numeric_version >= [8, 10, 3]:
+         args.append("-pgmc-supports-no-pie")
+ 
+diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
+index 22ad87f1..f775d940 100644
+--- a/rules_haskell_tests/tests/analysis_tests.bzl
++++ b/rules_haskell_tests/tests/analysis_tests.bzl
+@@ -33,3 +33,21 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+         ),
+     },
+ )
++
++def _cxx_compiler_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    flags_files = [
++        action
++        for action in analysistest.target_actions(env)
++        if any([output.basename.startswith("compile_flags_") for output in action.outputs.to_list()])
++    ]
++    asserts.true(env, flags_files, "Expected actions that write the programs of GHC.")
++    for action in flags_files:
++        flags = action.content.splitlines()
++        programs = {flag: program for flag, program in zip(flags, flags[1:])}
++        asserts.equals(env, programs["-pgmc"], programs.get("-pgmcxx"))
++
++    return analysistest.end(env)
++
++cxx_compiler_test = analysistest.make(_cxx_compiler_test_impl)
+diff --git a/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
+index fa46ea8a..9a353630 100644
+--- a/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
++++ b/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
+@@ -2,6 +2,7 @@ load(
+     "@rules_haskell//haskell:defs.bzl",
+     "haskell_library",
+ )
++load("//tests:analysis_tests.bzl", "cxx_compiler_test")
+ 
+ haskell_library(
+     name = "library-with-cbits",
+@@ -14,6 +15,11 @@ haskell_library(
+     ],
+ )
+ 
++cxx_compiler_test(
++    name = "cxx-compiler-test",
++    target_under_test = ":library-with-cbits",
++)
++
+ haskell_library(
+     name = "library-with-cbits-indirect",
+     srcs = ["AddOne2.hs"],

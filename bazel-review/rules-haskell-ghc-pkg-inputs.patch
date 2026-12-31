@@ -1,0 +1,94 @@
+diff --git a/haskell/toolchain.bzl b/haskell/toolchain.bzl
+index 2e10f828..6914c272 100644
+--- a/haskell/toolchain.bzl
++++ b/haskell/toolchain.bzl
+@@ -166,7 +166,6 @@ default_tools_config = struct(
+     path_for_run_ghc = [],
+     tools_for_ghc = [],
+     path_for_cabal = [],
+-    tools_for_ghc_pkg = [],
+ 
+     # for cross compiling we will pass ghc a cross compiling cc_toolchain,
+     # and not one targeting the exec platform.
+@@ -405,11 +404,14 @@ def _haskell_toolchain_impl(ctx):
+ 
+     # Get the versions of every prebuilt package.
+     ghc_pkg = tools_struct_args["ghc_pkg"]
++
++    # ghc-pkg loads shared libraries and the global package database of GHC.
++    tools_for_ghc_pkg = depset(ctx.files.tools + libdir)
+     pkgdb_file = ctx.actions.declare_file("ghc-global-pkgdb")
+     ctx.actions.run_shell(
+         inputs = [ghc_pkg],
+         outputs = [pkgdb_file],
+-        tools = ctx.files.tools if ctx.attr.asterius_binaries else [],
++        tools = tools_for_ghc_pkg,
+         mnemonic = "HaskellPackageDatabaseDump",
+         command = "{ghc_pkg} dump --global > {output}".format(
+             ghc_pkg = ghc_pkg.path,
+@@ -435,14 +437,14 @@ def _haskell_toolchain_impl(ctx):
+             exec_cc_toolchain = ctx.attr._exec_cc_toolchain[cc_common.CcToolchainInfo],
+             posix_toolchain = ctx.attr._exec_posix_toolchain[platform_common.ToolchainInfo],
+             node_toolchain = ctx.attr._exec_nodejs_toolchain[platform_common.ToolchainInfo],
+-            tools_for_ghc_pkg = ctx.files.tools,
++            tools_for_ghc_pkg = tools_for_ghc_pkg,
+         )
+     else:
+         tools_config = struct(
+             path_for_run_ghc = default_tools_config.path_for_run_ghc + ctx.attr._exec_posix_toolchain[platform_common.ToolchainInfo].paths,
+             tools_for_ghc = default_tools_config.tools_for_ghc,
+             path_for_cabal = default_tools_config.path_for_cabal,
+-            tools_for_ghc_pkg = default_tools_config.tools_for_ghc_pkg,
++            tools_for_ghc_pkg = tools_for_ghc_pkg,
+             maybe_exec_cc_toolchain = default_tools_config.maybe_exec_cc_toolchain,
+             supports_haddock = default_tools_config.supports_haddock,
+         )
+diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
+index 22ad87f1..85993f17 100644
+--- a/rules_haskell_tests/tests/analysis_tests.bzl
++++ b/rules_haskell_tests/tests/analysis_tests.bzl
+@@ -33,3 +33,20 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+         ),
+     },
+ )
++
++def _ghc_pkg_inputs_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    # The settings file stands for all files in the libdir of GHC. It is not
++    # an input of any action when GHC is installed globally.
++    settings = {
++        action.mnemonic: [file.path for file in action.inputs.to_list() if file.basename == "settings"]
++        for action in analysistest.target_actions(env)
++        if action.mnemonic.startswith("HaskellBuildLibrary") or action.mnemonic == "HaskellRegisterPackage"
++    }
++    registered = settings.pop("HaskellRegisterPackage")
++    asserts.equals(env, settings.values(), [registered])
++
++    return analysistest.end(env)
++
++ghc_pkg_inputs_test = analysistest.make(_ghc_pkg_inputs_test_impl)
+diff --git a/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
+index fa46ea8a..7efa2ca9 100644
+--- a/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
++++ b/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
+@@ -2,6 +2,7 @@ load(
+     "@rules_haskell//haskell:defs.bzl",
+     "haskell_library",
+ )
++load("//tests:analysis_tests.bzl", "ghc_pkg_inputs_test")
+ 
+ haskell_library(
+     name = "library-with-cbits",
+@@ -14,6 +15,11 @@ haskell_library(
+     ],
+ )
+ 
++ghc_pkg_inputs_test(
++    name = "ghc-pkg-inputs-test",
++    target_under_test = ":library-with-cbits",
++)
++
+ haskell_library(
+     name = "library-with-cbits-indirect",
+     srcs = ["AddOne2.hs"],
