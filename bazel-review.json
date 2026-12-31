@@ -1,3 +1,16 @@
 [
- {"name": "dynamic execution, related tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "dynamic-await-related-tests", "os": "ubuntu-24.04"}
+ {
+  "name": "genquery scope, shell tests, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "genquery-shell-tests",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "dynamic execution, shell test, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "dynamic-shell-tests",
+  "os": "ubuntu-24.04"
+ }
 ]
