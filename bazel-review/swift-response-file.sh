@@ -92,14 +92,32 @@ echo "with the change: $after backslashes, coverage names: ${paths:-only relativ
 [[ $before == $((after * 2)) ]] || { echo "WRONG: expected half the backslashes"; exit 1; }
 [[ -z $paths ]] || { echo "WRONG: the coverage prefix map does not match"; exit 1; }
 
-must_pass b test $runner_test --test_filter='QuoteForResponseFileTest.*'
-# The old quoting, which the test must reject.
+quoting_test=(b test $runner_test --test_filter='QuoteForResponseFileTest.*')
+must_pass "${quoting_test[@]}" --test_output=all
+# A filter that matches no test passes too.
+grep -F '[  PASSED  ] 1 test.' "$log" || { tail -n 150 "$log"; echo "WRONG: the quoting test did not run"; exit 1; }
+echo "RESULT: the quoting test passes with the change"
+
+# The old quoting, which the test must reject for its doubled backslashes.
 sed -i '/^std::string QuoteForResponseFile/,/^}/s/^#if defined(_WIN32)$/#if 0/' tools/worker/swift_runner.cc
 grep -q '^#if 0$' tools/worker/swift_runner.cc
-must_fail 'QuotesForThePlatform' b test $runner_test --test_filter='QuoteForResponseFileTest.*'
+must_fail '\[  FAILED  \] QuoteForResponseFileTest\.QuotesForThePlatform' "${quoting_test[@]}" --test_output=errors
+sed -n '/^\[ RUN  /,/^\[  FAILED  \]/p' "$log"
+grep -qF 'Which is: "\"C:\\\\a\\\\b.swift\""' "$log" || { echo "WRONG: failed for another reason"; exit 1; }
+echo "RESULT: the quoting test fails with the old quoting"
 
-no_new_failures $parent "$parent $fix" b test --keep_going \
+no_new_failures $parent "$parent $fix" b test --keep_going --test_output=errors \
   //examples/xplatform/{xctest,swift_testing} //tools/worker/... //tools/common/...
+# Other cases of swift_runner_test may fail on Windows in both runs, which would
+# hide a new one in the list of targets.
+if [[ -f $log.with ]]; then
+  failed_cases() { grep -oE '^\[  FAILED  \] \w+\.\w+' "$1" | sort -u || true; }
+  new=$(comm -23 <(failed_cases "$log.with") <(failed_cases "$log"))
+  [[ -z $new ]] || { tail -n 200 "$log.with"; printf 'WRONG: new failed cases:\n%s\n' "$new"; exit 1; }
+fi
+echo "RESULT: no new failures"
+
 use $parent $fix
 must_pass b build //tools/... @swift_argument_parser//:ArgumentParser //examples/xplatform/{hello_world,shared_library,proto}
 no_android_repositories
+echo "RESULT: all passed"

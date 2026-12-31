@@ -1,9 +1,9 @@
 [
- {
-  "name": "rules_py extras without dependency groups, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "swift-response-file Windows",
+    "repo": "bazelbuild/rules_swift",
+    "base": "aa65b4e884cd1ef19282f7662409dd8777fffb0c",
+    "script": "swift-response-file",
+    "os": "windows-2022"
+  }
 ]
