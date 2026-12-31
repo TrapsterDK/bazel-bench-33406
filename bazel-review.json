@@ -1,10 +1,37 @@
 [
-  {"name": "rules_ruby split coverage with several and forked processes, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby split coverage with several and forked processes, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "macos-15"},
-  {"name": "rules_ruby split coverage with several and forked processes, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "windows-2022"},
-  {"name": "rules_ruby split coverage, Bazel 7 and 8, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage-bazel7-8", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby macOS minimum version, Bazel 7, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-macos-minimum-bazel7", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby macOS minimum version, Bazel 7, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-macos-minimum-bazel7", "os": "macos-15"},
-  {"name": "rules_ruby ruleset tests of split coverage and macOS minimum version, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-ruleset", "os": "ubuntu-24.04"},
-  {"name": "rules_ruby macOS minimum version, macos-15", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-macos-minimum", "os": "macos-15"}
+ {
+  "name": "rules_android zip entry separators, windows-2022",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-zip-separators",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_android zip entry separators, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-zip-separators",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_android unread manifest merger log, ubuntu-24.04",
+  "repo": "bazelbuild/rules_android",
+  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
+  "script": "android-merger-log",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_flutter macro labels, ubuntu-24.04",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-macro-labels",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_flutter macro labels, macos-15",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "flutter-macro-labels",
+  "os": "macos-15"
+ }
 ]

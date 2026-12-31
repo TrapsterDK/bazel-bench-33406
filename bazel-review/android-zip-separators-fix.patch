@@ -1,41 +1,3 @@
-diff --git a/src/common/golang/ziputils.go b/src/common/golang/ziputils.go
-index e1a7af9..4a9efe7 100644
---- a/src/common/golang/ziputils.go
-+++ b/src/common/golang/ziputils.go
-@@ -85,7 +85,7 @@ func Zip(src, dst string) error {
- 			return nil
- 		}
- 
--		return WriteFile(archive, path, strings.TrimPrefix(path, src+string(filepath.Separator)))
-+		return WriteFile(archive, path, filepath.ToSlash(strings.TrimPrefix(path, src+string(filepath.Separator))))
- 	})
- }
- 
-diff --git a/src/tools/ak/bucketize/partitioner.go b/src/tools/ak/bucketize/partitioner.go
-index 97a328d..47b8087 100644
---- a/src/tools/ak/bucketize/partitioner.go
-+++ b/src/tools/ak/bucketize/partitioner.go
-@@ -22,7 +22,6 @@ import (
- 	"io"
- 	"os"
- 	"path"
--	"path/filepath"
- 	"sort"
- 	"strings"
- 
-@@ -311,9 +310,9 @@ func pathIdx(path string, order map[string]int) int {
- 	return idx
- }
- 
--func pathResSuffix(path string) string {
-+func pathResSuffix(p string) string {
- 	// returns the relative resource path from the full path
- 	// e.g. /foo/bar/res/values/strings.xml -> res/values/strings.xml
--	parentDir := filepath.Dir(filepath.Dir(filepath.Dir(path)))
--	return strings.TrimPrefix(path, parentDir+string(filepath.Separator))
-+	parentDir := path.Dir(path.Dir(path.Dir(p)))
-+	return strings.TrimPrefix(p, parentDir+"/")
- }
 diff --git a/src/tools/ak/nativelib/nativelib.go b/src/tools/ak/nativelib/nativelib.go
 index 403a878..3adf6af 100644
 --- a/src/tools/ak/nativelib/nativelib.go
@@ -49,18 +11,6 @@ index 403a878..3adf6af 100644
  	}
  	zipWriter.Close()
  	return nil
-diff --git a/src/tools/ak/repack/repack.go b/src/tools/ak/repack/repack.go
-index 0d6ce81..eb40b06 100644
---- a/src/tools/ak/repack/repack.go
-+++ b/src/tools/ak/repack/repack.go
-@@ -127,6 +127,7 @@ func repackDir(dir string, out *zip.Writer, filteredZipOut *zip.Writer, filter f
- 		}
- 
- 		name, err := filepath.Rel(dir, path)
-+		name = filepath.ToSlash(name)
- 		if info.IsDir() {
- 			if removeDirs {
- 				return nil
 diff --git a/src/tools/java/com/google/devtools/build/android/AarGeneratorAction.java b/src/tools/java/com/google/devtools/build/android/AarGeneratorAction.java
 index 572b4ec..fd1c003 100644
 --- a/src/tools/java/com/google/devtools/build/android/AarGeneratorAction.java

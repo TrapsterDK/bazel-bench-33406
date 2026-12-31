@@ -45,7 +45,11 @@ flutter_tests() {
   grep -E '^//flutter/tests.* (PASSED|FAILED|NO STATUS|SKIPPED|FLAKY|TIMEOUT)' "$root/$1.log" |
     sed -E 's/ in [0-9.]+s.*//; s/\(cached\) //; s/ +/ /g' | sort > "$root/$1.txt" || true
   tail -n 5 "$root/$1.log"
-  echo "exit code $code, $(grep -c PASSED "$root/$1.txt") passed"
+  local total passed failed
+  total=$(grep -c . "$root/$1.txt" || true)
+  passed=$(grep -c ' PASSED' "$root/$1.txt" || true)
+  failed=$(grep -c ' FAILED' "$root/$1.txt" || true)
+  echo "RESULT: //flutter/tests/... $1 the fix: $passed passed, $failed failed, $((total - passed - failed)) other (exit code $code)"
   ! grep -q emulator_runner_build_test "$root/$1.txt" || { echo "ERROR: the emulator test ran"; exit 1; }
   [ "$(grep -c PASSED "$root/$1.txt")" -gt 500 ] || { grep ERROR "$root/$1.log" | head -20; echo "ERROR: too few tests ran"; exit 1; }
 }
