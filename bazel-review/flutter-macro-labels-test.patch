@@ -34,18 +34,113 @@ index 17b0e694..5ee01124 100644
 +    visibility = ["//visibility:public"],
 +)
 diff --git a/e2e/packages/asset_bundle/external_repo/MODULE.bazel b/e2e/packages/asset_bundle/external_repo/MODULE.bazel
-index c5840379..69644cbc 100644
+index c5840379..66a8d4ac 100644
 --- a/e2e/packages/asset_bundle/external_repo/MODULE.bazel
 +++ b/e2e/packages/asset_bundle/external_repo/MODULE.bazel
 @@ -1,3 +1,5 @@
  module(name = "ext_assets")
  
 -bazel_dep(name = "rules_flutter", version = "0.0.0")
-+# Not `@rules_flutter`, so a macro that names its own labels as strings fails
-+# here.
++# Not `@rules_flutter`, and no `platforms`, so a macro that names a label of
++# either as a string fails here.
 +bazel_dep(name = "rules_flutter", version = "0.0.0", repo_name = "renamed_rules_flutter")
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel b/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel
+new file mode 100644
+index 00000000..c21b72dc
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/BUILD.bazel
+@@ -0,0 +1,57 @@
++load("@renamed_rules_flutter//flutter:integration_test.bzl", "flutter_ios_simulator_integration_test", "flutter_linux_integration_test", "flutter_macos_integration_test", "flutter_windows_integration_test")
++load("@renamed_rules_flutter//flutter:ios.bzl", "flutter_apple_plugin_library")
++
++# The macros here are only loaded, never built, so the application, the test
++# and the `flutter_test` they name do not exist. The files under `ios` and
++# `macos` do because the macros glob them. Each integration test macro also
++# calls the app macro of its platform.
++
++filegroup(
++    name = "loaded",
++    srcs = ["BUILD.bazel"],
++    visibility = ["//visibility:public"],
++)
++
++[
++    flutter_apple_plugin_library(
++        name = platform + "_plugin",
++        srcs = ["Plugin.swift"],
++        platform = platform,
++    )
++    for platform in [
++        "ios",
++        "macos",
++    ]
++]
++
++flutter_ios_simulator_integration_test(
++    name = "ios_test",
++    src = "app_test.dart",
++    application = ":app",
++    bundle_id = "com.example.ext-assets",
++    deps = [":flutter_test"],
++)
++
++flutter_linux_integration_test(
++    name = "linux_test",
++    src = "app_test.dart",
++    application = ":app",
++    application_id = "com.example.ext_assets",
++    deps = [":flutter_test"],
++)
++
++flutter_macos_integration_test(
++    name = "macos_test",
++    src = "app_test.dart",
++    application = ":app",
++    bundle_id = "com.example.ext-assets",
++    entitlements = "macos/Runner/App.entitlements",
++    deps = [":flutter_test"],
++)
++
++flutter_windows_integration_test(
++    name = "windows_test",
++    src = "app_test.dart",
++    application = ":app",
++    deps = [":flutter_test"],
++)
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/AppDelegate.swift b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/AppDelegate.swift
+new file mode 100644
+index 00000000..0c28e8fd
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/AppDelegate.swift
+@@ -0,0 +1 @@
++// Only globbed: see BUILD.bazel.
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/Base.lproj/LaunchScreen.storyboard b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/Base.lproj/LaunchScreen.storyboard
+new file mode 100644
+index 00000000..7f8ad955
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/Base.lproj/LaunchScreen.storyboard
+@@ -0,0 +1,3 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- Only globbed: see BUILD.bazel. -->
++<document/>
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/Base.lproj/Main.storyboard b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/Base.lproj/Main.storyboard
+new file mode 100644
+index 00000000..7f8ad955
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/ios/Runner/Base.lproj/Main.storyboard
+@@ -0,0 +1,3 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- Only globbed: see BUILD.bazel. -->
++<document/>
+diff --git a/e2e/packages/asset_bundle/external_repo/app_macros/macos/Runner/AppDelegate.swift b/e2e/packages/asset_bundle/external_repo/app_macros/macos/Runner/AppDelegate.swift
+new file mode 100644
+index 00000000..0c28e8fd
+--- /dev/null
++++ b/e2e/packages/asset_bundle/external_repo/app_macros/macos/Runner/AppDelegate.swift
+@@ -0,0 +1 @@
++// Only globbed: see BUILD.bazel.
 diff --git a/e2e/packages/asset_bundle/tests/BUILD.bazel b/e2e/packages/asset_bundle/tests/BUILD.bazel
-index 7d4839de..cf618a56 100644
+index 7d4839de..50ded6a7 100644
 --- a/e2e/packages/asset_bundle/tests/BUILD.bazel
 +++ b/e2e/packages/asset_bundle/tests/BUILD.bazel
 @@ -1,3 +1,4 @@
@@ -53,17 +148,19 @@ index 7d4839de..cf618a56 100644
  load("@rules_dart//dart:defs.bzl", "dart_library")
  load("@rules_flutter//flutter:defs.bzl", "dart_package_metadata")
  load("//asset_bundle/tools:bundle.bzl", "bundle_test", "notices_test")
-@@ -441,3 +442,13 @@ notices_test(
+@@ -441,3 +442,15 @@ notices_test(
      subdir = "assets",
      web = True,
  )
 +
-+# Property: the app macros work in a module that has no `@rules_flutter`.
++# Property: the app macros work in a module that has neither `@rules_flutter`
++# nor `@platforms`.
 +build_test(
-+    name = "macros_without_the_rules_flutter_name_test",
++    name = "macros_in_another_module_test",
 +    targets = [
 +        "@ext_assets//:android_manifest",
 +        "@ext_assets//:ios_info_plist",
 +        "@ext_assets//:macos_info_plist",
++        "@ext_assets//app_macros:loaded",
 +    ],
 +)

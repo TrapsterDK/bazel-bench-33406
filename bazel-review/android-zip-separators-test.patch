@@ -1,3 +1,75 @@
+diff --git a/src/common/golang/BUILD b/src/common/golang/BUILD
+index 03048a0..88f9643 100644
+--- a/src/common/golang/BUILD
++++ b/src/common/golang/BUILD
+@@ -55,6 +55,13 @@ go_library(
+     deps = ["@org_golang_x_sync//errgroup"],
+ )
+ 
++go_test(
++    name = "ziputils_test",
++    size = "small",
++    srcs = ["ziputils_test.go"],
++    embed = [":ziputils"],
++)
++
+ go_library(
+     name = "fileutils",
+     srcs = ["fileutils.go"],
+diff --git a/src/common/golang/ziputils_test.go b/src/common/golang/ziputils_test.go
+new file mode 100644
+index 0000000..42e944f
+--- /dev/null
++++ b/src/common/golang/ziputils_test.go
+@@ -0,0 +1,48 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package ziputils
++
++import (
++	"archive/zip"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestZipUsesSlashes(t *testing.T) {
++	src := t.TempDir()
++	if err := os.MkdirAll(filepath.Join(src, "a", "b"), 0777); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(filepath.Join(src, "a", "b", "c.txt"), []byte("c"), 0666); err != nil {
++		t.Fatal(err)
++	}
++	dst := filepath.Join(t.TempDir(), "out.zip")
++	if err := Zip(src, dst); err != nil {
++		t.Fatal(err)
++	}
++
++	z, err := zip.OpenReader(dst)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer z.Close()
++	if len(z.File) != 1 {
++		t.Fatalf("Got %d files in zip, expected 1", len(z.File))
++	}
++	if got, want := z.File[0].Name, "a/b/c.txt"; got != want {
++		t.Errorf("Got entry %q, expected %q", got, want)
++	}
++}
 diff --git a/src/tools/javatests/com/google/devtools/build/android/AarGeneratorActionTest.java b/src/tools/javatests/com/google/devtools/build/android/AarGeneratorActionTest.java
 index fb5429c..28853f3 100644
 --- a/src/tools/javatests/com/google/devtools/build/android/AarGeneratorActionTest.java

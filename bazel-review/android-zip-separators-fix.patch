@@ -1,3 +1,41 @@
+diff --git a/src/common/golang/ziputils.go b/src/common/golang/ziputils.go
+index e1a7af9..4a9efe7 100644
+--- a/src/common/golang/ziputils.go
++++ b/src/common/golang/ziputils.go
+@@ -85,7 +85,7 @@ func Zip(src, dst string) error {
+ 			return nil
+ 		}
+ 
+-		return WriteFile(archive, path, strings.TrimPrefix(path, src+string(filepath.Separator)))
++		return WriteFile(archive, path, filepath.ToSlash(strings.TrimPrefix(path, src+string(filepath.Separator))))
+ 	})
+ }
+ 
+diff --git a/src/tools/ak/nativelib/nativelib.go b/src/tools/ak/nativelib/nativelib.go
+index 403a878..3adf6af 100644
+--- a/src/tools/ak/nativelib/nativelib.go
++++ b/src/tools/ak/nativelib/nativelib.go
+@@ -128,7 +128,7 @@ func doWork(nativeLibs []string, architecture, out string) error {
+ 		if err != nil {
+ 			return err
+ 		}
+-		ziputils.WriteFile(zipWriter, f, p)
++		ziputils.WriteFile(zipWriter, f, filepath.ToSlash(p))
+ 	}
+ 	zipWriter.Close()
+ 	return nil
+diff --git a/src/tools/ak/repack/repack.go b/src/tools/ak/repack/repack.go
+index 0d6ce81..eb40b06 100644
+--- a/src/tools/ak/repack/repack.go
++++ b/src/tools/ak/repack/repack.go
+@@ -127,6 +127,7 @@ func repackDir(dir string, out *zip.Writer, filteredZipOut *zip.Writer, filter f
+ 		}
+ 
+ 		name, err := filepath.Rel(dir, path)
++		name = filepath.ToSlash(name)
+ 		if info.IsDir() {
+ 			if removeDirs {
+ 				return nil
 diff --git a/src/tools/java/com/google/devtools/build/android/AarGeneratorAction.java b/src/tools/java/com/google/devtools/build/android/AarGeneratorAction.java
 index 572b4ec..fd1c003 100644
 --- a/src/tools/java/com/google/devtools/build/android/AarGeneratorAction.java

@@ -94,8 +94,65 @@ index a80f4572..20b4a1aa 100644
          actual_manifest = select(variants | {"//conditions:default": base_manifest})
      else:
          actual_manifest = base_manifest
+diff --git a/flutter/integration_test.bzl b/flutter/integration_test.bzl
+index d2468e54..2af53dfd 100644
+--- a/flutter/integration_test.bzl
++++ b/flutter/integration_test.bzl
+@@ -310,7 +310,7 @@ def flutter_macos_integration_test(
+         shard_count = shard_count,
+         flaky = flaky,
+         visibility = visibility,
+-        target_compatible_with = ["@platforms//os:macos"],
++        target_compatible_with = [Label("@platforms//os:macos")],
+         **test_kwargs
+     )
+ 
+@@ -397,7 +397,7 @@ def flutter_windows_integration_test(
+         testonly = True,
+         visibility = ["//visibility:private"],
+         # An app is for Windows, so is its test: another host skips both.
+-        target_compatible_with = ["@platforms//os:windows"],
++        target_compatible_with = [Label("@platforms//os:windows")],
+         **windows_app_kwargs
+     )
+ 
+@@ -419,7 +419,7 @@ def flutter_windows_integration_test(
+         shard_count = shard_count,
+         flaky = flaky,
+         visibility = visibility,
+-        target_compatible_with = ["@platforms//os:windows"],
++        target_compatible_with = [Label("@platforms//os:windows")],
+         **test_kwargs
+     )
+ 
+@@ -510,7 +510,7 @@ def flutter_linux_integration_test(
+         testonly = True,
+         visibility = ["//visibility:private"],
+         # An app is for Linux, so is its test: another host skips both.
+-        target_compatible_with = ["@platforms//os:linux"],
++        target_compatible_with = [Label("@platforms//os:linux")],
+         **linux_app_kwargs
+     )
+ 
+@@ -532,7 +532,7 @@ def flutter_linux_integration_test(
+         shard_count = shard_count,
+         flaky = flaky,
+         visibility = visibility,
+-        target_compatible_with = ["@platforms//os:linux"],
++        target_compatible_with = [Label("@platforms//os:linux")],
+         **test_kwargs
+     )
+ 
+@@ -973,6 +973,6 @@ def flutter_ios_simulator_integration_test(
+         shard_count = shard_count,
+         flaky = flaky,
+         visibility = visibility,
+-        target_compatible_with = ["@platforms//os:macos"],
++        target_compatible_with = [Label("@platforms//os:macos")],
+         **test_kwargs
+     )
 diff --git a/flutter/ios.bzl b/flutter/ios.bzl
-index 835813ab..619377b2 100644
+index 835813ab..bb4e4cbe 100644
 --- a/flutter/ios.bzl
 +++ b/flutter/ios.bzl
 @@ -86,8 +86,8 @@ load("//flutter/private:validation.bzl", "validate_minimum_os_version")
@@ -179,8 +236,21 @@ index 835813ab..619377b2 100644
          }),
          deps = [
              "__%s_app_runner" % name,
+@@ -963,9 +963,9 @@ def flutter_ios_app(
+         swift_package_environment = swift_package_environment,
+         tags = tags,
+         target_compatible_with = target_compatible_with + select({
+-            "@platforms//os:ios": [],
+-            "@platforms//os:macos": [],
+-            "//conditions:default": ["@platforms//:incompatible"],
++            Label("@platforms//os:ios"): [],
++            Label("@platforms//os:macos"): [],
++            "//conditions:default": [Label("@platforms//:incompatible")],
+         }),
+         testonly = testonly,
+         visibility = visibility,
 diff --git a/flutter/macos.bzl b/flutter/macos.bzl
-index 6630fce6..65f63307 100644
+index 6630fce6..ac2479b9 100644
 --- a/flutter/macos.bzl
 +++ b/flutter/macos.bzl
 @@ -208,7 +208,7 @@ def flutter_macos_info_plist_gen(name, app_name, **kwargs):
@@ -212,6 +282,17 @@ index 6630fce6..65f63307 100644
          ],
          module_name = module_name,
          tags = tags,
+@@ -833,8 +833,8 @@ def flutter_macos_app(
+         swift_package_environment = swift_package_environment,
+         tags = tags,
+         target_compatible_with = target_compatible_with + select({
+-            "@platforms//os:macos": [],
+-            "//conditions:default": ["@platforms//:incompatible"],
++            Label("@platforms//os:macos"): [],
++            "//conditions:default": [Label("@platforms//:incompatible")],
+         }),
+         testonly = testonly,
+         visibility = visibility,
 diff --git a/flutter/private/android_build_config.bzl b/flutter/private/android_build_config.bzl
 index 48c407b6..bafb557d 100644
 --- a/flutter/private/android_build_config.bzl
@@ -234,3 +315,34 @@ index 48c407b6..bafb557d 100644
              "//conditions:default": "release",
          }),
          tags = tags,
+diff --git a/flutter/private/flutter_apple_plugin_library.bzl b/flutter/private/flutter_apple_plugin_library.bzl
+index 3eb7c312..c240cc8e 100644
+--- a/flutter/private/flutter_apple_plugin_library.bzl
++++ b/flutter/private/flutter_apple_plugin_library.bzl
+@@ -312,7 +312,7 @@ def flutter_apple_plugin_library(
+             "//conditions:default": [Label("@platforms//:incompatible")],
+         })
+     else:
+-        target_compatible_with = ["@platforms//os:%s" % platform]
++        target_compatible_with = [Label("@platforms//os:%s" % platform)]
+ 
+     swift_files, objc_files, headers, private_headers = _split_srcs(srcs, public_hdrs)
+ 
+@@ -333,7 +333,7 @@ def flutter_apple_plugin_library(
+                 name = framework_target,
+                 framework_imports = MACOS_ENGINE_FRAMEWORK,
+                 tags = tags,
+-                target_compatible_with = ["@platforms//os:macos"],
++                target_compatible_with = [Label("@platforms//os:macos")],
+                 visibility = ["//visibility:private"],
+             )
+         else:
+@@ -341,7 +341,7 @@ def flutter_apple_plugin_library(
+                 name = framework_target,
+                 xcframework_imports = IOS_ENGINE_XCFRAMEWORK,
+                 tags = tags,
+-                target_compatible_with = ["@platforms//os:ios"],
++                target_compatible_with = [Label("@platforms//os:ios")],
+                 visibility = ["//visibility:private"],
+             )
+     if platform == "darwin":

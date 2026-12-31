@@ -53,3 +53,6 @@ diff "$root/fix1.txt" "$root/fix2.txt"
 echo "OK: the same outputs with the fix"
 cd "$root"
 run test --test_output=errors --//rules/flags:manifest_merge_order=legacy //test/rules/resources/...
+# Builds a binary with each merge order itself, so without the flag.
+run test --test_output=errors //test/rules/android_binary/manifest_merge_order:manifest_merge_order_test
+echo "RESULT: all passed"
