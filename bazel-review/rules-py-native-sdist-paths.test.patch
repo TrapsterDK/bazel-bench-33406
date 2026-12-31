@@ -1,5 +1,5 @@
 diff --git a/uv/private/pep517_whl/tests/build_helper_test.py b/uv/private/pep517_whl/tests/build_helper_test.py
-index 70e70016..816b3e6e 100644
+index 70e70016..8ff8d295 100644
 --- a/uv/private/pep517_whl/tests/build_helper_test.py
 +++ b/uv/private/pep517_whl/tests/build_helper_test.py
 @@ -31,6 +31,9 @@ def _make_executable(directory: str, name: str, content: str = "#!/bin/sh\n") ->
@@ -12,7 +12,7 @@ index 70e70016..816b3e6e 100644
  class ImportSafetyTest(unittest.TestCase):
      def test_main_is_exposed_not_executed(self) -> None:
          self.assertTrue(callable(build_helper.main))
-@@ -241,6 +244,58 @@ class MakeCompilerWrapperTest(unittest.TestCase):
+@@ -241,6 +244,60 @@ class MakeCompilerWrapperTest(unittest.TestCase):
              self.assertIn(build_helper._DEBUG_FLAG, content)
  
  
@@ -24,6 +24,8 @@ index 70e70016..816b3e6e 100644
 +        with (
 +            mock.patch.dict(os.environ, {"CC": compiler, "CXX": compiler, "PATH": tmp + os.pathsep + os.environ["PATH"]}, clear=True),
 +            mock.patch.object(build_helper, "_darwin_sysroot", return_value=None),
++            # A macOS host adds linker flags of its own.
++            mock.patch.object(build_helper._platform, "system", return_value="Linux"),
 +            mock.patch.object(build_helper.sys, "base_prefix", "/interpreter"),
 +            mock.patch.object(build_helper.os, "getcwd", return_value="/execroot"),
 +        ):

@@ -1,9 +1,30 @@
 diff --git a/py/private/pytest_main.py b/py/private/pytest_main.py
-index 8f001028..0c91c033 100644
+index 8f001028..41f3895d 100644
 --- a/py/private/pytest_main.py
 +++ b/py/private/pytest_main.py
-@@ -138,24 +138,30 @@ def _is_pytest_config(path: str) -> bool:
+@@ -121,6 +121,7 @@ _PYTEST_CONFIG_FILES = (
+ 
+ 
+ def _is_pytest_config(path: str) -> bool:
++    """Whether pytest's search ends at this file, also if it fails there."""
+     name = os.path.basename(path)
+     if name in ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"):
+         return True
+@@ -131,31 +132,39 @@ def _is_pytest_config(path: str) -> bool:
+                 return "pytest" in toml_parser.load(f).get("tool", {})
+         import iniconfig
+ 
+-        section = "pytest" if name == "tox.ini" else "tool:pytest"
+-        return section in iniconfig.IniConfig(path).sections
+-    except Exception:
+-        # pytest reports an unreadable config file itself.
++        # pytest rejects [pytest] in setup.cfg.
++        sections = ("pytest",) if name == "tox.ini" else ("tool:pytest", "pytest")
++        return any(section in iniconfig.IniConfig(path).sections for section in sections)
++    except ImportError:
          return False
++    except Exception:
++        return True
  
  
 -def _config_in_runfiles(paths: list[str], runfiles_root: str) -> bool:
@@ -44,7 +65,7 @@ index 8f001028..0c91c033 100644
  
  
  def main() -> int:
-@@ -217,9 +223,19 @@ def main() -> int:
+@@ -217,9 +226,19 @@ def main() -> int:
      # files and fails with FileNotFoundError on Windows. A config file the
      # target ships in its runfiles already keeps the rootdir inside the tree,
      # and its relative paths (testpaths, --deselect) assume its own directory.

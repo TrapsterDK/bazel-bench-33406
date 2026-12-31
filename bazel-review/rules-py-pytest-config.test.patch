@@ -16,10 +16,10 @@ index 391762bd..8ac8a5fe 100644
 +)
 diff --git a/py/tests/pytest-rootdir/pytest_config_above_runfiles_test.py b/py/tests/pytest-rootdir/pytest_config_above_runfiles_test.py
 new file mode 100644
-index 00000000..56354228
+index 00000000..7225e682
 --- /dev/null
 +++ b/py/tests/pytest-rootdir/pytest_config_above_runfiles_test.py
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,45 @@
 +"""A config file or conftest.py above the runfiles tree must not reach pytest."""
 +
 +import os
@@ -31,15 +31,19 @@ index 00000000..56354228
 +
 +
 +@pytest.mark.parametrize(
-+    "pyproject",
++    ("name", "content"),
 +    [
-+        '[tool.pytest.ini_options]\naddopts = "--not-an-option"\n',
-+        '[project]\nname = "above"\n',
++        ("pyproject.toml", '[tool.pytest.ini_options]\naddopts = "--not-an-option"\n'),
++        ("pyproject.toml", '[project]\nname = "above"\n'),
++        # pytest reports an error for each of these.
++        ("pyproject.toml", "[tool.pytest\n"),
++        ("tox.ini", "[testenv]\ndeps = a\ndeps = b\n"),
++        ("setup.cfg", "[pytest]\naddopts = -v\n"),
 +    ],
-+    ids=["options", "no_options"],
++    ids=["options", "no_options", "malformed_toml", "duplicate_key", "pytest_section_in_setup_cfg"],
 +)
-+def test_files_above_the_runfiles_are_not_read(tmp_path: Path, pyproject: str) -> None:
-+    (tmp_path / "pyproject.toml").write_text(pyproject)
++def test_files_above_the_runfiles_are_not_read(tmp_path: Path, name: str, content: str) -> None:
++    (tmp_path / name).write_text(content)
 +    (tmp_path / "conftest.py").write_text('raise RuntimeError("read a conftest.py above the runfiles")\n')
 +    package = tmp_path / "target.runfiles" / "_main" / "pkg"
 +    package.mkdir(parents=True)

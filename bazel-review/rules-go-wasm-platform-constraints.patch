@@ -1,8 +1,17 @@
 diff --git a/go/private/context.bzl b/go/private/context.bzl
-index 9b709b5b..de748031 100644
+index 9b709b5b..2d6b7c87 100644
 --- a/go/private/context.bzl
 +++ b/go/private/context.bzl
-@@ -1132,7 +1132,8 @@ def _go_config_impl(ctx):
+@@ -685,6 +685,8 @@ def go_context(
+         mode_kwargs["goarch"] = toolchain.default_goarch if goarch == "auto" else goarch
+         if not cgo_available and (maybe_needs_cc_toolchain or CPP_TOOLCHAIN_TYPE in ctx.toolchains):
+             if getattr(ctx.attr, "pure", None) == "off":
++                if cgo_disabled:
++                    fail("{} has pure explicitly set to off, but its platform doesn't support cgo".format(ctx.label))
+                 fail("{} has pure explicitly set to off, but no C++ toolchain could be found for its platform".format(ctx.label))
+             mode_kwargs["pure"] = True
+         mode = GoConfigInfo(**mode_kwargs)
+@@ -1132,7 +1134,8 @@ def _go_config_impl(ctx):
          static = ctx.attr.static[BuildSettingInfo].value,
          race = race,
          msan = msan,
@@ -162,10 +171,10 @@ index fb9528b2..d1fa27ea 100644
  toolchain(
      name = "fake_go_toolchain",
 diff --git a/tests/core/starlark/cgo/cgo_test.bzl b/tests/core/starlark/cgo/cgo_test.bzl
-index c999fdc3..5415824b 100644
+index c999fdc3..32959319 100644
 --- a/tests/core/starlark/cgo/cgo_test.bzl
 +++ b/tests/core/starlark/cgo/cgo_test.bzl
-@@ -117,6 +117,27 @@ runtime_lib_inputs_test = analysistest.make(
+@@ -117,6 +117,43 @@ runtime_lib_inputs_test = analysistest.make(
      },
  )
  
@@ -190,10 +199,26 @@ index c999fdc3..5415824b 100644
 +    },
 +)
 +
++def _wasm_explicit_pure_off_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    asserts.expect_failure(env, "has pure explicitly set to off, but its platform doesn't support cgo")
++
++    return analysistest.end(env)
++
++wasm_explicit_pure_off_test = analysistest.make(
++    _wasm_explicit_pure_off_test_impl,
++    expect_failure = True,
++    config_settings = {
++        "//command_line_option:extra_toolchains": str(Label("//tests/core/starlark/cgo:runtime_libs_test_cc_toolchain")),
++        "//command_line_option:platforms": str(Label("//tests/core/starlark/cgo:wasm_platform")),
++    },
++)
++
  def cgo_test_suite():
      native.genrule(
          name = "configured_dummy_runtime_lib",
-@@ -233,6 +254,17 @@ def cgo_test_suite():
+@@ -233,6 +270,22 @@ def cgo_test_suite():
          unexpected_linkopts = ["dummy.a"],
      )
  
@@ -208,13 +233,19 @@ index c999fdc3..5415824b 100644
 +        target_under_test = ":wasm_binary",
 +    )
 +
++    wasm_explicit_pure_off_test(
++        name = "wasm_explicit_pure_off_test",
++        target_under_test = ":cross_impure",
++    )
++
      """Creates the test targets and test suite for cgo.bzl tests."""
      native.test_suite(
          name = "cgo_tests",
-@@ -241,5 +273,6 @@ def cgo_test_suite():
+@@ -241,5 +294,7 @@ def cgo_test_suite():
              ":missing_cc_toolchain_explicit_pure_off_test",
              ":static_runtime_lib_inputs_test",
              ":stdlib_runtime_lib_inputs_test",
++            ":wasm_explicit_pure_off_test",
 +            ":wasm_pure_test",
          ],
      )

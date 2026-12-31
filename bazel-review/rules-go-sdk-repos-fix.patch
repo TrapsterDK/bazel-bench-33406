@@ -71,7 +71,7 @@ index 3baf1174..7a61d356 100644
  NOGO_DEFAULT_EXCLUDES = []
  
 diff --git a/go/private/platforms.bzl b/go/private/platforms.bzl
-index ed222e06..ab1e70f2 100644
+index ed222e06..98261382 100644
 --- a/go/private/platforms.bzl
 +++ b/go/private/platforms.bzl
 @@ -159,7 +159,7 @@ CGO_GOOS_GOARCH = {
@@ -79,7 +79,7 @@ index ed222e06..ab1e70f2 100644
  def _generate_constraints(names, bazel_constraints):
      return {
 -        name: bazel_constraints.get(name, "@io_bazel_rules_go//go/toolchain:" + name)
-+        name: bazel_constraints.get(name, str(Label("//go/toolchain:" + name)))
++        name: str(Label(bazel_constraints.get(name, "//go/toolchain:" + name)))
          for name in names
      }
  

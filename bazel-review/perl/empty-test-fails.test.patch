@@ -56,6 +56,62 @@ index 0000000..20423d4
 +is(exit_code('$ENV{SCRIPT} = "ok(1); done_testing;"; system($^X, $0);'), 0, 'tests in a child');
 +
 +done_testing;
+diff --git a/test/entrypoint/exit_code_test.t b/test/entrypoint/exit_code_test.t
+index 7a08ade..1e8f5e5 100644
+--- a/test/entrypoint/exit_code_test.t
++++ b/test/entrypoint/exit_code_test.t
+@@ -28,14 +28,49 @@ sub exit_code {
+     return system($^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--') >> 8;
+ }
+ 
+-write_file("$tmp/config.json", encode_json({includes => [], perlopt => []}));
++# Runs the script in its own process group, so that it can send a signal to all of it.
++sub run_in_group {
++    my ($main) = @_;
++    write_file("$tmp/main.pl", $main);
++    my $pid = fork // die "fork: $!\n";
++    if (!$pid) {
++        setpgrp;
++        $SIG{INT} = $SIG{TERM} = 'DEFAULT';
++        $ENV{RUNFILES_DIR} = $tmp;
++        open STDOUT, '>', "$tmp/output" or die "open $tmp/output: $!\n";
++        exec $^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--' or die "exec: $!\n";
++    }
++    waitpid $pid, 0;
++    my $status = $?;
++    open my $fh, '<', "$tmp/output" or die "open $tmp/output: $!\n";
++    return ($status, do { local $/; <$fh> } // '');
++}
++
++write_file("$tmp/config.json", encode_json({includes => [], is_test => JSON::PP::true, perlopt => []}));
+ 
+ is(exit_code('exit 0;'), 0, 'success');
+ is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
+ 
+ SKIP: {
+-    skip 'Windows has no signals', 1 if $^O eq 'MSWin32';
++    skip 'Windows has no signals', 4 if $^O eq 'MSWin32';
+     is(exit_code('kill "KILL", $$; sleep 10;'), 128 + 9, 'a script killed by a signal fails');
++
++    my ($status, $output) = run_in_group(<<'EOF');
++use Test::More;
++$SIG{INT} = sub { sleep 1; exit 7 };
++kill '-INT', getpgrp;
++sleep 10;
++EOF
++    is($status >> 8, 7, 'a script can handle SIGINT');
++
++    ($status, $output) = run_in_group(<<'EOF');
++use Test::More;
++$SIG{TERM} = sub { sleep 1; print "cleaned up\n"; exit };
++kill '-TERM', getpgrp;
++sleep 10;
++EOF
++    is($status & 127, 15, 'SIGTERM ends the test');
++    is($output, "cleaned up\n", 'the output after SIGTERM is kept');
+ }
+ 
+ done_testing;
 diff --git a/test/entrypoint/run_script.t b/test/entrypoint/run_script.t
 new file mode 100644
 index 0000000..62b7ec9

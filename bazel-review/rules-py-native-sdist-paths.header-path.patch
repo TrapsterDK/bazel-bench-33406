@@ -1,0 +1,46 @@
+diff --git a/e2e/cases/uv-sdist-native-build/pyproject.toml b/e2e/cases/uv-sdist-native-build/pyproject.toml
+index ea59763e..881dd7b4 100644
+--- a/e2e/cases/uv-sdist-native-build/pyproject.toml
++++ b/e2e/cases/uv-sdist-native-build/pyproject.toml
+@@ -3,5 +3,7 @@ name = "uv-sdist-native-build"
+ version = "0.0.0"
+ requires-python = ">=3.11"
+ dependencies = [
++    "build",
+     "python-geohash",
++    "setuptools",
+ ]
+diff --git a/e2e/cases/uv-sdist-native-build/require_cxx_driver.patch b/e2e/cases/uv-sdist-native-build/require_cxx_driver.patch
+index 87e25770..0d3abf12 100644
+--- a/e2e/cases/uv-sdist-native-build/require_cxx_driver.patch
++++ b/e2e/cases/uv-sdist-native-build/require_cxx_driver.patch
+@@ -1,7 +1,14 @@
+ diff --git a/src/geohash.cpp b/src/geohash.cpp
+ --- a/src/geohash.cpp
+ +++ b/src/geohash.cpp
+-@@ -0,0 +1,21 @@
++@@ -0,0 +1,28 @@
+++#undef NDEBUG
+++// assert() may use the file name without its directory.
+++#undef __FILE_NAME__
+++#define __FILE_NAME__ __FILE__
+++#include <Python.h>
+++// The assert in this function of a Python header names the header's path.
+++extern "C" Py_ssize_t built_from(PyObject *tuple) { return PyTuple_GET_SIZE(tuple); }
+ +#include <string>
+ +
+ +class RulesPyBase {
+diff --git a/e2e/cases/uv-sdist-native-build/uv.lock b/e2e/cases/uv-sdist-native-build/uv.lock
+index 72655613..2a36f326 100644
+--- a/e2e/cases/uv-sdist-native-build/uv.lock
++++ b/e2e/cases/uv-sdist-native-build/uv.lock
+@@ -63,7 +63,9 @@ name = "uv-sdist-native-build"
+ version = "0.0.0"
+ source = { virtual = "." }
+ dependencies = [
++    { name = "build" },
+     { name = "python-geohash" },
++    { name = "setuptools" },
+ ]
+ 
+ [package.metadata]

@@ -12,10 +12,12 @@ index 435c5ea1..e2d36c55 100644
  include("//uv-requirements-bzl:setup.MODULE.bazel")
 diff --git a/e2e/cases/uv-project-extras/BUILD.bazel b/e2e/cases/uv-project-extras/BUILD.bazel
 new file mode 100644
-index 00000000..e19632b0
+index 00000000..a08f8d69
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/BUILD.bazel
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,30 @@
++load("@pypi_uv_project_extras//:defs.bzl", "group_deps")
++load("@pypi_uv_project_extras//:requirements.bzl", "all_requirements")
 +load("@rules_py//py:defs.bzl", "py_test")
 +
 +py_test(
@@ -29,6 +31,21 @@ index 00000000..e19632b0
 +        "@pypi_uv_project_extras//iniconfig",
 +    ],
 +)
++
++[
++    py_test(
++        name = name,
++        srcs = ["group_deps_test.py"],
++        dep_group = "project-extras",
++        main = "group_deps_test.py",
++        python_version = "3.11",
++        deps = deps,
++    )
++    for name, deps in {
++        "all_requirements_test": all_requirements,
++        "group_deps_test": group_deps(),
++    }.items()
++]
 diff --git a/e2e/cases/uv-project-extras/__test__.py b/e2e/cases/uv-project-extras/__test__.py
 new file mode 100644
 index 00000000..68dca030
@@ -42,6 +59,20 @@ index 00000000..68dca030
 +
 +assert colorama.__file__
 +assert iniconfig.__file__
+diff --git a/e2e/cases/uv-project-extras/group_deps_test.py b/e2e/cases/uv-project-extras/group_deps_test.py
+new file mode 100644
+index 00000000..7269c626
+--- /dev/null
++++ b/e2e/cases/uv-project-extras/group_deps_test.py
+@@ -0,0 +1,8 @@
++"""Verify the lists of all packages leave out those that only an extra needs."""
++
++import importlib.util
++
++import colorama
++
++assert colorama.__file__
++assert importlib.util.find_spec("iniconfig") is None
 diff --git a/e2e/cases/uv-project-extras/pyproject.toml b/e2e/cases/uv-project-extras/pyproject.toml
 new file mode 100644
 index 00000000..58525d5b
@@ -122,10 +153,10 @@ index 00000000..a5337200
 +]
 +provides-extras = ["test"]
 diff --git a/uv/private/extension/tests/projectfile_test.bzl b/uv/private/extension/tests/projectfile_test.bzl
-index 09989efe..f840f910 100644
+index 09989efe..56cd31b0 100644
 --- a/uv/private/extension/tests/projectfile_test.bzl
 +++ b/uv/private/extension/tests/projectfile_test.bzl
-@@ -1011,6 +1011,58 @@ collect_activated_extras_conflict_no_dep_groups_test = unittest.make(
+@@ -1011,6 +1011,61 @@ collect_activated_extras_conflict_no_dep_groups_test = unittest.make(
      _collect_activated_extras_conflict_no_dep_groups_test_impl,
  )
  
@@ -145,7 +176,7 @@ index 09989efe..f840f910 100644
 +    graph[dep("pytest")] = {dep("pluggy"): {"": 1}}
 +    graph[dep("requests", "socks")] = {dep("socks"): {"": 1}}
 +
-+    def _activated(project_data):
++    def _activated(project_data, include_extras = True):
 +        _configuration_names, activated_extras = collect_activated_extras(
 +            "//:pyproject.toml",
 +            "lock",
@@ -159,6 +190,7 @@ index 09989efe..f840f910 100644
 +            },
 +            {name: dep(name) for name in ["my_app", "member", "six"]},
 +            graph,
++            include_extras = include_extras,
 +        )
 +        return activated_extras
 +
@@ -172,6 +204,8 @@ index 09989efe..f840f910 100644
 +    asserts.equals(env, {"sys_platform == 'linux'": 1}, activated_extras.get(dep("pluggy"), {}).get("my-app", {}).get(dep("pluggy")))
 +    asserts.equals(env, [dep("my_app")], list(activated_extras[dep("my_app")]["my-app"].keys()))
 +
++    asserts.false(env, dep("pytest") in _activated({"project": project}, include_extras = False))
++
 +    activated_extras = _activated({"project": project, "dependency-groups": {"dev": []}})
 +    asserts.false(env, dep("pytest") in activated_extras)
 +
@@ -184,7 +218,7 @@ index 09989efe..f840f910 100644
  def _collect_activated_extras_conflict_normalized_group_name_test_impl(ctx):
      env = unittest.begin(ctx)
  
-@@ -1103,5 +1155,6 @@ def projectfile_test_suite():
+@@ -1103,5 +1158,6 @@ def projectfile_test_suite():
          collect_activated_extras_normalized_group_name_test,
          collect_activated_extras_conflict_virtual_root_test,
          collect_activated_extras_conflict_no_dep_groups_test,

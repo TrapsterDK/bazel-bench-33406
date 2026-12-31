@@ -242,10 +242,10 @@ index 00000000..d1298332
 +[package.metadata.requires-dev]
 +prod = [{ name = "pluggy", specifier = "==1.6.0" }]
 diff --git a/uv/private/extension/tests/projectfile_test.bzl b/uv/private/extension/tests/projectfile_test.bzl
-index 09989efe..6d82c5b1 100644
+index 09989efe..aac419a0 100644
 --- a/uv/private/extension/tests/projectfile_test.bzl
 +++ b/uv/private/extension/tests/projectfile_test.bzl
-@@ -329,6 +329,70 @@ collect_activated_extras_keeps_project_dependencies_in_groups_test = unittest.ma
+@@ -329,6 +329,83 @@ collect_activated_extras_keeps_project_dependencies_in_groups_test = unittest.ma
      _collect_activated_extras_keeps_project_dependencies_in_groups_test_impl,
  )
  
@@ -255,17 +255,28 @@ index 09989efe..6d82c5b1 100644
 +    root = {"name": "test-project", "source": {"virtual": "."}}
 +    lock_data = {
 +        "manifest": {"members": ["clashing-member", "member", "other-member", "test-project"]},
-+        "conflicts": [[{"package": "clashing-member"}, {"package": "test-project", "group": "dev"}]],
++        "conflicts": [
++            [{"package": "clashing-member"}, {"package": "test-project", "group": "dev"}],
++            [{"package": "other-member", "extra": "clashing"}, {"package": "test-project", "group": "dev"}],
++        ],
 +        "package": [root, {"name": "member", "source": {"virtual": "member"}}],
 +    }
-+    names = ["test_project", "clashing_member", "clashing_dep", "member", "member_dep", "other_member", "other_dep", "transitive", "devtool"]
++    names = ["test_project", "clashing_member", "clashing_dep", "member", "member_dep", "other_member", "other_dep", "extra_dep", "nested_extra_dep", "transitive", "devtool"]
 +    default_versions = {name: ("lock", name, "1.0.0", "__base__") for name in names}
++    for extra in ["clashing", "extra", "nested"]:
++        default_versions["other_member[{}]".format(extra)] = ("lock", "other_member", "1.0.0", extra)
 +    graph = {dep: {} for dep in default_versions.values()}
 +    for parent, child, marker in [
 +        ("clashing_member", "clashing_dep", ""),
 +        ("member", "member_dep", "sys_platform == 'linux'"),
 +        ("member", "other_member", ""),
++        ("member", "other_member[clashing]", ""),
++        ("member", "other_member[extra]", "sys_platform == 'win32'"),
 +        ("other_member", "other_dep", ""),
++        ("other_member[clashing]", "clashing_dep", ""),
++        ("other_member[extra]", "extra_dep", ""),
++        ("other_member[extra]", "other_member[nested]", ""),
++        ("other_member[nested]", "nested_extra_dep", ""),
 +        ("member_dep", "transitive", ""),
 +    ]:
 +        graph[default_versions[parent]][default_versions[child]] = {marker: 1}
@@ -287,7 +298,9 @@ index 09989efe..6d82c5b1 100644
 +
 +    member_needs = {
 +        "devtool": [""],
++        "extra_dep": ["sys_platform == 'win32'"],
 +        "member_dep": ["sys_platform == 'linux'"],
++        "nested_extra_dep": ["sys_platform == 'win32'"],
 +        "other_dep": [""],
 +        "transitive": ["sys_platform == 'linux'"],
 +    }
@@ -316,7 +329,7 @@ index 09989efe..6d82c5b1 100644
  def _collect_activated_extras_project_dependencies_hyphenated_conflict_group_test_impl(ctx):
      """A hyphenated conflicting group resolves its locked version against a base range."""
      env = unittest.begin(ctx)
-@@ -1090,6 +1154,7 @@ def projectfile_test_suite():
+@@ -1090,6 +1167,7 @@ def projectfile_test_suite():
          extract_requirement_marker_pairs_unsatisfied_single_version_falls_back_test,
          collect_activated_extras_transitive_remap_test,
          collect_activated_extras_keeps_project_dependencies_in_groups_test,
