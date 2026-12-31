@@ -2,7 +2,8 @@ source "$(dirname "$0")/b12-common.sh" js
 
 flags=(--nocache_test_results --test_output=errors)
 if [[ $RUNNER_OS == Windows ]]; then
-  flags+=(--enable_runfiles)
+  # The preset turns it off, and Bazel 7 looks for collect_coverage.sh there on Windows.
+  flags+=(--enable_runfiles --legacy_external_runfiles)
 else
   # Always off on Windows.
   flags+=(--test_env=JS_BINARY__PATCH_NODE_FS=0)

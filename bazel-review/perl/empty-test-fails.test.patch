@@ -25,10 +25,10 @@ index babcc93..59c2240 100644
      srcs = ["exit_code_test.t"],
 diff --git a/test/entrypoint/empty_test_test.t b/test/entrypoint/empty_test_test.t
 new file mode 100644
-index 0000000..7c0280b
+index 0000000..20423d4
 --- /dev/null
 +++ b/test/entrypoint/empty_test_test.t
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,27 @@
 +use strict;
 +use warnings;
 +
@@ -47,27 +47,25 @@ index 0000000..7c0280b
 +    return system($script) >> 8;
 +}
 +
-+is(exit_code('use Test::More;'), 1, 'no tests');
-+is(exit_code('use Test::More; exit 3;'), 3, 'the exit code of the script is kept');
-+is(exit_code('use Test::More; ok(1); done_testing;'), 0, 'a test');
-+is(exit_code('use Test::More skip_all => "reason";'), 0, 'all skipped');
-+is(exit_code('1;'), 0, 'no Test::More');
-+
-+SKIP: {
-+    skip 'Windows has no fork', 1 if $^O eq 'MSWin32';
-+    my $child = 'if (!fork) { plan(tests => 1); ok(1); exit } wait; $? = 0;';
-+    is(exit_code("use Test::More; $child"), 0, 'a test in a child');
-+}
++is(exit_code('1;'), 1, 'no tests');
++is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
++is(exit_code('ok(1); done_testing;'), 0, 'a test');
++is(exit_code('plan(skip_all => "reason");'), 0, 'all skipped');
++is(exit_code('print "1..1\nok 1\n";'), 0, 'printed results');
++is(exit_code('my $test = Test::Builder->create; $test->plan(tests => 1); $test->ok(1);'), 0, 'another Test::Builder');
++is(exit_code('$ENV{SCRIPT} = "ok(1); done_testing;"; system($^X, $0);'), 0, 'tests in a child');
 +
 +done_testing;
 diff --git a/test/entrypoint/run_script.t b/test/entrypoint/run_script.t
 new file mode 100644
-index 0000000..8a45ad4
+index 0000000..62b7ec9
 --- /dev/null
 +++ b/test/entrypoint/run_script.t
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,7 @@
 +use strict;
 +use warnings;
++
++use Test::More;
 +
 +eval $ENV{SCRIPT};
 +die $@ if $@;

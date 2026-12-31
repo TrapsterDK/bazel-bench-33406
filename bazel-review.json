@@ -1,79 +1,79 @@
 [
  {
-   "name": "rules_kotlin common_srcs, ubuntu-24.04",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-common-srcs",
-   "os": "ubuntu-24.04"
+  "name": "rules_js coverage of real paths, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-coverage-real-paths",
+  "os": "ubuntu-24.04"
  },
  {
-   "name": "rules_kotlin associates of several modules, ubuntu-24.04",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-associates",
-   "os": "ubuntu-24.04"
+  "name": "rules_js coverage of real paths, macos-15",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-coverage-real-paths",
+  "os": "macos-15"
  },
  {
-   "name": "rules_kotlin default jvm_target, ubuntu-24.04",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-jvm-target",
-   "os": "ubuntu-24.04"
+  "name": "rules_js coverage of real paths, windows-2022",
+  "repo": "aspect-build/rules_js",
+  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
+  "script": "js-coverage-real-paths",
+  "os": "windows-2022"
  },
  {
-   "name": "rules_kotlin common_srcs, macos-15",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-common-srcs",
-   "os": "macos-15"
+  "name": "rules_jest coverage of aliases and package names, windows-2022",
+  "repo": "aspect-build/rules_jest",
+  "base": "0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d",
+  "script": "jest-coverage-alias-imports",
+  "os": "windows-2022"
  },
  {
-   "name": "rules_kotlin associates of several modules, macos-15",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-associates",
-   "os": "macos-15"
+  "name": "rules_zig reproducible Windows binaries, ubuntu-24.04",
+  "repo": "hermeticbuild/rules_zig",
+  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
+  "script": "zig-windows-reproducible",
+  "os": "ubuntu-24.04"
  },
  {
-   "name": "rules_kotlin default jvm_target, macos-15",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-jvm-target",
-   "os": "macos-15"
+  "name": "rules_zig reproducible Windows binaries, macos-15",
+  "repo": "hermeticbuild/rules_zig",
+  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
+  "script": "zig-windows-reproducible",
+  "os": "macos-15"
  },
  {
-   "name": "rules_kotlin common_srcs, windows-2022",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-common-srcs",
-   "os": "windows-2022"
+  "name": "rules_zig reproducible Windows binaries, windows-2022",
+  "repo": "hermeticbuild/rules_zig",
+  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
+  "script": "zig-windows-reproducible",
+  "os": "windows-2022"
  },
  {
-   "name": "rules_kotlin associates of several modules, windows-2022",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-associates",
-   "os": "windows-2022"
+  "name": "rules_oci image without a base on Windows, windows-2022",
+  "repo": "bazel-contrib/rules_oci",
+  "base": "35ddf5c9e6e889dcae35d6d410a106d82ef2e095",
+  "script": "oci-windows-scratch-image",
+  "os": "windows-2022"
  },
  {
-   "name": "rules_kotlin default jvm_target, windows-2022",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-jvm-target",
-   "os": "windows-2022"
+  "name": "rules_perl tests that run no tests, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_perl",
+  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
+  "script": "perl-empty-test-fails",
+  "os": "ubuntu-24.04"
  },
  {
-   "name": "rules_kotlin examples, common_srcs and associates, ubuntu-24.04",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-examples-stack",
-   "os": "ubuntu-24.04"
+  "name": "rules_perl tests that run no tests, macos-15",
+  "repo": "bazel-contrib/rules_perl",
+  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
+  "script": "perl-empty-test-fails",
+  "os": "macos-15"
  },
  {
-   "name": "rules_kotlin examples, default jvm_target, ubuntu-24.04",
-   "repo": "bazel-contrib/rules_kotlin",
-   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
-   "script": "rules-kotlin-examples-jvm-target",
-   "os": "ubuntu-24.04"
+  "name": "rules_perl tests that run no tests, windows-2022",
+  "repo": "bazel-contrib/rules_perl",
+  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
+  "script": "perl-empty-test-fails",
+  "os": "windows-2022"
  }
 ]

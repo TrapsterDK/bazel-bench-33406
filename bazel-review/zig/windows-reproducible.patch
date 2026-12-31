@@ -1,25 +1,55 @@
 diff --git a/zig/private/common/zig_build.bzl b/zig/private/common/zig_build.bzl
-index ded4cb2..27837dd 100644
+index ded4cb2..b935892 100644
 --- a/zig/private/common/zig_build.bzl
 +++ b/zig/private/common/zig_build.bzl
-@@ -805,6 +805,8 @@ def zig_build_impl(ctx, *, kind):
-     zig_build_kwargs = dict(
-         execution_requirements = {tag: "" for tag in ctx.attr.tags},
-         env = {
-+            # The linker writes the time of the build to PE headers without it.
-+            "SOURCE_DATE_EPOCH": "0",
-             "ZIG_GLOBAL_CACHE_DIR": zigtoolchaininfo.zig_cache,
-             "ZIG_LOCAL_CACHE_DIR": zigtoolchaininfo.zig_cache,
+@@ -810,6 +810,10 @@ def zig_build_impl(ctx, *, kind):
          },
+     ) | zig_exec_group_action_kwargs()
+ 
++    if zigtargetinfo.triple.os == "windows":
++        # The linker writes the time of the build to the PE header without it.
++        zig_build_kwargs["env"]["SOURCE_DATE_EPOCH"] = "0"
++
+     linkopts = location_expansion(
+         ctx = ctx,
+         targets = location_targets,
 diff --git a/zig/tests/rules_test.bzl b/zig/tests/rules_test.bzl
-index 90eb6f6..896d399 100644
+index 90eb6f6..03b63b8 100644
 --- a/zig/tests/rules_test.bzl
 +++ b/zig/tests/rules_test.bzl
-@@ -37,6 +37,7 @@ def _simple_binary_test_impl(ctx):
-     asserts.equals(env, 1, len(build), "zig_binary should generate one ZigBuildExe action.")
-     build = build[0]
-     asserts.true(sets.contains(sets.make(build.outputs.to_list()), executable), "zig_binary should generate a ZigBuildExe action that generates the binary.")
-+    asserts.equals(env, "0", build.env.get("SOURCE_DATE_EPOCH"), "zig_binary should not depend on the time of the build.")
+@@ -50,6 +50,27 @@ def _test_simple_binary(name):
+     )
+     return [":" + name]
  
-     return analysistest.end(env)
- 
++def _windows_binary_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    build = assert_find_action(env, "ZigBuildExe")
++    asserts.equals(env, "0", build.env.get("SOURCE_DATE_EPOCH"), "a Windows binary should not depend on the time of the build.")
++    return analysistest.end(env)
++
++_windows_binary_test = analysistest.make(
++    _windows_binary_test_impl,
++    config_settings = {
++        "//command_line_option:platforms": canonical_label("@//zig/tests/platforms:x86_64-windows"),
++    },
++)
++
++def _test_windows_binary(name):
++    _windows_binary_test(
++        name = name,
++        target_under_test = "//zig/tests/simple-binary:binary",
++        size = "small",
++    )
++    return [":" + name]
++
+ def _simple_static_library_test_impl(ctx):
+     env = analysistest.begin(ctx)
+     target = analysistest.target_under_test(env)
+@@ -717,6 +738,7 @@ def rules_test_suite(name):
+     """
+     tests = []
+     tests += _test_simple_binary(name = "simple_binary_test")
++    tests += _test_windows_binary(name = "windows_binary_test")
+     tests += _test_simple_static_library(name = "simple_static_library_test")
+     tests += _test_transitive_static_library(name = "transitive_static_library_test")
+     tests += _test_simple_shared_library(name = "simple_shared_library_test")

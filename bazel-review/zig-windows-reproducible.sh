@@ -14,7 +14,7 @@ new_build() {
   b clean &&
     rm -rf "$zig_cache" &&
     b build --platforms=//zig/tests/platforms:x86_64-windows "$@" $target &&
-    cp bazel-bin/zig/tests/simple-binary/binary.exe "$output" || { echo "build failed"; exit 2; }
+    cp -f bazel-bin/zig/tests/simple-binary/binary.exe "$output" || { echo "build failed"; exit 2; }
 }
 
 same_twice() (
@@ -26,12 +26,13 @@ same_twice() (
 )
 
 use windows-reproducible.test
-must_fail 'should not depend on the time' b test //zig/tests:rules_test
+must_fail 'a Windows binary should not depend' b test //zig/tests:rules_test
 must_fail 'two builds differ' same_twice
 
 use windows-reproducible
 must_pass same_twice
-must_pass same_twice --compilation_mode=opt
+# Not covered by the change.
+must_fail 'two builds differ' same_twice --compilation_mode=opt
 must_pass b test //zig/tests:all
 if [[ $RUNNER_OS == Windows ]]; then must_pass b run $target; fi
 cd e2e/workspace

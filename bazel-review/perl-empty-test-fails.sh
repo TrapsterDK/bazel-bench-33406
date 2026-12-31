@@ -7,5 +7,5 @@ must_fail "Failed test 'no tests'" b test "${flags[@]}" //test/entrypoint:empty_
 
 use signal-exit-code empty-test-fails
 must_pass b test "${flags[@]}" //test/entrypoint:empty_test_test
-must_fail 'runs no tests' b test "${flags[@]}" --test_env=SCRIPT='use Test::More;' //test/entrypoint:run_script
+must_fail 'printed no test results' b test "${flags[@]}" --test_env=SCRIPT='1;' //test/entrypoint:run_script
 must_pass b test "${flags[@]}" //...

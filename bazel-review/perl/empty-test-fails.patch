@@ -1,78 +1,45 @@
-diff --git a/perl/private/BUILD.bazel b/perl/private/BUILD.bazel
-index c279013..f802bb5 100644
---- a/perl/private/BUILD.bazel
-+++ b/perl/private/BUILD.bazel
-@@ -2,6 +2,7 @@ load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
- load(":perl_tool.bzl", "perl_tool")
- 
- exports_files([
-+    "RulesPerlTest.pm",
-     "binary_wrapper.bat.tpl",
-     "binary_wrapper.sh.tpl",
-     "entrypoint.pl",
-diff --git a/perl/private/RulesPerlTest.pm b/perl/private/RulesPerlTest.pm
-new file mode 100644
-index 0000000..9f0a8d6
---- /dev/null
-+++ b/perl/private/RulesPerlTest.pm
-@@ -0,0 +1,34 @@
-+package RulesPerlTest;
-+
-+# Fails a perl_test that loads Test::More and runs no tests. `prove` fails such a
-+# script because it prints no plan, but its exit code is 0.
-+
-+use strict;
-+use warnings;
-+
-+my $pid = $$;
-+my $forked;
-+
-+# The tests of a forked child are not visible here.
-+BEGIN {
-+    no warnings 'once';
-+    *CORE::GLOBAL::fork = sub () {
-+        $forked = 1;
-+        return CORE::fork();
-+    };
-+}
-+
-+# Loaded before the script, so this runs after the END blocks of the script.
-+END {
-+    if (   $? == 0
-+        && $$ == $pid
-+        && !$forked
-+        && $INC{'Test2/API.pm'}
-+        && !grep { defined $_->plan || $_->count } Test2::API::test2_stack()->all )
-+    {
-+        print STDERR "The script loads Test::More, but runs no tests.\n";
-+        $? = 1;
-+    }
-+}
-+
-+1;
 diff --git a/perl/private/entrypoint.pl b/perl/private/entrypoint.pl
-index 978c887..e9bd59a 100644
+index 978c887..d1e49d5 100644
 --- a/perl/private/entrypoint.pl
 +++ b/perl/private/entrypoint.pl
-@@ -82,8 +82,15 @@ my $perl = abs_path($^X);
- # Build -I include flags
- my @inc_flags = map { ('-I', $_) } @include_paths;
+@@ -90,8 +90,34 @@ if (defined $ENV{RULES_PERL_DEBUG}) {
+     warn "[DEBUG] Subprocess command: @cmd\n";
+ }
  
-+# Load the module that fails a perl_test without tests
-+my @test_flags;
-+if (defined $config->{test_module}) {
-+    my $test_module = File::Spec->catfile($runfiles, $config->{test_module});
-+    @test_flags = ('-I', dirname($test_module), '-MRulesPerlTest');
-+}
++my $must_print = $config->{is_test} && uses_test_more($main_path);
++my $printed = 0;
 +
- # Build the full command array
--my @cmd = ($perl, @$perlopt, @inc_flags, $main_path, @extra_args);
-+my @cmd = ($perl, @$perlopt, @inc_flags, @test_flags, $main_path, @extra_args);
- 
- # Debug output if RULES_PERL_DEBUG is set
- if (defined $ENV{RULES_PERL_DEBUG}) {
+ # Run the command in a subprocess, exit with its code, or with 128 plus the
+ # number of the signal that killed it, as a shell does
+-my $exit = system(@cmd);
++if ($must_print) {
++    open my $output, '-|', @cmd or die "Failed to run '$perl': $!\n";
++    binmode $output;
++    binmode STDOUT;
++    $| = 1;
++    while (sysread $output, my $buffer, 65536) {
++        $printed = 1;
++        print $buffer;
++    }
++    close $output;
++} else {
++    system(@cmd);
++}
++my $exit = $?;
+ my $signal = $exit & 127;
++if ($exit == 0 && $must_print && !$printed) {
++    warn "$main_path uses Test::More, but printed no test results.\n";
++    exit 1;
++}
+ exit($signal ? 128 + $signal : $exit >> 8);
++
++sub uses_test_more {
++    my ($path) = @_;
++    open my $script, '<', $path or die "Failed to open '$path': $!\n";
++    return grep { /^\s*use\s+Test::More\b/ } <$script>;
++}
 diff --git a/perl/private/perl.bzl b/perl/private/perl.bzl
-index 0bfa337..4ac784e 100644
+index 0bfa337..5d8a132 100644
 --- a/perl/private/perl.bzl
 +++ b/perl/private/perl.bzl
 @@ -166,7 +166,7 @@ def _rlocationpath(file, workspace_name):
@@ -80,51 +47,27 @@ index 0bfa337..4ac784e 100644
      return "{}/{}".format(workspace_name, file.short_path)
  
 -def _perl_binary_implementation(ctx):
-+def _perl_binary_implementation(ctx, test_module = None):
++def _perl_binary_implementation(ctx, is_test = False):
      toolchain = ctx.toolchains["@rules_perl//perl:toolchain_type"].perl_runtime
      interpreter = toolchain.interpreter
  
-@@ -195,7 +195,7 @@ def _perl_binary_implementation(ctx):
-             ctx.file._entrypoint,
-             output,
-             config,
--        ],
-+        ] + ([test_module] if test_module else []),
-     )
- 
-     ctx.actions.write(
-@@ -207,6 +207,7 @@ def _perl_binary_implementation(ctx):
+@@ -202,6 +202,7 @@ def _perl_binary_implementation(ctx):
+         output = config,
+         content = json.encode_indent({
+             "includes": include_paths.to_list(),
++            "is_test": is_test,
+             "perlopt": toolchain.perlopt + ctx.attr.perlopt,
+             "runfiles": [
                  _rlocationpath(src, ctx.workspace_name)
-                 for src in depset(transitive = [transitive_sources.srcs, toolchain.runtime]).to_list()
-             ],
-+            "test_module": _rlocationpath(test_module, ctx.workspace_name) if test_module else None,
-         }),
-     )
- 
 @@ -237,7 +238,7 @@ def _perl_binary_implementation(ctx):
      ]
  
  def _perl_test_implementation(ctx):
 -    return _perl_binary_implementation(ctx)
-+    return _perl_binary_implementation(ctx, test_module = ctx.file._test_module)
++    return _perl_binary_implementation(ctx, is_test = True)
  
  perl_binary = rule(
      attrs = _EXECUTABLE_PERL_ATTRS,
-@@ -247,7 +248,13 @@ perl_binary = rule(
- )
- 
- perl_test = rule(
--    attrs = _EXECUTABLE_PERL_ATTRS,
-+    attrs = _EXECUTABLE_PERL_ATTRS | {
-+        "_test_module": attr.label(
-+            doc = "The module that fails a test without tests.",
-+            allow_single_file = True,
-+            default = Label("//perl/private:RulesPerlTest.pm"),
-+        ),
-+    },
-     executable = True,
-     test = True,
-     implementation = _perl_test_implementation,
 diff --git a/test/entrypoint/BUILD.bazel b/test/entrypoint/BUILD.bazel
 index babcc93..59c2240 100644
 --- a/test/entrypoint/BUILD.bazel
@@ -152,10 +95,10 @@ index babcc93..59c2240 100644
      srcs = ["exit_code_test.t"],
 diff --git a/test/entrypoint/empty_test_test.t b/test/entrypoint/empty_test_test.t
 new file mode 100644
-index 0000000..7c0280b
+index 0000000..20423d4
 --- /dev/null
 +++ b/test/entrypoint/empty_test_test.t
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,27 @@
 +use strict;
 +use warnings;
 +
@@ -174,27 +117,25 @@ index 0000000..7c0280b
 +    return system($script) >> 8;
 +}
 +
-+is(exit_code('use Test::More;'), 1, 'no tests');
-+is(exit_code('use Test::More; exit 3;'), 3, 'the exit code of the script is kept');
-+is(exit_code('use Test::More; ok(1); done_testing;'), 0, 'a test');
-+is(exit_code('use Test::More skip_all => "reason";'), 0, 'all skipped');
-+is(exit_code('1;'), 0, 'no Test::More');
-+
-+SKIP: {
-+    skip 'Windows has no fork', 1 if $^O eq 'MSWin32';
-+    my $child = 'if (!fork) { plan(tests => 1); ok(1); exit } wait; $? = 0;';
-+    is(exit_code("use Test::More; $child"), 0, 'a test in a child');
-+}
++is(exit_code('1;'), 1, 'no tests');
++is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
++is(exit_code('ok(1); done_testing;'), 0, 'a test');
++is(exit_code('plan(skip_all => "reason");'), 0, 'all skipped');
++is(exit_code('print "1..1\nok 1\n";'), 0, 'printed results');
++is(exit_code('my $test = Test::Builder->create; $test->plan(tests => 1); $test->ok(1);'), 0, 'another Test::Builder');
++is(exit_code('$ENV{SCRIPT} = "ok(1); done_testing;"; system($^X, $0);'), 0, 'tests in a child');
 +
 +done_testing;
 diff --git a/test/entrypoint/run_script.t b/test/entrypoint/run_script.t
 new file mode 100644
-index 0000000..8a45ad4
+index 0000000..62b7ec9
 --- /dev/null
 +++ b/test/entrypoint/run_script.t
-@@ -0,0 +1,5 @@
+@@ -0,0 +1,7 @@
 +use strict;
 +use warnings;
++
++use Test::More;
 +
 +eval $ENV{SCRIPT};
 +die $@ if $@;
