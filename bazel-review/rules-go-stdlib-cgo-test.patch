@@ -1,0 +1,125 @@
+diff --git a/tests/core/path_mapping/path_mapping_test.go b/tests/core/path_mapping/path_mapping_test.go
+index 6169a0ee..b39fa16e 100644
+--- a/tests/core/path_mapping/path_mapping_test.go
++++ b/tests/core/path_mapping/path_mapping_test.go
+@@ -18,6 +18,7 @@ import (
+ 	"encoding/json"
+ 	"fmt"
+ 	"regexp"
++	"runtime"
+ 	"slices"
+ 	"testing"
+ 
+@@ -84,8 +85,27 @@ func TestSdkArgIsPathMapped(t *testing.T) {
+ 	}
+ }
+ 
++// TestStdlibIsPathMapped checks that the standard library is path mapped with
++// cgo, unless the linker flags name an output directory other than its own.
++func TestStdlibIsPathMapped(t *testing.T) {
++	if runtime.GOOS == "windows" {
++		t.Skip("the standard library may be built without cgo")
++	}
++	stdlib := "@io_bazel_rules_go//:stdlib"
++	out, ok := flagValue(aqueryArgs(t, "GoStdlib", stdlib), "-out")
++	if !ok {
++		t.Fatal("flag -out not found")
++	}
++	ownRoot := unstrippedConfigSegment.FindString(out)
++
++	mapped := aqueryArgs(t, "GoStdlib", stdlib, "--experimental_output_paths=strip", "--linkopt=-L"+ownRoot+"bin/libs")
++	assertPathMapped(t, mapped, "-out")
++	unmapped := aqueryArgs(t, "GoStdlib", stdlib, "--experimental_output_paths=strip", "--linkopt=-Lbazel-out/other/bin/libs")
++	assertMatchesConfigSegment(t, unmapped, "-out")
++}
++
+ // aqueryArgs runs bazel aquery --output=jsonproto and returns the arguments
+-// of the (single) matching action.
++// of the (single) matching action that isn't in the exec configuration.
+ func aqueryArgs(t *testing.T, mnemonic, target string, extraFlags ...string) []string {
+ 	t.Helper()
+ 	cmd := []string{
+@@ -102,16 +122,31 @@ func aqueryArgs(t *testing.T, mnemonic, target string, extraFlags ...string) []s
+ 	}
+ 	var parsed struct {
+ 		Actions []struct {
+-			Arguments []string `json:"arguments"`
++			Arguments       []string `json:"arguments"`
++			ConfigurationID int      `json:"configurationId"`
+ 		} `json:"actions"`
++		Configurations []struct {
++			ID     int  `json:"id"`
++			IsTool bool `json:"isTool"`
++		} `json:"configuration"`
+ 	}
+ 	if err := json.Unmarshal(out, &parsed); err != nil {
+ 		t.Fatalf("failed to decode aquery output: %v\n%s", err, out)
+ 	}
+-	if len(parsed.Actions) != 1 {
+-		t.Fatalf("expected 1 %s action for %s, got %d", mnemonic, target, len(parsed.Actions))
++	isTool := map[int]bool{}
++	for _, c := range parsed.Configurations {
++		isTool[c.ID] = c.IsTool
++	}
++	var matching [][]string
++	for _, action := range parsed.Actions {
++		if !isTool[action.ConfigurationID] {
++			matching = append(matching, action.Arguments)
++		}
++	}
++	if len(matching) != 1 {
++		t.Fatalf("expected 1 %s action for %s, got %d", mnemonic, target, len(matching))
+ 	}
+-	return parsed.Actions[0].Arguments
++	return matching[0]
+ }
+ 
+ // assertPathMapped verifies that the value following the given flag does not
+diff --git a/tests/core/stdlib/ldflags_test.go b/tests/core/stdlib/ldflags_test.go
+index bdd715a0..cd343579 100644
+--- a/tests/core/stdlib/ldflags_test.go
++++ b/tests/core/stdlib/ldflags_test.go
+@@ -108,7 +108,7 @@ func info(t *testing.T, suffix, key string) string {
+ 
+ // build builds the binaries with linker flags that name their output directory
+ // and returns them, that directory and the archives of the standard library.
+-func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][]byte) {
++func build(t *testing.T, suffix string, flags ...string) (map[string][]byte, string, map[string][]byte) {
+ 	binDir := info(t, suffix, "bazel-bin")
+ 	rel, err := filepath.Rel(info(t, suffix, "execution_root"), binDir)
+ 	if err != nil {
+@@ -116,12 +116,12 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
+ 	}
+ 	rel = filepath.ToSlash(rel)
+ 
+-	args := []string{
++	args := append([]string{
+ 		"build",
+ 		"--platform_suffix=" + suffix,
+ 		"--linkopt=-Wl,-rpath," + rel + "/output_marker",
+ 		"--linkopt=-Wl,-rpath,vendor_marker",
+-	}
++	}, flags...)
+ 	if runtime.GOOS == "linux" {
+ 		// The go command doesn't allow the second flag if it checks the two.
+ 		args = append(args, "--linkopt=-Wl,--build-id", "--linkopt=-Wl,--build-id=sha1")
+@@ -165,8 +165,17 @@ func build(t *testing.T, suffix string) (map[string][]byte, string, map[string][
+ }
+ 
+ func TestOutputDirLdflags(t *testing.T) {
+-	binaries, dir, archives := build(t, "a")
+-	_, _, otherArchives := build(t, "b")
++	t.Run("default", func(t *testing.T) {
++		testOutputDirLdflags(t)
++	})
++	t.Run("path_mapping", func(t *testing.T) {
++		testOutputDirLdflags(t, "--experimental_output_paths=strip")
++	})
++}
++
++func testOutputDirLdflags(t *testing.T, flags ...string) {
++	binaries, dir, archives := build(t, "a", flags...)
++	_, _, otherArchives := build(t, "b", flags...)
+ 
+ 	if len(archives) != len(otherArchives) {
+ 		t.Errorf("got %d and %d archives", len(archives), len(otherArchives))

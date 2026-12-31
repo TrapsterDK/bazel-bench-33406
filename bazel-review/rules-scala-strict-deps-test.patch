@@ -1,0 +1,113 @@
+diff --git a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
+index 91a05724..c19f1519 100644
+--- a/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
++++ b/third_party/dependency_analyzer/src/test/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinderTest.scala
+@@ -57,8 +57,10 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+ 
+     def checkStrictDepsErrorsReported(
+       code: String,
+-      expectedStrictDeps: List[String]
++      expectedStrictDeps: List[String],
++      unreportedDeps: List[String] = List.empty
+     ): List[TestUtil.Diagnostic] = {
++      val indirectDeps = expectedStrictDeps ++ unreportedDeps
+       val errors =
+         TestUtil.runCompiler(
+           code = code,
+@@ -66,8 +68,8 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+           dependencyAnalyzerParamsOpt =
+             Some(
+               DependencyAnalyzerTestParams(
+-                indirectJars = expectedStrictDeps.map(verifyAndConvertDepToClass),
+-                indirectTargets = expectedStrictDeps,
++                indirectJars = indirectDeps.map(verifyAndConvertDepToClass),
++                indirectTargets = indirectDeps,
+                 strictDeps = true,
+                 dependencyTrackingMethod = DependencyTrackingMethod.Ast
+               )
+@@ -810,6 +812,85 @@ class AstUsedJarFinderTest extends AnyFunSuite {
+     }
+   }
+ 
++  // The Scala 3 analyzer has no separate search for the named types.
++  if (!isScala3) {
++    test("strict deps ignore an inferred type") {
++      withSandbox { sandbox =>
++        sandbox.compileWithoutAnalyzer("class A")
++        sandbox.compileWithoutAnalyzer("object B { def a: A = new A }")
++        sandbox.checkStrictDepsErrorsReported(
++          code = "class C { val a = B.a }",
++          expectedStrictDeps = List("B"),
++          unreportedDeps = List("A")
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code = "class C { val a: A = B.a }",
++          expectedStrictDeps = List("A", "B")
++        )
++      }
++    }
++
++    test("strict deps ignore implicit arguments and views") {
++      withSandbox { sandbox =>
++        sandbox.compileWithoutAnalyzer(
++          """
++            |class A { def viewed: Int = 1 }
++            |object A { implicit val a: A = new A }
++            |""".stripMargin
++        )
++        sandbox.compileWithoutAnalyzer(
++          """
++            |class B
++            |object B {
++            |  implicit def toA(b: B): A = new A
++            |  def needsA(implicit a: A): Int = 1
++            |}
++            |""".stripMargin
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code = "class C { val sum: Int = B.needsA + (new B).viewed }",
++          expectedStrictDeps = List("B"),
++          unreportedDeps = List("A")
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code = "class C { val sum: Int = B.needsA(A.a) }",
++          expectedStrictDeps = List("A", "B")
++        )
++      }
++    }
++
++    test("strict deps ignore the expansion of a macro but not its arguments") {
++      withSandbox { sandbox =>
++        sandbox.compileWithoutAnalyzer("object A { def one: Int = 1 }")
++        sandbox.compileWithoutAnalyzer(
++          """
++            |import scala.language.experimental.macros
++            |import scala.reflect.macros.blackbox.Context
++            |
++            |object B {
++            |  def one(): Int = macro oneImpl
++            |  def oneImpl(c: Context)(): c.universe.Tree = {
++            |    import c.universe._
++            |    q"A.one"
++            |  }
++            |  def same(i: Int): Int = macro sameImpl
++            |  def sameImpl(c: Context)(i: c.universe.Tree): c.universe.Tree = i
++            |}
++            |""".stripMargin
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code = "class C { val one: Int = B.one() }",
++          expectedStrictDeps = List("B"),
++          unreportedDeps = List("A")
++        )
++        sandbox.checkStrictDepsErrorsReported(
++          code = "class C { val one: Int = B.same(A.one) }",
++          expectedStrictDeps = List("A", "B")
++        )
++      }
++    }
++  }
++
+   test("position of strict deps error is correct") {
+     // While we do ensure that generally strict deps errors have
+     // a position in the other tests, here we make sure that that

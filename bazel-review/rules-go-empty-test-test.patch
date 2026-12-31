@@ -1,0 +1,127 @@
+diff --git a/tests/core/go_test/BUILD.bazel b/tests/core/go_test/BUILD.bazel
+index f6fc5621..9917a8fe 100644
+--- a/tests/core/go_test/BUILD.bazel
++++ b/tests/core/go_test/BUILD.bazel
+@@ -251,6 +251,11 @@ go_test(
+     srcs = ["testing_testing_test.go"],
+ )
+ 
++go_bazel_test(
++    name = "empty_test",
++    srcs = ["empty_test.go"],
++)
++
+ go_bazel_test(
+     name = "testmain_without_exit_test",
+     srcs = ["testmain_without_exit_test.go"],
+diff --git a/tests/core/go_test/empty_test.go b/tests/core/go_test/empty_test.go
+new file mode 100644
+index 00000000..c701b967
+--- /dev/null
++++ b/tests/core/go_test/empty_test.go
+@@ -0,0 +1,105 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++package empty_test
++
++import (
++	"errors"
++	"strings"
++	"testing"
++
++	"github.com/bazelbuild/rules_go/go/tools/bazel_testing"
++)
++
++func TestMain(m *testing.M) {
++	bazel_testing.TestMain(m, bazel_testing.Args{
++		Main: `
++-- BUILD.bazel --
++load("@io_bazel_rules_go//go:def.bzl", "go_test")
++
++go_test(
++    name = "no_function_test",
++    srcs = ["no_function_test.go"],
++)
++
++go_test(
++    name = "excluded_file_test",
++    srcs = ["excluded_file_test.go"],
++)
++
++go_test(
++    name = "benchmark_test",
++    srcs = ["benchmark_test.go"],
++)
++
++go_test(
++    name = "one_test",
++    srcs = ["one_test.go"],
++    shard_count = 2,
++)
++
++-- no_function_test.go --
++package no_function
++
++import "testing"
++
++// Not a test, since the name doesn't start with "Test".
++func testSomething(t *testing.T) {}
++
++-- excluded_file_test.go --
++//go:build never
++
++package excluded_file
++
++import "testing"
++
++func Test(t *testing.T) {}
++
++-- benchmark_test.go --
++package benchmark
++
++import "testing"
++
++func Benchmark(b *testing.B) {}
++
++-- one_test.go --
++package one
++
++import "testing"
++
++func Test(t *testing.T) {}
++`,
++	})
++}
++
++func TestEmptyFails(t *testing.T) {
++	out, err := bazel_testing.BazelOutput("test", "--test_output=errors", "//:no_function_test")
++	var xerr *bazel_testing.StderrExitError
++	if !errors.As(err, &xerr) || xerr.Err.ExitCode() != 3 {
++		t.Fatalf("expected bazel test to fail with exit code 3 (TESTS_FAILED), got: %v", err)
++	}
++	if want := "no tests, benchmarks, fuzz targets or examples"; !strings.Contains(string(out), want) {
++		t.Errorf("output does not contain %q:\n%s", want, out)
++	}
++}
++
++func TestNotEmptyPasses(t *testing.T) {
++	// The second shard of one_test has nothing to run.
++	if err := bazel_testing.RunBazel("test", "//:benchmark_test", "//:excluded_file_test", "//:one_test"); err != nil {
++		t.Error(err)
++	}
++	if err := bazel_testing.RunBazel("test", "--test_filter=NoSuchTest", "//:one_test"); err != nil {
++		t.Error(err)
++	}
++}

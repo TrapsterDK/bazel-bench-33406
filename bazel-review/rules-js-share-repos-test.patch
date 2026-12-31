@@ -1,0 +1,215 @@
+diff --git a/e2e/npm_translate_lock_multi/app1/BUILD b/e2e/npm_translate_lock_multi/app1/BUILD
+index 67f11b08..281aec72 100644
+--- a/e2e/npm_translate_lock_multi/app1/BUILD
++++ b/e2e/npm_translate_lock_multi/app1/BUILD
+@@ -1,5 +1,8 @@
+ load("@app1_npm//:defs.bzl", "npm_link_all_packages")
++load("@app1_npm//app1:mkdirp/package_json.bzl", mkdirp = "bin")
+ load("@bazel_skylib//rules:build_test.bzl", "build_test")
++load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
+ 
+ npm_link_all_packages()
+ 
+@@ -7,3 +10,28 @@ build_test(
+     name = "test",
+     targets = [":node_modules"],
+ )
++
++mkdirp.mkdirp_binary(name = "mkdirp")
++
++# app1_npm and app2_npm share the package repository of mkdirp, but each hub's `bin` must run it
++# from the package store of its own app.
++genquery(
++    name = "mkdirp_data",
++    expression = "labels(data, //app1:mkdirp)",
++    scope = [":mkdirp"],
++)
++
++write_file(
++    name = "mkdirp_data_expected",
++    out = "mkdirp_data_expected.txt",
++    content = [
++        "//app1:.aspect_rules_js/node_modules/mkdirp@1.0.4",
++        "",
++    ],
++)
++
++diff_test(
++    name = "mkdirp_store_test",
++    file1 = ":mkdirp_data",
++    file2 = ":mkdirp_data_expected",
++)
+diff --git a/e2e/npm_translate_lock_multi/app1/package.json b/e2e/npm_translate_lock_multi/app1/package.json
+index 45e4be6a..534912d5 100644
+--- a/e2e/npm_translate_lock_multi/app1/package.json
++++ b/e2e/npm_translate_lock_multi/app1/package.json
+@@ -3,6 +3,7 @@
+         "onlyBuiltDependencies": []
+     },
+     "dependencies": {
+-        "chalk": "5.3.0"
++        "chalk": "5.3.0",
++        "mkdirp": "1.0.4"
+     }
+ }
+diff --git a/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml b/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml
+index 41f2569d..f28905ff 100644
+--- a/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml
++++ b/e2e/npm_translate_lock_multi/app1/pnpm-lock.yaml
+@@ -11,6 +11,9 @@ importers:
+       chalk:
+         specifier: 5.3.0
+         version: 5.3.0
++      mkdirp:
++        specifier: 1.0.4
++        version: 1.0.4
+ 
+ packages:
+ 
+@@ -18,6 +21,13 @@ packages:
+     resolution: {integrity: sha512-dLitG79d+GV1Nb/VYcCDFivJeK1hiukt9QjRNVOsUtTy1rR1YJsmpGGTZ3qJos+uw7WmWF4wUwBd9jxjocFC2w==}
+     engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
+ 
++  mkdirp@1.0.4:
++    resolution: {integrity: sha512-vVqVZQyf3WLx2Shd0qJ9xuvqgAyKPLAiqITEtqW0oIUjzo3PePDd6fW9iFz30ef7Ysp/oiWqbhszeGWW2T6Gzw==}
++    engines: {node: '>=10'}
++    hasBin: true
++
+ snapshots:
+ 
+   chalk@5.3.0: {}
++
++  mkdirp@1.0.4: {}
+diff --git a/e2e/npm_translate_lock_multi/app2/BUILD b/e2e/npm_translate_lock_multi/app2/BUILD
+index 8a541e42..55cba805 100644
+--- a/e2e/npm_translate_lock_multi/app2/BUILD
++++ b/e2e/npm_translate_lock_multi/app2/BUILD
+@@ -1,5 +1,8 @@
+ load("@app2_npm//:defs.bzl", "npm_link_all_packages")
++load("@app2_npm//app2:mkdirp/package_json.bzl", mkdirp = "bin")
+ load("@bazel_skylib//rules:build_test.bzl", "build_test")
++load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
++load("@bazel_skylib//rules:write_file.bzl", "write_file")
+ 
+ npm_link_all_packages()
+ 
+@@ -7,3 +10,28 @@ build_test(
+     name = "test",
+     targets = [":node_modules"],
+ )
++
++mkdirp.mkdirp_binary(name = "mkdirp")
++
++# app1_npm and app2_npm share the package repository of mkdirp, but each hub's `bin` must run it
++# from the package store of its own app.
++genquery(
++    name = "mkdirp_data",
++    expression = "labels(data, //app2:mkdirp)",
++    scope = [":mkdirp"],
++)
++
++write_file(
++    name = "mkdirp_data_expected",
++    out = "mkdirp_data_expected.txt",
++    content = [
++        "//app2:.aspect_rules_js/node_modules/mkdirp@1.0.4",
++        "",
++    ],
++)
++
++diff_test(
++    name = "mkdirp_store_test",
++    file1 = ":mkdirp_data",
++    file2 = ":mkdirp_data_expected",
++)
+diff --git a/e2e/npm_translate_lock_multi/app2/package.json b/e2e/npm_translate_lock_multi/app2/package.json
+index 45e4be6a..534912d5 100644
+--- a/e2e/npm_translate_lock_multi/app2/package.json
++++ b/e2e/npm_translate_lock_multi/app2/package.json
+@@ -3,6 +3,7 @@
+         "onlyBuiltDependencies": []
+     },
+     "dependencies": {
+-        "chalk": "5.3.0"
++        "chalk": "5.3.0",
++        "mkdirp": "1.0.4"
+     }
+ }
+diff --git a/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml b/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml
+index 41f2569d..f28905ff 100644
+--- a/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml
++++ b/e2e/npm_translate_lock_multi/app2/pnpm-lock.yaml
+@@ -11,6 +11,9 @@ importers:
+       chalk:
+         specifier: 5.3.0
+         version: 5.3.0
++      mkdirp:
++        specifier: 1.0.4
++        version: 1.0.4
+ 
+ packages:
+ 
+@@ -18,6 +21,13 @@ packages:
+     resolution: {integrity: sha512-dLitG79d+GV1Nb/VYcCDFivJeK1hiukt9QjRNVOsUtTy1rR1YJsmpGGTZ3qJos+uw7WmWF4wUwBd9jxjocFC2w==}
+     engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
+ 
++  mkdirp@1.0.4:
++    resolution: {integrity: sha512-vVqVZQyf3WLx2Shd0qJ9xuvqgAyKPLAiqITEtqW0oIUjzo3PePDd6fW9iFz30ef7Ysp/oiWqbhszeGWW2T6Gzw==}
++    engines: {node: '>=10'}
++    hasBin: true
++
+ snapshots:
+ 
+   chalk@5.3.0: {}
++
++  mkdirp@1.0.4: {}
+diff --git a/npm/private/test/BUILD.bazel b/npm/private/test/BUILD.bazel
+index 5161c568..a9074874 100644
+--- a/npm/private/test/BUILD.bazel
++++ b/npm/private/test/BUILD.bazel
+@@ -170,6 +170,22 @@ sh_test(
+     ],
+ )
+ 
++# npm, npm-no_optional and npm-no_dev read the same lockfile, but only npm sets a custom postinstall for pngjs
++sh_test(
++    name = "shared_package_repo_test",
++    srcs = ["shared_package_repo_test.sh"],
++    args = [
++        "$(rootpath @npm-no_dev//:npm-no_dev__rollup__4.55.2__links.bzl)",
++        "npm__rollup__4.55.2",
++        "$(rootpath @npm-no_dev//:npm-no_dev__pngjs__5.0.0__links.bzl)",
++        "npm-no_optional__pngjs__5.0.0",
++    ],
++    data = [
++        "@npm-no_dev//:npm-no_dev__pngjs__5.0.0__links.bzl",
++        "@npm-no_dev//:npm-no_dev__rollup__4.55.2__links.bzl",
++    ],
++)
++
+ js_test(
+     name = "pkg_versions_test",
+     data = [":node_modules"],
+diff --git a/npm/private/test/shared_package_repo_test.sh b/npm/private/test/shared_package_repo_test.sh
+new file mode 100755
+index 00000000..8cdde89d
+--- /dev/null
++++ b/npm/private/test/shared_package_repo_test.sh
+@@ -0,0 +1,16 @@
++#!/usr/bin/env bash
++# Hubs that would fetch the same package link it from the package repository of the first of them.
++set -o errexit -o nounset
++
++status=0
++while [ $# -gt 0 ]; do
++    links_bzl="$1"
++    package_repo="$2"
++    shift 2
++    if ! grep -qF "Label(\"@$package_repo//:pkg\")" "$links_bzl"; then
++        echo "FAIL: $links_bzl does not link the package from @$package_repo:" >&2
++        grep -n 'npm_package_target = ' "$links_bzl" >&2 || true
++        status=1
++    fi
++done
++exit $status

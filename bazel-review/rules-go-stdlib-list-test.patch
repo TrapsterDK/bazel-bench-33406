@@ -1,0 +1,32 @@
+diff --git a/go/tools/gopackagesdriver/gopackagesdriver_test.go b/go/tools/gopackagesdriver/gopackagesdriver_test.go
+index 58125592..22d6aaa4 100644
+--- a/go/tools/gopackagesdriver/gopackagesdriver_test.go
++++ b/go/tools/gopackagesdriver/gopackagesdriver_test.go
+@@ -385,6 +385,27 @@ func TestIncompatible(t *testing.T) {
+ 	}
+ }
+ 
++func TestStdlibExportFilesWithPathMapping(t *testing.T) {
++	oldBuildFlags := bazelBuildFlags
++	bazelBuildFlags = []string{
++		"--@io_bazel_rules_go//go/config:pure",
++		"--@io_bazel_rules_go//go/config:export_stdlib",
++		"--experimental_output_paths=strip",
++	}
++	defer func() { bazelBuildFlags = oldBuildFlags }()
++
++	resp := runForTest(t, packages.DriverRequest{}, "subhello", "file=subhello.go")
++	for _, pkg := range resp.Packages {
++		if isOsPkgID(pkg.ID) {
++			if _, err := os.Stat(pkg.ExportFile); err != nil {
++				t.Error(err)
++			}
++			return
++		}
++	}
++	t.Error("os package not found")
++}
++
+ func TestUnattached(t *testing.T) {
+ 	runForTestExpectError(t, "found no labels matching the requests", packages.DriverRequest{}, ".", "file=unattached.go")
+ }

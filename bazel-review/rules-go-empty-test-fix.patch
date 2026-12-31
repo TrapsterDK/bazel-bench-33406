@@ -1,0 +1,347 @@
+diff --git a/go/tools/builders/generate_test_main.go b/go/tools/builders/generate_test_main.go
+index 0b422a79..a75ca423 100644
+--- a/go/tools/builders/generate_test_main.go
++++ b/go/tools/builders/generate_test_main.go
+@@ -38,6 +38,7 @@ import (
+ 	"go/parser"
+ 	"go/token"
+ 	"os"
++	"slices"
+ 	"sort"
+ 	"strings"
+ 	"text/template"
+@@ -72,6 +73,14 @@ type Cases struct {
+ 	Covered     string
+ 	CoverFormat string
+ 	Pkgname     string
++
++	HasExcludedTestFile bool
++}
++
++// Empty returns whether there is nothing to run on any platform. A TestMain may
++// do its own checks, and an excluded file may have tests for another platform.
++func (c *Cases) Empty() bool {
++	return !c.HasExcludedTestFile && c.TestMain == "" && len(c.Tests)+len(c.Benchmarks)+len(c.FuzzTargets)+len(c.Examples) == 0
+ }
+ 
+ const testMainTpl = `
+@@ -210,6 +219,10 @@ func main() {
+ 		os.Exit(exitCode)
+ 	}
+ 
++	{{if .Empty}}
++	log.Fatal("no tests, benchmarks, fuzz targets or examples with output in the sources of this go_test")
++	{{end}}
++
+ 	{{if ne .CoverMode ""}}
+ 		testdeps.CoverMode = "{{ .CoverMode }}"
+ 		testdeps.Covered = "{{ .Covered }}"
+@@ -338,6 +351,11 @@ func genTestMain(args []string) error {
+ 	}
+ 	goSrcs := filteredSrcs.goSrcs
+ 
++	hasExcludedTestFile := slices.ContainsFunc(sourceList, func(name string) bool {
++		return strings.HasSuffix(name, "_test.go") &&
++			!slices.ContainsFunc(goSrcs, func(src fileInfo) bool { return src.filename == name })
++	})
++
+ 	outFile := os.Stdout
+ 	if *out != "" {
+ 		var err error
+@@ -352,6 +370,8 @@ func genTestMain(args []string) error {
+ 		CoverFormat: *coverFormat,
+ 		CoverMode:   *coverMode,
+ 		Pkgname:     *pkgname,
++
++		HasExcludedTestFile: hasExcludedTestFile,
+ 	}
+ 
+ 	testFileSet := token.NewFileSet()
+diff --git a/tests/bcr/mockable_test.go b/tests/bcr/mockable_test.go
+index 7e9cc8a0..51b098cb 100644
+--- a/tests/bcr/mockable_test.go
++++ b/tests/bcr/mockable_test.go
+@@ -1,3 +1,8 @@
+ package mockable
+ 
++import "testing"
++
+ var _ Client = (*MockClient)(nil)
++
++// Test passes if it compiles.
++func Test(t *testing.T) {}
+diff --git a/tests/core/coverage/coverage_test.go b/tests/core/coverage/coverage_test.go
+index 503581ad..fdf007f9 100644
+--- a/tests/core/coverage/coverage_test.go
++++ b/tests/core/coverage/coverage_test.go
+@@ -89,6 +89,7 @@ go_library(
+ 
+ go_test(
+ 	name = "d_test",
++	srcs = ["d_test.go"],
+ 	embed = [":d"],
+ )
+ 
+@@ -207,6 +208,12 @@ package lzma
+ 
+ // ntz32Const is used by the functions NTZ and NLZ.
+ const ntz32Const = 0x04d7651f
++-- d_test.go --
++package lzma
++
++import "testing"
++
++func Test(t *testing.T) {}
+ -- panicking.go --
+ package panicking
+ 
+diff --git a/tests/core/coverage/issue3017_test.go b/tests/core/coverage/issue3017_test.go
+index e2786e1f..435a6e77 100644
+--- a/tests/core/coverage/issue3017_test.go
++++ b/tests/core/coverage/issue3017_test.go
+@@ -31,6 +31,10 @@ import (
+ )
+ -- fx_test.go --
+ package fx
++
++import "testing"
++
++func Test(t *testing.T) {}
+ -- internal/BUILD.bazel --
+ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+ 
+diff --git a/tests/core/go_library/embedsrcs_simple_test.go b/tests/core/go_library/embedsrcs_simple_test.go
+index 32b3fdee..03a245a4 100644
+--- a/tests/core/go_library/embedsrcs_simple_test.go
++++ b/tests/core/go_library/embedsrcs_simple_test.go
+@@ -1,6 +1,12 @@
+ package embedsrcs_simple_test
+ 
+-import _ "embed"
++import (
++	_ "embed"
++	"testing"
++)
+ 
+ //go:embed embedsrcs_static/no
+ var no []byte
++
++// Test passes if it compiles.
++func Test(t *testing.T) {}
+diff --git a/tests/core/go_path/pkg/lib/embed_test.go b/tests/core/go_path/pkg/lib/embed_test.go
+index 55c21f80..61cf4340 100644
+--- a/tests/core/go_path/pkg/lib/embed_test.go
++++ b/tests/core/go_path/pkg/lib/embed_test.go
+@@ -1 +1,5 @@
+ package lib
++
++import "testing"
++
++func TestEmbed(t *testing.T) {}
+diff --git a/tests/core/go_path/pkg/lib/external_test.go b/tests/core/go_path/pkg/lib/external_test.go
+index df64f213..269bb706 100644
+--- a/tests/core/go_path/pkg/lib/external_test.go
++++ b/tests/core/go_path/pkg/lib/external_test.go
+@@ -1 +1,5 @@
+ package lib_test
++
++import "testing"
++
++func TestExternal(t *testing.T) {}
+diff --git a/tests/core/go_path/pkg/lib/internal_test.go b/tests/core/go_path/pkg/lib/internal_test.go
+index 55c21f80..c3ebf68b 100644
+--- a/tests/core/go_path/pkg/lib/internal_test.go
++++ b/tests/core/go_path/pkg/lib/internal_test.go
+@@ -1 +1,5 @@
+ package lib
++
++import "testing"
++
++func TestInternal(t *testing.T) {}
+diff --git a/tests/core/go_test/README.rst b/tests/core/go_test/README.rst
+index b621c1c0..a2cd1a8d 100644
+--- a/tests/core/go_test/README.rst
++++ b/tests/core/go_test/README.rst
+@@ -50,6 +50,12 @@ only_testmain_test
+ Test that an `go_test`_ that contains a ``TestMain`` function but no tests
+ still builds and passes.
+ 
++empty_test
++----------
++Checks that a `go_test`_ without anything to run fails, and that an empty shard,
++a filter without a match, a target with only benchmarks and one whose test file
++is excluded by a build constraint pass.
++
+ external_importmap_test
+ ----------------------
+ 
+diff --git a/tests/core/go_test/external_importmap_test.go b/tests/core/go_test/external_importmap_test.go
+index fbcc55ef..9e905e69 100644
+--- a/tests/core/go_test/external_importmap_test.go
++++ b/tests/core/go_test/external_importmap_test.go
+@@ -1,6 +1,8 @@
+ package external_importmap_test
+ 
+ import (
++	"testing"
++
+ 	"github.com/bazelbuild/rules_go/tests/core/go_test/external_importmap"
+ 	"github.com/bazelbuild/rules_go/tests/core/go_test/external_importmap_dep"
+ )
+@@ -8,3 +10,4 @@ import (
+ var _ external_importmap.Object = &external_importmap_dep.Impl{}
+ 
+ // Test passes if it compiles.
++func Test(t *testing.T) {}
+diff --git a/tests/core/go_test/same_package_test.go b/tests/core/go_test/same_package_test.go
+index cf991492..317eae50 100644
+--- a/tests/core/go_test/same_package_test.go
++++ b/tests/core/go_test/same_package_test.go
+@@ -4,4 +4,4 @@ import (
+ 	"testing"
+ )
+ 
+-func OkTest(t *testing.T) {}
++func TestOk(t *testing.T) {}
+diff --git a/tests/core/nogo/coverage/coverage_test.go b/tests/core/nogo/coverage/coverage_test.go
+index 97dc63dc..04fff78d 100644
+--- a/tests/core/nogo/coverage/coverage_test.go
++++ b/tests/core/nogo/coverage/coverage_test.go
+@@ -45,6 +45,10 @@ nogo(
+ )
+ -- coverage_target_test.go --
+ package coverage_target_test
++
++import "testing"
++
++func Test(t *testing.T) {}
+ `,
+ 		Nogo: `@//:nogo`,
+ 	})
+diff --git a/tests/core/output_groups/lib_test.go b/tests/core/output_groups/lib_test.go
+index 55c21f80..d2479af2 100644
+--- a/tests/core/output_groups/lib_test.go
++++ b/tests/core/output_groups/lib_test.go
+@@ -1 +1,5 @@
+ package lib
++
++import "testing"
++
++func Test(t *testing.T) {}
+diff --git a/tests/extras/gomock/reflective/client_test.go b/tests/extras/gomock/reflective/client_test.go
+index 92180b87..1ebb2b88 100644
+--- a/tests/extras/gomock/reflective/client_test.go
++++ b/tests/extras/gomock/reflective/client_test.go
+@@ -1,3 +1,8 @@
+ package client
+ 
++import "testing"
++
+ var _ Client = (*MockClient)(nil)
++
++// Test passes if it compiles.
++func Test(t *testing.T) {}
+diff --git a/tests/extras/gomock/source/client_test.go b/tests/extras/gomock/source/client_test.go
+index 92180b87..1ebb2b88 100644
+--- a/tests/extras/gomock/source/client_test.go
++++ b/tests/extras/gomock/source/client_test.go
+@@ -1,3 +1,8 @@
+ package client
+ 
++import "testing"
++
+ var _ Client = (*MockClient)(nil)
++
++// Test passes if it compiles.
++func Test(t *testing.T) {}
+diff --git a/tests/extras/gomock/source_with_importpath/client_test.go b/tests/extras/gomock/source_with_importpath/client_test.go
+index 92180b87..1ebb2b88 100644
+--- a/tests/extras/gomock/source_with_importpath/client_test.go
++++ b/tests/extras/gomock/source_with_importpath/client_test.go
+@@ -1,3 +1,8 @@
+ package client
+ 
++import "testing"
++
+ var _ Client = (*MockClient)(nil)
++
++// Test passes if it compiles.
++func Test(t *testing.T) {}
+diff --git a/tests/integration/popular_repos/BUILD.bazel b/tests/integration/popular_repos/BUILD.bazel
+index 8e45879d..1dce5785 100644
+--- a/tests/integration/popular_repos/BUILD.bazel
++++ b/tests/integration/popular_repos/BUILD.bazel
+@@ -168,12 +168,10 @@ test_suite(
+         "@org_golang_x_tools//cmd/splitdwarf/internal/macho:macho_test",
+         "@org_golang_x_tools//cover:cover_test",
+         "@org_golang_x_tools//go/analysis:analysis_test",
+-        "@org_golang_x_tools//go/analysis/passes/directive/testdata/src/a:a_test",
+         "@org_golang_x_tools//go/analysis/passes/gofix:gofix_test",
+         "@org_golang_x_tools//go/analysis/passes/hostport:hostport_test",
+         "@org_golang_x_tools//go/analysis/passes/modernize:modernize_test",
+         "@org_golang_x_tools//go/analysis/passes/modernize/testdata/src/bloop:bloop_test",
+-        "@org_golang_x_tools//go/analysis/passes/modernize/testdata/src/stringsbuilder:stringsbuilder_test",
+         "@org_golang_x_tools//go/analysis/passes/scannererr:scannererr_test",
+         "@org_golang_x_tools//go/analysis/passes/sqlrowserr:sqlrowserr_test",
+         "@org_golang_x_tools//go/ast/astutil:astutil_test",
+@@ -202,7 +200,6 @@ test_suite(
+         "@org_golang_x_tools//internal/jsonrpc2_v2:jsonrpc2_v2_test",
+         "@org_golang_x_tools//internal/modindex:modindex_test",
+         "@org_golang_x_tools//internal/packagepath:packagepath_test",
+-        "@org_golang_x_tools//internal/packagestest/testdata:testdata_test",
+         "@org_golang_x_tools//internal/pkgbits:pkgbits_test",
+         "@org_golang_x_tools//internal/proxydir:proxydir_test",
+         "@org_golang_x_tools//internal/refactor:refactor_test",
+diff --git a/tests/integration/popular_repos/README.rst b/tests/integration/popular_repos/README.rst
+index f6d071ea..9787f7ce 100644
+--- a/tests/integration/popular_repos/README.rst
++++ b/tests/integration/popular_repos/README.rst
+@@ -164,12 +164,10 @@ This runs tests from the repository `golang.org/x/tools <https://golang.org/x/to
+ * @org_golang_x_tools//cmd/splitdwarf/internal/macho:macho_test
+ * @org_golang_x_tools//cover:cover_test
+ * @org_golang_x_tools//go/analysis:analysis_test
+-* @org_golang_x_tools//go/analysis/passes/directive/testdata/src/a:a_test
+ * @org_golang_x_tools//go/analysis/passes/gofix:gofix_test
+ * @org_golang_x_tools//go/analysis/passes/hostport:hostport_test
+ * @org_golang_x_tools//go/analysis/passes/modernize:modernize_test
+ * @org_golang_x_tools//go/analysis/passes/modernize/testdata/src/bloop:bloop_test
+-* @org_golang_x_tools//go/analysis/passes/modernize/testdata/src/stringsbuilder:stringsbuilder_test
+ * @org_golang_x_tools//go/analysis/passes/scannererr:scannererr_test
+ * @org_golang_x_tools//go/analysis/passes/sqlrowserr:sqlrowserr_test
+ * @org_golang_x_tools//go/ast/astutil:astutil_test
+@@ -198,7 +196,6 @@ This runs tests from the repository `golang.org/x/tools <https://golang.org/x/to
+ * @org_golang_x_tools//internal/jsonrpc2_v2:jsonrpc2_v2_test
+ * @org_golang_x_tools//internal/modindex:modindex_test
+ * @org_golang_x_tools//internal/packagepath:packagepath_test
+-* @org_golang_x_tools//internal/packagestest/testdata:testdata_test
+ * @org_golang_x_tools//internal/pkgbits:pkgbits_test
+ * @org_golang_x_tools//internal/proxydir:proxydir_test
+ * @org_golang_x_tools//internal/refactor:refactor_test
+diff --git a/tests/integration/popular_repos/popular_repos.py b/tests/integration/popular_repos/popular_repos.py
+index 275612e2..40172e51 100755
+--- a/tests/integration/popular_repos/popular_repos.py
++++ b/tests/integration/popular_repos/popular_repos.py
+@@ -117,6 +117,7 @@ POPULAR_REPOS = [
+             "go/analysis/passes/deepequalerrors:deepequalerrors_test", # requires go list
+             "go/analysis/passes/defers:defers_test", # Needs GOROOT
+             "go/analysis/passes/directive:directive_test", # Needs GOROOT
++            "go/analysis/passes/directive/testdata/src/a:a_test", # Not a real test
+             "go/analysis/passes/errorsas:errorsas_test", # requires go list and testdata
+             "go/analysis/passes/fieldalignment:fieldalignment_test", # Needs GOROOT
+             "go/analysis/passes/findcall:findcall_test", # requires build cache
+@@ -127,6 +128,7 @@ POPULAR_REPOS = [
+             "go/analysis/passes/inline:inline_test", # Needs testdata directory
+             "go/analysis/passes/loopclosure:loopclosure_test", # Needs testdata directory
+             "go/analysis/passes/lostcancel:lostcancel_test", # Needs testdata directory
++            "go/analysis/passes/modernize/testdata/src/stringsbuilder:stringsbuilder_test", # Not a real test
+             "go/analysis/passes/modernize/testdata/src/testingcontext:testingcontext_test", # Not a real test
+             "go/analysis/passes/nilfunc:nilfunc_test", # Needs testdata directory
+             "go/analysis/passes/nilness:nilness_test", # Needs testdata directory
+@@ -187,6 +189,7 @@ POPULAR_REPOS = [
+             "internal/mcp:mcp_test", # Reads resources via os.Root, which refuses to follow runfiles symlinks
+             "internal/mcp/jsonschema:jsonschema_test", # Needs testdata directory
+             "internal/packagestest:packagestest_test", # Needs go tool
++            "internal/packagestest/testdata:testdata_test", # Not a real test
+             "internal/packagestest/testdata/groups/two/primarymod/expect:expect_test",
+             "internal/pprof:pprof_test", # Needs testdata directory
+             "internal/refactor/inline:inline_test", # Needs GOROOT

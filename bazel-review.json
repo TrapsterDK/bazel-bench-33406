@@ -1,72 +1,79 @@
 [
  {
-  "name": "rules_android asset entry separators, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-asset-separators",
+  "name": "rules_go empty go_test, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "19c38bedf7b02b487a2c641f6f397a794a73e9bd",
+  "script": "rules-go-empty-test",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_android asset entry separators in an app, windows-2022",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-asset-separators-app",
+  "name": "rules_go re-exported go_sdk, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-sdk-repos",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go re-exported go_sdk, windows-2022",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-sdk-repos",
   "os": "windows-2022"
  },
  {
-  "name": "rules_android asset entry separators in an app, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-asset-separators-app",
+  "name": "rules_go stdlib package list paths, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-stdlib-list",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_android zip entry separators, windows-2022",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-zip-separators",
-  "os": "windows-2022"
+  "name": "rules_go stdlib package list paths, macos-15",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-stdlib-list",
+  "os": "macos-15"
  },
  {
-  "name": "rules_android zip entry separators, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-zip-separators",
+  "name": "rules_go stdlib path mapping with cgo, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "4c384df8f31eef6ac99e35379c84ea685c48647d",
+  "script": "rules-go-stdlib-cgo",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_android unread manifest merger log, ubuntu-24.04",
-  "repo": "bazelbuild/rules_android",
-  "base": "54e6148a580b71261a482e4812c3a14c64fdaeb1",
-  "script": "android-merger-log",
+  "name": "rules_go stdlib path mapping with cgo, macos-15",
+  "repo": "bazel-contrib/rules_go",
+  "base": "4c384df8f31eef6ac99e35379c84ea685c48647d",
+  "script": "rules-go-stdlib-cgo",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_js npm links as data, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+  "script": "rules-js-hub-links",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_flutter macro labels, ubuntu-24.04",
-  "repo": "aran/rules_flutter",
-  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
-  "script": "flutter-macro-labels",
+  "name": "rules_js shared package repositories, ubuntu-24.04",
+  "repo": "aspect-build/rules_js",
+  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
+  "script": "rules-js-share-repos",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_cuda component DLLs, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_cuda",
-  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-  "script": "cuda-component-dlls",
+  "name": "rules_scala empty scala_test, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-empty-test",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_cuda component DLLs in an app, windows-2022",
-  "repo": "bazel-contrib/rules_cuda",
-  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-  "script": "cuda-component-dlls-app",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_cuda LLVM coverage with nvcc, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_cuda",
-  "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-  "script": "cuda-llvm-coverage",
+  "name": "rules_scala strict deps by name, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+  "script": "rules-scala-strict-deps",
   "os": "ubuntu-24.04"
  }
 ]

@@ -1,0 +1,66 @@
+diff --git a/test/scala_test_without_tests/BUILD b/test/scala_test_without_tests/BUILD
+new file mode 100644
+index 00000000..1347d0c7
+--- /dev/null
++++ b/test/scala_test_without_tests/BUILD
+@@ -0,0 +1,32 @@
++load("//scala:scala.bzl", "scala_test")
++load("//test/expect_build_failure:expect_build_failure.bzl", "expect_test_failure_test", "expect_test_success_test")
++
++# Tagged "manual" because it has to fail: the suite registers no test.
++scala_test(
++    name = "no_tests",
++    srcs = ["NoTests.scala"],
++    tags = ["manual"],
++)
++
++expect_test_failure_test(
++    name = "no_tests_test",
++    bazel_args = ["--test_output=errors"],
++    expect = ["expected_no_tests.txt"],
++    target = ":no_tests",
++)
++
++scala_test(
++    name = "ignored_test",
++    srcs = ["IgnoredTest.scala"],
++)
++
++# A filter that selects no test says nothing about the target, so it passes.
++expect_test_success_test(
++    name = "filter_without_match_test",
++    bazel_args = [
++        "--test_output=errors",
++        "--test_arg=-t",
++        "--test_arg=missing",
++    ],
++    target = ":ignored_test",
++)
+diff --git a/test/scala_test_without_tests/IgnoredTest.scala b/test/scala_test_without_tests/IgnoredTest.scala
+new file mode 100644
+index 00000000..5af718c7
+--- /dev/null
++++ b/test/scala_test_without_tests/IgnoredTest.scala
+@@ -0,0 +1,5 @@
++import org.scalatest.funsuite.AnyFunSuite
++
++class IgnoredTest extends AnyFunSuite {
++  ignore("is ignored") {}
++}
+diff --git a/test/scala_test_without_tests/NoTests.scala b/test/scala_test_without_tests/NoTests.scala
+new file mode 100644
+index 00000000..47790d5b
+--- /dev/null
++++ b/test/scala_test_without_tests/NoTests.scala
+@@ -0,0 +1,3 @@
++import org.scalatest.funsuite.AnyFunSuite
++
++class NoTests extends AnyFunSuite
+diff --git a/test/scala_test_without_tests/expected_no_tests.txt b/test/scala_test_without_tests/expected_no_tests.txt
+new file mode 100644
+index 00000000..a75a40b7
+--- /dev/null
++++ b/test/scala_test_without_tests/expected_no_tests.txt
+@@ -0,0 +1 @@
++contains no tests
+\ No newline at end of file

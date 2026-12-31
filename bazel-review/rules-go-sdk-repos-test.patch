@@ -1,0 +1,93 @@
+diff --git a/tests/bcr/BUILD.bazel b/tests/bcr/BUILD.bazel
+index 381ea91d..d2e1ed2e 100644
+--- a/tests/bcr/BUILD.bazel
++++ b/tests/bcr/BUILD.bazel
+@@ -84,6 +84,15 @@ sdk_transition_test(
+     sdk_version = "1.26.7",
+ )
+ 
++# other_module, which exports the extension of this SDK, doesn't call rules_go @io_bazel_rules_go.
++sdk_transition_test(
++    name = "sdk_from_other_module_test",
++    binary = ":wrap_test",
++    extra_toolchains = ["@other_go_toolchains//:all"],
++    sdk_name = "other_module__wrap_0",
++    sdk_version = "1.26.7",
++)
++
+ go_library(
+     name = "cgonested",
+     srcs = ["cgo_nestedmod.go"],
+diff --git a/tests/bcr/MODULE.bazel b/tests/bcr/MODULE.bazel
+index c203859c..34a46e61 100644
+--- a/tests/bcr/MODULE.bazel
++++ b/tests/bcr/MODULE.bazel
+@@ -56,6 +56,9 @@ use_repo(go_sdk, "go_default_sdk")
+ # See https://github.com/bazel-contrib/rules_go/blob/master/go/toolchains.rst
+ use_repo(go_sdk, "go_host_compatible_sdk_label")
+ 
++other_go_sdk = use_extension("@other_module//:extensions.bzl", "go_sdk")
++use_repo(other_go_sdk, other_go_toolchains = "go_toolchains")
++
+ go_deps = use_extension("@gazelle//:extensions.bzl", "go_deps")
+ go_deps.module(
+     path = "google.golang.org/grpc",
+diff --git a/tests/bcr/other_module/MODULE.bazel b/tests/bcr/other_module/MODULE.bazel
+index 8d272547..a2930d9c 100644
+--- a/tests/bcr/other_module/MODULE.bazel
++++ b/tests/bcr/other_module/MODULE.bazel
+@@ -4,3 +4,9 @@ bazel_dep(name = "rules_cc", version = "0.0.17")
+ bazel_dep(name = "rules_go", version = "")
+ 
+ go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
++use_repo(go_sdk, "go_default_sdk")
++
++exported_go_sdk = use_extension("//:extensions.bzl", "go_sdk")
++exported_go_sdk.wrap(
++    root_file = "@go_default_sdk//:README.md",
++)
+diff --git a/tests/bcr/other_module/extensions.bzl b/tests/bcr/other_module/extensions.bzl
+new file mode 100644
+index 00000000..3d44c104
+--- /dev/null
++++ b/tests/bcr/other_module/extensions.bzl
+@@ -0,0 +1,3 @@
++load("@rules_go//go:extensions.bzl", _go_sdk = "go_sdk")
++
++go_sdk = _go_sdk
+diff --git a/tests/bcr/transition.bzl b/tests/bcr/transition.bzl
+index 5d9bb96b..a516ffd8 100644
+--- a/tests/bcr/transition.bzl
++++ b/tests/bcr/transition.bzl
+@@ -1,10 +1,18 @@
+-def _transition_sdk_impl(_, attr):
+-    return {"@my_rules_go//go/toolchain:sdk_version": str(attr.sdk_version)}
++def _transition_sdk_impl(settings, attr):
++    return {
++        "@my_rules_go//go/toolchain:sdk_name": attr.sdk_name,
++        "@my_rules_go//go/toolchain:sdk_version": str(attr.sdk_version),
++        "//command_line_option:extra_toolchains": settings["//command_line_option:extra_toolchains"] + attr.extra_toolchains,
++    }
+ 
+ _transition_sdk = transition(
+     implementation = _transition_sdk_impl,
+-    inputs = [],
+-    outputs = ["@my_rules_go//go/toolchain:sdk_version"],
++    inputs = ["//command_line_option:extra_toolchains"],
++    outputs = [
++        "@my_rules_go//go/toolchain:sdk_name",
++        "@my_rules_go//go/toolchain:sdk_version",
++        "//command_line_option:extra_toolchains",
++    ],
+ )
+ 
+ def _sdk_transition_impl(ctx):
+@@ -19,6 +27,8 @@ def _sdk_transition_impl(ctx):
+ sdk_transition_test = rule(
+     _sdk_transition_impl,
+     attrs = {
++        "extra_toolchains": attr.string_list(),
++        "sdk_name": attr.string(),
+         "sdk_version": attr.string(mandatory = True),
+         "binary": attr.label(
+             allow_single_file = True,

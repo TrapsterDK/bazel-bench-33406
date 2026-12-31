@@ -1,0 +1,188 @@
+diff --git a/go/private/BUILD.sdk.bazel b/go/private/BUILD.sdk.bazel
+index c0d74b77..9eddb2ec 100644
+--- a/go/private/BUILD.sdk.bazel
++++ b/go/private/BUILD.sdk.bazel
+@@ -1,4 +1,4 @@
+-load("@io_bazel_rules_go//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
++load("{rules_go}//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
+ 
+ package(default_visibility = ["//visibility:public"])
+ 
+diff --git a/go/private/bazel_toolchains.bzl b/go/private/bazel_toolchains.bzl
+index f3eea20e..0506c48a 100644
+--- a/go/private/bazel_toolchains.bzl
++++ b/go/private/bazel_toolchains.bzl
+@@ -20,7 +20,7 @@ Go rules and with them @io_bazel_rules_nogo.
+ """
+ 
+ load("@bazel_skylib//lib:selects.bzl", "selects")
+-load("//go/private:common.bzl", "GO_TOOLCHAIN")
++load("//go/private:common.bzl", "GO_TOOLCHAIN_LABEL")
+ load("//go/private:platforms.bzl", "PLATFORMS")
+ 
+ def declare_bazel_toolchains(
+@@ -146,18 +146,18 @@ def declare_bazel_toolchains(
+             continue
+ 
+         cgo_constraints = (
+-            "@io_bazel_rules_go//go/toolchain:cgo_off",
+-            "@io_bazel_rules_go//go/toolchain:cgo_on",
++            str(Label("//go/toolchain:cgo_off")),
++            str(Label("//go/toolchain:cgo_on")),
+         )
+         constraints = [c for c in p.constraints if c not in cgo_constraints]
+ 
+         native.toolchain(
+             # keep in sync with generate_toolchain_names
+             name = prefix + "go_" + p.name,
+-            toolchain_type = GO_TOOLCHAIN,
++            toolchain_type = GO_TOOLCHAIN_LABEL,
+             exec_compatible_with = [
+-                "@io_bazel_rules_go//go/toolchain:" + exec_goos,
+-                "@io_bazel_rules_go//go/toolchain:" + exec_goarch,
++                str(Label("//go/toolchain:" + exec_goos)),
++                str(Label("//go/toolchain:" + exec_goarch)),
+             ],
+             target_compatible_with = constraints,
+             target_settings = [
+diff --git a/go/private/experimental/BUILD.bootstrap.sdk.bazel b/go/private/experimental/BUILD.bootstrap.sdk.bazel
+index 60241502..27f8e6f9 100644
+--- a/go/private/experimental/BUILD.bootstrap.sdk.bazel
++++ b/go/private/experimental/BUILD.bootstrap.sdk.bazel
+@@ -1,5 +1,5 @@
+-load("@io_bazel_rules_go//go/private:experimental/bootstrap_rules.bzl", "experimental_bootstrap_go_sdk")
+-load("@io_bazel_rules_go//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
++load("{rules_go}//go/private:experimental/bootstrap_rules.bzl", "experimental_bootstrap_go_sdk")
++load("{rules_go}//go/private:sdk_build_defs.bzl", "STDLIB_SRCS_EXCLUDE", "define_sdk_repository_targets")
+ 
+ package(default_visibility = ["//visibility:public"])
+ 
+diff --git a/go/private/nogo.bzl b/go/private/nogo.bzl
+index 3baf1174..7a61d356 100644
+--- a/go/private/nogo.bzl
++++ b/go/private/nogo.bzl
+@@ -12,7 +12,7 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
+-DEFAULT_NOGO = "@io_bazel_rules_go//:default_nogo"
++DEFAULT_NOGO = str(Label("//:default_nogo"))
+ NOGO_DEFAULT_INCLUDES = ["@@//:__subpackages__"]
+ NOGO_DEFAULT_EXCLUDES = []
+ 
+diff --git a/go/private/platforms.bzl b/go/private/platforms.bzl
+index ed222e06..ab1e70f2 100644
+--- a/go/private/platforms.bzl
++++ b/go/private/platforms.bzl
+@@ -159,7 +159,7 @@ CGO_GOOS_GOARCH = {
+ 
+ def _generate_constraints(names, bazel_constraints):
+     return {
+-        name: bazel_constraints.get(name, "@io_bazel_rules_go//go/toolchain:" + name)
++        name: bazel_constraints.get(name, str(Label("//go/toolchain:" + name)))
+         for name in names
+     }
+ 
+@@ -183,7 +183,7 @@ def _generate_platforms():
+             name = goos + "_" + goarch,
+             goos = goos,
+             goarch = goarch,
+-            constraints = constraints + ["@io_bazel_rules_go//go/toolchain:cgo_off"],
++            constraints = constraints + [str(Label("//go/toolchain:cgo_off"))],
+             cgo = False,
+         ))
+         if (goos, goarch) in CGO_GOOS_GOARCH:
+@@ -204,7 +204,7 @@ def _generate_platforms():
+                 name = goos + "_" + goarch + "_cgo",
+                 goos = goos,
+                 goarch = goarch,
+-                constraints = constraints + ["@io_bazel_rules_go//go/toolchain:cgo_on"] + mingw,
++                constraints = constraints + [str(Label("//go/toolchain:cgo_on"))] + mingw,
+                 cgo = True,
+             ))
+ 
+diff --git a/go/private/sdk.bzl b/go/private/sdk.bzl
+index a63d0776..ee6f2617 100644
+--- a/go/private/sdk.bzl
++++ b/go/private/sdk.bzl
+@@ -17,6 +17,9 @@ load("//go/private:common.bzl", "executable_path")
+ load("//go/private:nogo.bzl", "go_register_nogo")
+ load("//go/private:platforms.bzl", "GOARCH_CONSTRAINTS", "GOOS_CONSTRAINTS")
+ 
++# The generated BUILD files only see the names of the module that has the extension.
++_RULES_GO = "@@" + Label("//go/private:sdk.bzl").repo_name
++
+ # The oldest Go version with which go/runfiles and coverage work. Older versions
+ # are not rejected.
+ _MIN_SUPPORTED_VERSION = (1, 23, 0)
+@@ -277,7 +280,7 @@ def go_toolchains_build_file_content(
+         fail("all lists must have the same length")
+ 
+     loads = [
+-        """load("@io_bazel_rules_go//go/private:bazel_toolchains.bzl", "declare_bazel_toolchains")""",
++        """load("{}//go/private:bazel_toolchains.bzl", "declare_bazel_toolchains")""".format(_RULES_GO),
+     ]
+     chunks = [
+         """package(default_visibility = ["//visibility:public"])""",
+@@ -571,6 +574,7 @@ def _sdk_build_file(ctx, platform, version, experiments, goroot, gofips140 = "of
+         ctx.path(sdk_build_file_override or ctx.attr._sdk_build_file),
+         executable = False,
+         substitutions = {
++            "{rules_go}": _RULES_GO,
+             "{goos}": goos,
+             "{goarch}": goarch,
+             "{exe}": ".exe" if goos == "windows" else "",
+diff --git a/go/private/sdk_build_defs.bzl b/go/private/sdk_build_defs.bzl
+index 22fd7c6e..1087e8a2 100644
+--- a/go/private/sdk_build_defs.bzl
++++ b/go/private/sdk_build_defs.bzl
+@@ -12,12 +12,12 @@
+ # See the License for the specific language governing permissions and
+ # limitations under the License.
+ 
+-load("@io_bazel_rules_go//go:def.bzl", "go_sdk")
+-load("@io_bazel_rules_go//go/private:common.bzl", "RULES_GO_STDLIB_PREFIX")
+-load("@io_bazel_rules_go//go/private:go_toolchain.bzl", "declare_go_toolchains")
+-load("@io_bazel_rules_go//go/private/rules:binary.bzl", "go_tool_binary")
+-load("@io_bazel_rules_go//go/private/rules:sdk.bzl", "package_list")
+-load("@io_bazel_rules_go//go/private/rules:transition.bzl", "non_go_reset_target")
++load("//go:def.bzl", "go_sdk")
++load("//go/private:common.bzl", "RULES_GO_STDLIB_PREFIX")
++load("//go/private:go_toolchain.bzl", "declare_go_toolchains")
++load("//go/private/rules:binary.bzl", "go_tool_binary")
++load("//go/private/rules:sdk.bzl", "package_list")
++load("//go/private/rules:transition.bzl", "non_go_reset_target")
+ 
+ STDLIB_SRCS_EXCLUDE = [
+     "src/**/*_test.go",
+@@ -68,7 +68,7 @@ def define_sdk_repository_targets(
+ 
+     go_tool_binary(
+         name = "builder",
+-        srcs = ["@io_bazel_rules_go//go/tools/builders:builder_srcs"],
++        srcs = [Label("//go/tools/builders:builder_srcs")],
+         exec_compatible_with = exec_compatible_with,
+         ldflags = "-X main.rulesGoStdlibPrefix={}".format(RULES_GO_STDLIB_PREFIX),
+         # The .exe suffix is required on Windows and harmless on other platforms.
+diff --git a/go/toolchain/toolchains.bzl b/go/toolchain/toolchains.bzl
+index b4e070cf..708c2955 100644
+--- a/go/toolchain/toolchains.bzl
++++ b/go/toolchain/toolchains.bzl
+@@ -34,7 +34,7 @@ def declare_constraints():
+     @bazel_tools//platforms:default_platform will be used most of the time).
+     """
+     for goos, constraint in GOOS_CONSTRAINTS.items():
+-        if constraint.startswith("@io_bazel_rules_go//go/toolchain:"):
++        if constraint == str(Label("//go/toolchain:" + goos)):
+             native.constraint_value(
+                 name = goos,
+                 constraint_setting = "@platforms//os:os",
+@@ -46,7 +46,7 @@ def declare_constraints():
+             )
+ 
+     for goarch, constraint in GOARCH_CONSTRAINTS.items():
+-        if constraint.startswith("@io_bazel_rules_go//go/toolchain:"):
++        if constraint == str(Label("//go/toolchain:" + goarch)):
+             native.constraint_value(
+                 name = goarch,
+                 constraint_setting = "@platforms//cpu:cpu",
