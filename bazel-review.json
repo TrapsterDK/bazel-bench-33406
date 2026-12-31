@@ -1,16 +1,37 @@
 [
  {
-  "name": "rules_js grep under pipefail, ubuntu-24.04",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-pipefail-grep",
+  "name": "rules_py extras without dependency groups, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-project-extras",
   "os": "ubuntu-24.04"
  },
  {
-  "name": "rules_js grep under pipefail, macos-15",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-pipefail-grep",
+  "name": "rules_py pytest config above the runfiles, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-pytest-config",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py pytest config above the runfiles, windows-2022",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-pytest-config",
+  "os": "windows-2022"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, ubuntu-24.04",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
   "os": "macos-15"
  }
 ]

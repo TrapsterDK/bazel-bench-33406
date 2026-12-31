@@ -1,5 +1,5 @@
 diff --git a/uv/private/pep517_whl/tests/build_helper_test.py b/uv/private/pep517_whl/tests/build_helper_test.py
-index 70e70016..8ff8d295 100644
+index 70e70016..4ab2fb6a 100644
 --- a/uv/private/pep517_whl/tests/build_helper_test.py
 +++ b/uv/private/pep517_whl/tests/build_helper_test.py
 @@ -31,6 +31,9 @@ def _make_executable(directory: str, name: str, content: str = "#!/bin/sh\n") ->
@@ -12,7 +12,7 @@ index 70e70016..8ff8d295 100644
  class ImportSafetyTest(unittest.TestCase):
      def test_main_is_exposed_not_executed(self) -> None:
          self.assertTrue(callable(build_helper.main))
-@@ -241,6 +244,60 @@ class MakeCompilerWrapperTest(unittest.TestCase):
+@@ -241,6 +244,61 @@ class MakeCompilerWrapperTest(unittest.TestCase):
              self.assertIn(build_helper._DEBUG_FLAG, content)
  
  
@@ -35,6 +35,7 @@ index 70e70016..8ff8d295 100644
 +        cases = [
 +            (["-c", "x.c"], self.MAPS + ["-c", "x.c"] + self.INCLUDE),
 +            (["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"], self.MAPS + ["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"] + self.INCLUDE),
++            (["-c", "--", "x.c"], self.MAPS + ["-c"] + self.INCLUDE + ["--", "x.c"]),
 +            (["-c", "x.s"], self.MAPS + ["-c", "x.s"]),
 +            (["-shared", "x.o"], self.MAPS + ["-shared", "x.o"]),
 +            (["gcc", "-c", "x.c"], ["gcc"] + self.MAPS + ["-c", "x.c"] + self.INCLUDE),

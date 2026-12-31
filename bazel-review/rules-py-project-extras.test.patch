@@ -12,10 +12,10 @@ index 435c5ea1..e2d36c55 100644
  include("//uv-requirements-bzl:setup.MODULE.bazel")
 diff --git a/e2e/cases/uv-project-extras/BUILD.bazel b/e2e/cases/uv-project-extras/BUILD.bazel
 new file mode 100644
-index 00000000..a08f8d69
+index 00000000..5dd9edf9
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/BUILD.bazel
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,31 @@
 +load("@pypi_uv_project_extras//:defs.bzl", "group_deps")
 +load("@pypi_uv_project_extras//:requirements.bzl", "all_requirements")
 +load("@rules_py//py:defs.bzl", "py_test")
@@ -29,6 +29,7 @@ index 00000000..a08f8d69
 +    deps = [
 +        "@pypi_uv_project_extras//colorama",
 +        "@pypi_uv_project_extras//iniconfig",
++        "@pypi_uv_project_extras//six",
 +    ],
 +)
 +
@@ -48,48 +49,56 @@ index 00000000..a08f8d69
 +]
 diff --git a/e2e/cases/uv-project-extras/__test__.py b/e2e/cases/uv-project-extras/__test__.py
 new file mode 100644
-index 00000000..68dca030
+index 00000000..6623a8b9
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/__test__.py
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,9 @@
 +"""Verify a project without dependency groups offers the packages of its extras."""
 +
 +import colorama
 +import iniconfig
++import six
 +
 +assert colorama.__file__
 +assert iniconfig.__file__
++assert six.__file__
 diff --git a/e2e/cases/uv-project-extras/group_deps_test.py b/e2e/cases/uv-project-extras/group_deps_test.py
 new file mode 100644
-index 00000000..7269c626
+index 00000000..959612c5
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/group_deps_test.py
-@@ -0,0 +1,8 @@
-+"""Verify the lists of all packages leave out those that only an extra needs."""
+@@ -0,0 +1,12 @@
++"""Verify the lists of all packages leave out what only an extra needs."""
 +
 +import importlib.util
++import sys
 +
 +import colorama
 +
 +assert colorama.__file__
 +assert importlib.util.find_spec("iniconfig") is None
++
++# The project needs six on Windows, the extra everywhere.
++assert (importlib.util.find_spec("six") is not None) == (sys.platform == "win32")
 diff --git a/e2e/cases/uv-project-extras/pyproject.toml b/e2e/cases/uv-project-extras/pyproject.toml
 new file mode 100644
-index 00000000..58525d5b
+index 00000000..683edbcc
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/pyproject.toml
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,14 @@
 +[project]
 +name = "project-extras"
 +version = "0.0.0"
 +requires-python = ">=3.11"
 +dependencies = [
 +    "colorama==0.4.6",
++    "six==1.17.0; sys_platform == 'win32'",
 +]
 +
 +[project.optional-dependencies]
 +test = [
 +    "iniconfig==2.3.0",
++    "six==1.17.0",
 +]
 diff --git a/e2e/cases/uv-project-extras/setup.MODULE.bazel b/e2e/cases/uv-project-extras/setup.MODULE.bazel
 new file mode 100644
@@ -107,10 +116,10 @@ index 00000000..1523d174
 +use_repo(uv, "pypi_uv_project_extras")
 diff --git a/e2e/cases/uv-project-extras/uv.lock b/e2e/cases/uv-project-extras/uv.lock
 new file mode 100644
-index 00000000..a5337200
+index 00000000..80f1b428
 --- /dev/null
 +++ b/e2e/cases/uv-project-extras/uv.lock
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,54 @@
 +version = 1
 +revision = 3
 +requires-python = ">=3.11"
@@ -139,24 +148,44 @@ index 00000000..a5337200
 +source = { virtual = "." }
 +dependencies = [
 +    { name = "colorama" },
++    { name = "six", marker = "sys_platform == 'win32'" },
 +]
 +
 +[package.optional-dependencies]
 +test = [
 +    { name = "iniconfig" },
++    { name = "six" },
 +]
 +
 +[package.metadata]
 +requires-dist = [
 +    { name = "colorama", specifier = "==0.4.6" },
 +    { name = "iniconfig", marker = "extra == 'test'", specifier = "==2.3.0" },
++    { name = "six", marker = "sys_platform == 'win32'", specifier = "==1.17.0" },
++    { name = "six", marker = "extra == 'test'", specifier = "==1.17.0" },
 +]
 +provides-extras = ["test"]
++
++[[package]]
++name = "six"
++version = "1.17.0"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/94/e7/b2c673351809dca68a0e064b6af791aa332cf192da575fd474ed7d6f16a2/six-1.17.0.tar.gz", hash = "sha256:ff70335d468e7eb6ec65b95b99d3a2836546063f63acc5171de367e834932a81", size = 34031, upload-time = "2024-12-04T17:35:28.174Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl", hash = "sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274", size = 11050, upload-time = "2024-12-04T17:35:26.475Z" },
++]
 diff --git a/uv/private/extension/tests/projectfile_test.bzl b/uv/private/extension/tests/projectfile_test.bzl
-index 09989efe..56cd31b0 100644
+index 09989efe..8ebfc6e6 100644
 --- a/uv/private/extension/tests/projectfile_test.bzl
 +++ b/uv/private/extension/tests/projectfile_test.bzl
-@@ -1011,6 +1011,61 @@ collect_activated_extras_conflict_no_dep_groups_test = unittest.make(
+@@ -1,5 +1,5 @@
+ load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+-load("//uv/private/extension:projectfile.bzl", "collect_activated_extras", "extract_requirement_marker_pairs")
++load("//uv/private/extension:projectfile.bzl", "collect_activated_extras", "extract_requirement_marker_pairs", "markers_without_extras")
+ 
+ # Markers as `uv lock` writes them for a project `conflict-repro` whose groups
+ # `cpu` and `cuda` conflict, each with its own torch index.
+@@ -1011,6 +1011,72 @@ collect_activated_extras_conflict_no_dep_groups_test = unittest.make(
      _collect_activated_extras_conflict_no_dep_groups_test_impl,
  )
  
@@ -169,7 +198,7 @@ index 09989efe..56cd31b0 100644
 +
 +    graph = {dep(name): {} for name in ["my_app", "member", "six", "pytest", "pluggy", "sphinx", "torch", "requests", "socks"]}
 +    graph[dep("my_app")] = {dep("six"): {"": 1}}
-+    graph[dep("my_app", "test")] = {dep("pytest"): {"sys_platform == 'linux'": 1}}
++    graph[dep("my_app", "test")] = {dep("pytest"): {"sys_platform == 'linux'": 1}, dep("six"): {"": 1}}
 +    graph[dep("my_app", "all")] = {dep("my_app"): {"": 1}, dep("my_app", "cu-124"): {"": 1}}
 +    graph[dep("my_app", "cu-124")] = {dep("torch"): {"": 1}}
 +    graph[dep("member", "docs")] = {dep("sphinx"): {"": 1}}
@@ -204,7 +233,18 @@ index 09989efe..56cd31b0 100644
 +    asserts.equals(env, {"sys_platform == 'linux'": 1}, activated_extras.get(dep("pluggy"), {}).get("my-app", {}).get(dep("pluggy")))
 +    asserts.equals(env, [dep("my_app")], list(activated_extras[dep("my_app")]["my-app"].keys()))
 +
-+    asserts.false(env, dep("pytest") in _activated({"project": project}, include_extras = False))
++    synced = _activated({"project": project}, include_extras = False)
++    asserts.false(env, dep("pytest") in synced)
++    only_extras = {name: {"my-app": []} for name in ["pluggy", "pytest", "sphinx"]}
++    asserts.equals(env, only_extras, markers_without_extras(activated_extras, synced))
++
++    # The project needs six on Windows only, the extra everywhere.
++    graph[dep("my_app")] = {dep("six"): {"sys_platform == 'win32'": 1}}
++    asserts.equals(
++        env,
++        only_extras | {"six": {"my-app": ["sys_platform == 'win32'"]}},
++        markers_without_extras(_activated({"project": project}), _activated({"project": project}, include_extras = False)),
++    )
 +
 +    activated_extras = _activated({"project": project, "dependency-groups": {"dev": []}})
 +    asserts.false(env, dep("pytest") in activated_extras)
@@ -218,7 +258,7 @@ index 09989efe..56cd31b0 100644
  def _collect_activated_extras_conflict_normalized_group_name_test_impl(ctx):
      env = unittest.begin(ctx)
  
-@@ -1103,5 +1158,6 @@ def projectfile_test_suite():
+@@ -1103,5 +1169,6 @@ def projectfile_test_suite():
          collect_activated_extras_normalized_group_name_test,
          collect_activated_extras_conflict_virtual_root_test,
          collect_activated_extras_conflict_no_dep_groups_test,

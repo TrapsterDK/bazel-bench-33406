@@ -1,5 +1,5 @@
 diff --git a/docs/uv.md b/docs/uv.md
-index a7fa6b1b..34db3a32 100644
+index a7fa6b1b..ca2d51b7 100644
 --- a/docs/uv.md
 +++ b/docs/uv.md
 @@ -112,6 +112,13 @@ group adds its own requirements to that shared base. Set
@@ -7,9 +7,9 @@ index a7fa6b1b..34db3a32 100644
  an implicit default group with the name of the project itself is created.
  
 +The implicit group also offers what the extras in `project.optional-dependencies`
-+need. `group_deps()` and `all_requirements` don't list packages that only an
-+extra needs, since `uv sync` installs extras only on request. Name such a
-+package itself, as in `@pypi//pytest`. Extras listed under `conflicts` in
++need. `group_deps()` and `all_requirements` list a package only on the platforms
++where the project needs it without its extras, since `uv sync` installs extras
++only on request. For an extra, name the package itself, as in `@pypi//pytest`. Extras listed under `conflicts` in
 +`[tool.uv]` are left out. A named group offers an extra when it lists
 +`project[extra]`.
 +
@@ -17,10 +17,19 @@ index a7fa6b1b..34db3a32 100644
  # .bazelrc
  common --@pypi//dep_group=dummy
 diff --git a/uv/private/extension/defs.bzl b/uv/private/extension/defs.bzl
-index 89b4c06a..30a04284 100644
+index 89b4c06a..a2b23a1b 100644
 --- a/uv/private/extension/defs.bzl
 +++ b/uv/private/extension/defs.bzl
-@@ -550,7 +550,29 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -70,7 +70,7 @@ load("//uv/private/whl_install:repository.bzl", "whl_install")
+ load(":graph_utils.bzl", "activate_extras", "collect_build_deps", "collect_sccs")
+ load(":lockfile.bzl", "build_marker_graph", "collect_bdists", "collect_configurations", "collect_sdists", "normalize_deps", "url_basename")
+ load(":marker_simplify.bzl", "conflict_group_extras")
+-load(":projectfile.bzl", "collate_versions_by_name", "collect_activated_extras", "extract_requirement_marker_pairs")
++load(":projectfile.bzl", "collate_versions_by_name", "collect_activated_extras", "extract_requirement_marker_pairs", "markers_without_extras")
+ 
+ # attr.string_dict cannot distinguish omission from an explicitly empty map.
+ # The empty script name is invalid, so this sentinel cannot collide with a
+@@ -550,7 +550,25 @@ def _parse_projects(module_ctx, hub_specs):
                  marker_graph,
                  package_versions,
                  include_project_dependencies = project.include_project_dependencies,
@@ -28,8 +37,9 @@ index 89b4c06a..30a04284 100644
              )
 +
 +            # `uv sync` installs extras only on request. The hub offers their
-+            # packages, but `group_deps()` doesn't list them: one without a wheel
-+            # for a platform would make every target that uses it incompatible.
++            # packages, but `group_deps()` lists only what is needed without them:
++            # one without a wheel for a platform would make every target that uses
++            # it incompatible.
 +            extra_packages = {}
 +            if "dependency-groups" not in project_data:
 +                _, synced = collect_activated_extras(
@@ -41,16 +51,11 @@ index 89b4c06a..30a04284 100644
 +                    marker_graph,
 +                    package_versions,
 +                )
-+                synced_names = {dep[1]: True for dep in synced}
-+                extra_packages = {
-+                    dep[1]: {cfg: True for cfg in configuration_names}
-+                    for dep in activated_extras
-+                    if dep[1] not in synced_names
-+                }
++                extra_packages = markers_without_extras(activated_extras, synced)
              version_activations = collate_versions_by_name(activated_extras)
  
              # SCC graph shapes:
-@@ -873,8 +895,11 @@ def _parse_projects(module_ctx, hub_specs):
+@@ -873,8 +891,11 @@ def _parse_projects(module_ctx, hub_specs):
              hub_cfg = hub_cfgs.setdefault(project.hub_name, struct(
                  configurations = {},
                  packages = {},
@@ -62,7 +67,7 @@ index 89b4c06a..30a04284 100644
              hub_cfg.testonly_packages.update(testonly_packages)
  
              for cfg in configuration_names:
-@@ -1104,6 +1129,7 @@ def _uv_impl(module_ctx):
+@@ -1104,6 +1125,7 @@ def _uv_impl(module_ctx):
              name = hub_id,
              configurations = hub_cfg.configurations,
              packages = json.encode(hub_cfg.packages),
@@ -71,7 +76,7 @@ index 89b4c06a..30a04284 100644
          )
  
 diff --git a/uv/private/extension/projectfile.bzl b/uv/private/extension/projectfile.bzl
-index 366cb5f2..46960193 100644
+index 366cb5f2..c8a419ed 100644
 --- a/uv/private/extension/projectfile.bzl
 +++ b/uv/private/extension/projectfile.bzl
 @@ -230,6 +230,35 @@ def _clause_marker(clause):
@@ -146,11 +151,60 @@ index 366cb5f2..46960193 100644
      for group_name in dep_groups:
          resolved_specs = default_specs + resolve_dependency_group_specs(dep_groups, group_name)
  
+@@ -445,3 +487,28 @@ def collate_versions_by_name(activated_extras):
+                 version_markers.update(markers)
+ 
+     return result
++
++def markers_without_extras(activated_extras, synced):
++    """Lists the packages that the extras of a project need under more markers.
++
++    Args:
++        activated_extras: What `collect_activated_extras` returns with the extras.
++        synced: What it returns without them.
++
++    Returns:
++        `{package: {configuration: [marker]}}`, with the markers under which the
++        package is needed without the extras. The list is empty for a package
++        that only an extra needs.
++    """
++    synced_versions = collate_versions_by_name(synced)
++    result = {}
++    for package, cfgs in collate_versions_by_name(activated_extras).items():
++        for cfg, versions in cfgs.items():
++            synced_markers = {
++                marker: True
++                for markers in synced_versions.get(package, {}).get(cfg, {}).values()
++                for marker in markers
++            }
++            if "" not in synced_markers and any([marker not in synced_markers for markers in versions.values() for marker in markers]):
++                result.setdefault(package, {})[cfg] = sorted(synced_markers)
++    return result
+diff --git a/uv/private/uv_hub/BUILD.bazel b/uv/private/uv_hub/BUILD.bazel
+index a36e52ba..f0fb5679 100644
+--- a/uv/private/uv_hub/BUILD.bazel
++++ b/uv/private/uv_hub/BUILD.bazel
+@@ -11,6 +11,7 @@ bzl_library(
+     srcs = ["repository.bzl"],
+     deps = [
+         "//uv/private/pprint:defs",
++        "//uv/private/uv_project:select_gen",
+     ],
+ )
+ 
 diff --git a/uv/private/uv_hub/repository.bzl b/uv/private/uv_hub/repository.bzl
-index 3e8bb675..d229c1c1 100644
+index 3e8bb675..b2272b69 100644
 --- a/uv/private/uv_hub/repository.bzl
 +++ b/uv/private/uv_hub/repository.bzl
-@@ -19,6 +19,7 @@ def _hub_impl(repository_ctx):
+@@ -3,6 +3,7 @@
+ """
+ 
+ load("//uv/private/pprint:defs.bzl", "indent", "pprint")
++load("//uv/private/uv_project:select_gen.bzl", "EMPTY_LIBRARY", "conditional_dep", "marker_interner", "write_markers")
+ 
+ def _hub_impl(repository_ctx):
+     """Generates the central hub repository that exposes resolved dependencies to the build.
+@@ -19,9 +20,24 @@ def _hub_impl(repository_ctx):
  
      # {requirement: {cfg: target}}
      packages = json.decode(repository_ctx.attr.packages)
@@ -158,50 +212,108 @@ index 3e8bb675..d229c1c1 100644
      testonly_packages = json.decode(repository_ctx.attr.testonly_packages)
      package_names = sorted(packages.keys())
  
-@@ -176,7 +177,7 @@ exports_files(
-     for name in package_names:  # sorted, so each group's label list stays sorted
-         label = "@@{}//{}:pkg".format(repository_ctx.name, name)
-         for group in packages[name]:
--            if group in deps_by_group:
-+            if group in deps_by_group and group not in extra_packages.get(name, {}):
++    # The packages `group_deps()` and `all_requirements` list. Those that an extra
++    # needs under more markers have `:pkg_without_extras` for these lists.
++    listed_groups = {
++        name: [group for group in packages[name] if extra_packages.get(name, {}).get(group) != []]
++        for name in package_names
++    }
++    listed_suffix = {
++        name: "_without_extras" if name in extra_packages else ""
++        for name in package_names
++        if listed_groups[name]
++    }
++    marker_table = {}
++    marker_fn = marker_interner(marker_table)
++
+     ################################################################################
+     # Lay down the //dep_group:BUILD.bazel file with config flags
+     #
+@@ -163,8 +179,44 @@ exports_files(
+             ),
+         )
+ 
++        if listed_suffix.get(package_name):
++            for name, empty, attr in [("pkg", "empty", testonly_attr), ("whl", "empty_whl", "")]:
++                arms = {
++                    "//dep_group:" + cfg: conditional_dep(
++                        content,
++                        ":" + name,
++                        markers,
++                        "_{}_without_extras__{}".format(name, cfg),
++                        marker_fn,
++                        "//private:" + empty,
++                        testonly = bool(attr),
++                    )
++                    for cfg, markers in extra_packages[package_name].items()
++                }
++                arms["//conditions:default"] = ":" + name
++                content.append("""
++alias(
++    name = "{name}_without_extras",{testonly}
++    actual = select({arms}),
++    visibility = ["//visibility:public"],
++)
++""".format(
++                    name = name,
++                    testonly = attr,
++                    arms = indent(pprint(arms), "    ").lstrip(),
++                ))
++
+         repository_ctx.file(package_name + "/BUILD.bazel", content = "\n".join(content))
+ 
++    if any(listed_suffix.values()):
++        write_markers(repository_ctx, marker_table)
++        repository_ctx.file("private/BUILD.bazel", EMPTY_LIBRARY + """
++filegroup(
++    name = "empty_whl",
++    visibility = ["//:__subpackages__"],
++)
++""")
++
+     ################################################################################
+     # Lay down //:defs.bzl
+ 
+@@ -173,9 +225,9 @@ exports_files(
+     # pass, rather than rescanning every package once per group. Seed every
+     # known group so a group with no packages still gets an (empty) select arm.
+     deps_by_group = {group: [] for group in sorted(repository_ctx.attr.configurations)}
+-    for name in package_names:  # sorted, so each group's label list stays sorted
+-        label = "@@{}//{}:pkg".format(repository_ctx.name, name)
+-        for group in packages[name]:
++    for name, suffix in listed_suffix.items():  # sorted, so each group's label list stays sorted
++        label = "@@{}//{}:pkg{}".format(repository_ctx.name, name, suffix)
++        for group in listed_groups[name]:
+             if group in deps_by_group:
                  deps_by_group[group].append(label)
  
-     # The emitted `_GROUP_DEPS` is a module-level select() built once at load.
-@@ -248,6 +249,11 @@ def group_deps():
-     # Lay down a requirements.bzl for compatibility with rules_python. Keep this
-     # file's surface aligned with rules_python's generated requirements.bzl; any
-     # rules_py-specific additions belong in defs.bzl instead.
-+    requirement_names = [
-+        name
-+        for name in package_names
-+        if any([group not in extra_packages.get(name, {}) for group in packages[name]])
-+    ]
-     content = []
-     content.append("""
- load("@rules_py//uv/private:normalize_name.bzl", "normalize_name")
-@@ -265,11 +271,11 @@ def requirement(name):
+@@ -264,12 +316,12 @@ def requirement(name):
+     return "@@{repo_name}//{{0}}:pkg".format(normalize_name(name))
  """.format(
          all_requirements = repr([
-             "@@{0}//{1}:pkg".format(repository_ctx.name, name)
+-            "@@{0}//{1}:pkg".format(repository_ctx.name, name)
 -            for name in package_names
-+            for name in requirement_names
++            "@@{}//{}:pkg{}".format(repository_ctx.name, name, suffix)
++            for name, suffix in listed_suffix.items()
          ]),
          all_whl_requirements_by_package = repr({
-             name: "@@{0}//{1}:whl".format(repository_ctx.name, name)
+-            name: "@@{0}//{1}:whl".format(repository_ctx.name, name)
 -            for name in package_names
-+            for name in requirement_names
++            name: "@@{}//{}:whl{}".format(repository_ctx.name, name, suffix)
++            for name, suffix in listed_suffix.items()
          }),
          repo_name = repository_ctx.name,
      ))
-@@ -323,6 +329,13 @@ uv_hub = repository_rule(
+@@ -323,6 +375,14 @@ uv_hub = repository_rule(
              JSON blob mapping packages to configurations to projects.
              """,
          ),
 +        "extra_packages": attr.string(
 +            default = "{}",
 +            doc = """
-+            JSON blob mapping packages that only extras need to the configurations
-+            of those extras. `group_deps()` and `all_requirements` leave them out.
++            JSON blob mapping packages that extras need under more markers to
++            configurations to the markers without the extras. `group_deps()` and
++            `all_requirements` list a package only under those markers.
 +            """,
 +        ),
          "testonly_packages": attr.string(default = "{}"),

@@ -6,8 +6,7 @@ NAME=rules-py-native-sdist-paths
 # two output bases, so the action runs in two directories. Prints both hashes
 # and what differs. Sets `same`.
 # The header-path patch also adds the build tools to the group of that project.
-# Without them the wheel can't be built. The tests of //uv-sdist-native-build and
-# //uv-sdist-cc-deps don't build it: the first is skipped, the second is a snapshot.
+# Without them the wheel can't be built.
 wheel=(--@pypi_uv_sdist_native_build//dep_group=uv-sdist-native-build
   -- @sdist_build__uv_sdist_native_build__python_geohash__0_8_5//:whl)
 compared=files
@@ -50,6 +49,11 @@ expect_same no 'test only'
 git apply "$patches/$NAME.fix.patch" || exit 1
 must_pass . //uv/private/pep517_whl/...
 expect_same yes 'with the fix'
-# Real native sdists.
-must_pass e2e/cases //uv-build-graph/... //uv-sdist-mpicc/... //uv-sdist-fallback/... //uv-sdist-jdk-build/...
+must_pass e2e/cases //uv-build-graph/... //uv-sdist-mpicc/... //uv-sdist-fallback/...
+if [ "$RUNNER_OS" = Linux ]; then
+  # Imports the extension. The tests set no dep_group, so without the flag they
+  # are incompatible and skipped. Naming them makes a skip an error.
+  flags+=(--@pypi_uv_sdist_native_build//dep_group=uv-sdist-native-build)
+  must_pass e2e/cases //uv-sdist-native-build:test //uv-sdist-native-build:venv_test
+fi
 finish

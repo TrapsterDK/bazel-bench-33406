@@ -1,5 +1,5 @@
 diff --git a/uv/private/pep517_whl/tools/build_helper.py b/uv/private/pep517_whl/tools/build_helper.py
-index 0076a24f..a60e9343 100644
+index 0076a24f..18aa5575 100644
 --- a/uv/private/pep517_whl/tools/build_helper.py
 +++ b/uv/private/pep517_whl/tools/build_helper.py
 @@ -26,7 +26,7 @@ import sys
@@ -11,7 +11,7 @@ index 0076a24f..a60e9343 100644
  from tempfile import TemporaryFile, gettempdir
  from urllib.parse import quote
  
-@@ -47,15 +47,30 @@ _SETUPTOOLS_BACKENDS = (
+@@ -47,15 +47,31 @@ _SETUPTOOLS_BACKENDS = (
  # to locate sibling tools and resources. Clang does so under -no-canonical-prefixes:
  # https://github.com/llvm/llvm-project/blob/llvmorg-22.1.4/clang/tools/driver/driver.cpp#L63-L78
  _DEBUG_FLAG = "-fdebug-default-version=4"
@@ -24,7 +24,8 @@ index 0076a24f..a60e9343 100644
 +    args = args[:first] + path_flags[:-1] + args[first:]
 +    # clang warns about an unused -idirafter unless it preprocesses a source.
 +    if any(arg.lower().endswith((".c", ".cc", ".cpp", ".cxx", ".c++", ".m", ".mm")) for arg in args):
-+        args += path_flags[-1:]
++        end = args.index("--") if "--" in args else len(args)
++        args[end:end] = path_flags[-1:]
 +    return args
 +"""
 +
@@ -43,7 +44,7 @@ index 0076a24f..a60e9343 100644
  """
  
  
-@@ -129,6 +144,7 @@ def _make_compiler_wrapper(
+@@ -129,6 +145,7 @@ def _make_compiler_wrapper(
      name: str,
      compiler_path: str,
      sysroot: str | None = None,
@@ -51,7 +52,7 @@ index 0076a24f..a60e9343 100644
  ) -> str:
      wrapper = path.join(tmpdir, ".rules_py_compilers", name)
      makedirs(path.dirname(wrapper), exist_ok=True)
-@@ -137,11 +153,41 @@ def _make_compiler_wrapper(
+@@ -137,11 +154,41 @@ def _make_compiler_wrapper(
              debug_flag=_DEBUG_FLAG,
              compiler_path=compiler_path,
              sysroot=sysroot,
@@ -93,7 +94,7 @@ index 0076a24f..a60e9343 100644
  _AR_LIBTOOL_WRAPPER = """#!/usr/bin/env python3
  import os
  import subprocess
-@@ -335,7 +381,8 @@ debug_flag = {debug_flag!r}
+@@ -335,7 +382,8 @@ debug_flag = {debug_flag!r}
  is_darwin = {is_darwin!r}
  static_runtime_archives = {static_runtime_archives!r}
  exe_link_flags = {exe_link_flags!r}
@@ -103,7 +104,7 @@ index 0076a24f..a60e9343 100644
  # Not a link if compiling/preprocessing (-c/-E/-S/-fsyntax-only) or if this
  # is a compiler-introspection probe ("-print-*", "--version"): appending
  # link-only flags there is noise at best.
-@@ -399,7 +446,7 @@ elif is_link and exe_link_flags:
+@@ -399,7 +447,7 @@ elif is_link and exe_link_flags:
          filtered.extend(static_runtime_archives)
  
  real = {compiler_path!r}
@@ -112,7 +113,7 @@ index 0076a24f..a60e9343 100644
  """
  
  
-@@ -411,6 +458,7 @@ def _make_cross_compiler_wrapper(
+@@ -411,6 +459,7 @@ def _make_cross_compiler_wrapper(
      is_darwin: bool = False,
      static_runtime_archives: list[str] | None = None,
      exe_link_flags: list[str] | None = None,
@@ -120,7 +121,7 @@ index 0076a24f..a60e9343 100644
  ) -> str:
      wrapper = path.join(tmpdir, ".rules_py_compilers", name)
  
-@@ -436,6 +484,7 @@ def _make_cross_compiler_wrapper(
+@@ -436,6 +485,7 @@ def _make_cross_compiler_wrapper(
              is_darwin=is_darwin,
              static_runtime_archives=list(static_runtime_archives or []),
              exe_link_flags=list(exe_link_flags or []),
@@ -128,7 +129,7 @@ index 0076a24f..a60e9343 100644
          ),
          executable=True,
      )
-@@ -902,6 +951,8 @@ def _compiler_env(
+@@ -902,6 +952,8 @@ def _compiler_env(
          cxx_path = _local_cxx_companion(env.get("CXX"), cxx_path)
  
      sysroot = _darwin_sysroot()
@@ -137,7 +138,7 @@ index 0076a24f..a60e9343 100644
      toolchain_flags = toolchain_flags or cross
  
      if toolchain_flags:
-@@ -952,11 +1003,11 @@ def _compiler_env(
+@@ -952,11 +1004,11 @@ def _compiler_env(
          runtime_rank = {"libc++.a": 0, "libc++abi.a": 1, "libunwind.a": 2}
          static_runtime.sort(key=lambda p: runtime_rank.get(path.basename(p), 3))
  
@@ -153,7 +154,7 @@ index 0076a24f..a60e9343 100644
  
      env.setdefault("CC", cc)
      env.setdefault("CXX", cxx)
-@@ -1009,7 +1060,7 @@ def _compiler_env(
+@@ -1009,7 +1061,7 @@ def _compiler_env(
      # a system mpicc exists, wrapped to keep the debug-flag stripping.
      mpicc_path = shutil.which("mpicc", path=env["PATH"])
      if mpicc_path:
