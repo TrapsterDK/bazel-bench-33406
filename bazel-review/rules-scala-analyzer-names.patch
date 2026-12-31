@@ -1,0 +1,115 @@
+diff --git a/third_party/dependency_analyzer/src/main/BUILD b/third_party/dependency_analyzer/src/main/BUILD
+index b4d4b5e2..25231036 100644
+--- a/third_party/dependency_analyzer/src/main/BUILD
++++ b/third_party/dependency_analyzer/src/main/BUILD
+@@ -18,10 +18,13 @@ scala_library_for_plugin_bootstrapping(
+             "io/bazel/rulesscala/dependencyanalyzer3/HighLevelCrawlUsedJarFinder.scala",
+         ],
+         before_2_12_13 = [
+-            "io/bazel/rulesscala/dependencyanalyzer/Reporter.scala",
++            "io/bazel/rulesscala/dependencyanalyzer/Reporter_before_2_12_13.scala",
++        ],
++        between_2_12_13_and_2_13_12 = [
++            "io/bazel/rulesscala/dependencyanalyzer/Reporter_since_2_12_13_before_2_13_12.scala",
+         ],
+-        between_2_12_13_and_3 = [
+-            "io/bazel/rulesscala/dependencyanalyzer/Reporter213.scala",
++        between_2_13_12_and_3 = [
++            "io/bazel/rulesscala/dependencyanalyzer/Reporter.scala",
+         ],
+         between_3_and_3_10 = [
+             "io/bazel/rulesscala/dependencyanalyzer3/CompilerCompat.scala",
+diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/OptionsParser.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/OptionsParser.scala
+index 6747333d..918d889f 100644
+--- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/OptionsParser.scala
++++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/OptionsParser.scala
+@@ -10,13 +10,13 @@ object OptionsParser {
+     val optionsMap = mutable.Map[String, String]()
+     options.foreach { option =>
+       option.split(":", 2) match {
+-        case Array(key) =>
+-          error(s"Argument $key missing value")
+         case Array(key, value) =>
+           if (optionsMap.contains(key)) {
+             error(s"Argument $key found multiple times")
+           }
+           optionsMap.put(key, value)
++        case _ =>
++          error(s"Argument $option missing value")
+       }
+     }
+ 
+diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter.scala
+index 307e07e2..a8164e68 100644
+--- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter.scala
++++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter.scala
+@@ -1,9 +1,20 @@
+ package io.bazel.rulesscala.dependencyanalyzer
+ 
+-import scala.tools.nsc.Global
+ import io.bazel.rulesscala.scalac.reporter.DepsTrackingReporter
+-import scala.collection.JavaConverters._
+ 
++import scala.jdk.CollectionConverters._
++import scala.tools.nsc.Global
++
++/**
++* Since Scala 2.13.12 a report also carries code actions. The reporter extends FilteringReporter, which
++* filters messages based on
++*  - settings.nowarn
++*  - settings.maxerrs / settings.maxwarns
++*  - positions (only one error at a position, no duplicate messages on a position)
++* Controlling compiler flags: -Xprompt, -Vdebug
++*
++* This class avoids filtering for AST analyzer
++*/
+ class Reporter(global: Global) {
+   def registerAstJars(usedJarPathToPositions: Map[String, Reporter.this.global.Position]): Unit = {
+     global.reporter match {
+@@ -13,10 +24,12 @@ class Reporter(global: Global) {
+   }
+ 
+   def error(pos: global.Position, message: String): Unit = {
+-    global.reporter.error(pos, message)
++    global.reporter.increment(global.reporter.ERROR)
++    global.reporter.doReport(pos, message, global.reporter.ERROR, Nil)
+   }
+ 
+   def warning(pos: global.Position, message: String): Unit = {
+-    global.reporter.warning(pos, message)
++    global.reporter.increment(global.reporter.WARNING)
++    global.reporter.doReport(pos, message, global.reporter.WARNING, Nil)
+   }
+ }
+diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter_before_2_12_13.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter_before_2_12_13.scala
+new file mode 100644
+index 00000000..307e07e2
+--- /dev/null
++++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter_before_2_12_13.scala
+@@ -0,0 +1,22 @@
++package io.bazel.rulesscala.dependencyanalyzer
++
++import scala.tools.nsc.Global
++import io.bazel.rulesscala.scalac.reporter.DepsTrackingReporter
++import scala.collection.JavaConverters._
++
++class Reporter(global: Global) {
++  def registerAstJars(usedJarPathToPositions: Map[String, Reporter.this.global.Position]): Unit = {
++    global.reporter match {
++      case r: DepsTrackingReporter => r.registerAstUsedJars(usedJarPathToPositions.keys.toSet.asJava)
++      case _ =>
++    }
++  }
++
++  def error(pos: global.Position, message: String): Unit = {
++    global.reporter.error(pos, message)
++  }
++
++  def warning(pos: global.Position, message: String): Unit = {
++    global.reporter.warning(pos, message)
++  }
++}
+diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter213.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter_since_2_12_13_before_2_13_12.scala
+similarity index 100%
+rename from third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter213.scala
+rename to third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/Reporter_since_2_12_13_before_2_13_12.scala
