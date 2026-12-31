@@ -1,6 +1,6 @@
 # All bundle changes together on Linux.
 source "$(dirname "$0")/nodraft/common.sh"
-all=(ruby-463 ruby-output-base-test ruby-output-base-fix ruby-runpath-test ruby-runpath-fix ruby-windows-logs-test ruby-windows-logs-fix)
+all=(ruby-463 ruby-output-base-test ruby-output-base-fix ruby-runpath-test ruby-runpath-fix ruby-windows-logs-merged)
 use "${all[@]}"
 cd examples/gem
 echo 4.0.7 >.ruby-version
