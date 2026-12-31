@@ -49,10 +49,10 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..93f0b437
+index 00000000..d508dcef
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,85 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
@@ -109,6 +109,13 @@ index 00000000..93f0b437
 +      SimpleCov.at_exit { SimpleCov.result.tap { system(RbConfig.ruby, 'child.rb') }.format! }
 +    RUBY
 +  end
++
++  it 'makes the report when the test sets the formatters' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
++      SimpleCov.formatters = [SimpleCov::Formatter::SimpleFormatter, SimpleCov::Formatter::LcovFormatter]
++      require_relative 'counted'
++    RUBY
++  end
 +end
 +
 +RSpec.describe 'rules_ruby_coverage.rb with forked processes', if: Process.respond_to?(:fork) do
@@ -163,34 +170,39 @@ index 00000000..d480861b
 +  cat "$coverage_dir/ruby.dat"
 +fi >"$output_file"
 diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
-index c9cc8087..5d1c5287 100644
+index c9cc8087..1e31e714 100644
 --- a/ruby/private/coverage/rules_ruby_coverage.rb
 +++ b/ruby/private/coverage/rules_ruby_coverage.rb
-@@ -16,18 +16,34 @@ if ENV['COVERAGE'] == '1'
+@@ -16,18 +16,41 @@ if ENV['COVERAGE'] == '1'
      require 'simplecov'
      require 'simplecov-lcov'
  
--    SimpleCov::Formatter::LcovFormatter.config do |config|
-+    # Processes may end at the same time. The last one to get the lock then
-+    # writes the results of all of them.
-+    class RulesRubyLcovFormatter < SimpleCov::Formatter::LcovFormatter
++    # Processes may end at the same time, so each report has all results stored
++    # so far. They become one entry, so that the next process has less to read.
++    module RulesRubyMergedReport
 +      def format(result)
-+        File.open("#{self.class.config.single_report_path}.lock", 'w') do |lock|
-+          lock.flock(File::LOCK_EX)
-+          super(SimpleCov::ResultMerger.merged_result || result)
++        merger = SimpleCov::ResultMerger
++        merger.synchronize_resultset do
++          if (merged = merger.merged_result)
++            merged.command_name = ENV['BAZEL_TARGET'] || 'ruby'
++            File.delete(merger.resultset_path)
++            merger.store_result(merged)
++          end
++          super(merged || result)
 +        end
 +      end
 +    end
 +
-+    RulesRubyLcovFormatter.config do |config|
++    # A test can also set this formatter itself, so change the class and not a subclass.
++    SimpleCov::Formatter::LcovFormatter.prepend(RulesRubyMergedReport)
+     SimpleCov::Formatter::LcovFormatter.config do |config|
        config.report_with_single_file = true
 -      config.single_report_path = ENV['COVERAGE_OUTPUT_FILE']
 +      config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), 'ruby.dat')
      end
  
--    SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
+     SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
 -    SimpleCov.command_name ENV['BAZEL_TARGET'] if ENV['BAZEL_TARGET']
-+    SimpleCov.formatter = RulesRubyLcovFormatter
 +    # SimpleCov merges the results of all processes, but only under different names.
 +    SimpleCov.command_name "#{ENV['BAZEL_TARGET'] || 'ruby'} (#{Process.pid})"
 +    # By default it ignores processes that ended more than 10 minutes ago.
@@ -205,7 +217,7 @@ index c9cc8087..5d1c5287 100644
        if RUBY_ENGINE == 'jruby'
          # JRuby resolves files to their absolute realpaths (outside the sandbox).
          # We must set root to match these realpaths.
-@@ -35,8 +51,6 @@ if ENV['COVERAGE'] == '1'
+@@ -35,8 +58,6 @@ if ENV['COVERAGE'] == '1'
          src_file_real_path = File.realpath(File.join(Dir.pwd, src_file))
          workspace_root = src_file_real_path.delete_suffix(src_file)
          root workspace_root

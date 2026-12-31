@@ -49,10 +49,10 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..93f0b437
+index 00000000..d508dcef
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,85 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
@@ -107,6 +107,13 @@ index 00000000..93f0b437
 +    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
 +      require_relative 'counted'
 +      SimpleCov.at_exit { SimpleCov.result.tap { system(RbConfig.ruby, 'child.rb') }.format! }
++    RUBY
++  end
++
++  it 'makes the report when the test sets the formatters' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
++      SimpleCov.formatters = [SimpleCov::Formatter::SimpleFormatter, SimpleCov::Formatter::LcovFormatter]
++      require_relative 'counted'
 +    RUBY
 +  end
 +end

@@ -18,6 +18,7 @@ if [[ $RUNNER_OS == macOS ]]; then
   echo 4.0.7 >.ruby-version
   must_fail 'not only 12.0' only_12
   grep -E '^ *[0-9]+ [0-9.]+$' "$log"
+  echo "RESULT macOS $(sw_vers -productVersion), SDK $(xcrun --show-sdk-version), minos without the change: $(awk '{ print $2 }' "$log.minimums" | xargs)"
   b clean
 fi
 
