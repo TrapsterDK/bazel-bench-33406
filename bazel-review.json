@@ -1,5 +1,16 @@
 [
- {"name": "bazel 33995, programs of repo rules, linux", "repo": "bazelbuild/bazel", "base": "3ca8c7446edf3cc14461321c979713208ebc91d3", "script": "perf-33995", "os": "ubuntu-24.04"},
- {"name": "bazel 34114, coverage post-processing, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "perf-34114", "os": "ubuntu-24.04"},
- {"name": "bazel 33999, sandbox trash at shutdown, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "perf-33999", "os": "ubuntu-24.04"}
+  {
+    "name": "contents cache read-only and shared entries, windows",
+    "repo": "TrapsterDK/bazel",
+    "base": "b889f8f9cef42c4dd83d2b0e3b49de6ab897b14c",
+    "script": "contents-cache-windows-vendor",
+    "os": "windows-2022"
+  },
+  {
+    "name": "contents cache read-only and shared entries, macos",
+    "repo": "TrapsterDK/bazel",
+    "base": "974c4a51666cc3ea96b8ba2b88ab396feedee956",
+    "script": "contents-cache-macos-vendor",
+    "os": "macos-15"
+  }
 ]
