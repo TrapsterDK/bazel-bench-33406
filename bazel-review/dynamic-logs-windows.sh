@@ -29,6 +29,5 @@ measure() {
 measure master-1 ""
 measure pr-33928 dynamic-logs-33928
 measure both dynamic-logs-both
-measure fix-alone dynamic-logs-fix
 measure master-2 ""
 exit $result

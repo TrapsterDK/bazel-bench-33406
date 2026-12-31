@@ -1,5 +1,5 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/dynamic/Branch.java b/src/main/java/com/google/devtools/build/lib/dynamic/Branch.java
-index cf53737..2573e7a 100644
+index cf53737aa46..2573e7ad8a7 100644
 --- a/src/main/java/com/google/devtools/build/lib/dynamic/Branch.java
 +++ b/src/main/java/com/google/devtools/build/lib/dynamic/Branch.java
 @@ -32,9 +32,9 @@ import com.google.devtools.build.lib.vfs.FileSystemUtils;
@@ -75,7 +75,7 @@ index cf53737..2573e7a 100644
            // If the current branch succeeds, there is no need to keep the other branch running.
            // If the current branch fails, cancel the other branch as well. However, that one may
 diff --git a/src/main/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategy.java b/src/main/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategy.java
-index 565ca85..be6ef2e 100644
+index 565ca85b4d7..be6ef2e4964 100644
 --- a/src/main/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategy.java
 +++ b/src/main/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategy.java
 @@ -502,7 +502,8 @@ public class DynamicSpawnStrategy implements SpawnStrategy {
@@ -124,7 +124,7 @@ index 565ca85..be6ef2e 100644
          }
        } else {
 diff --git a/src/main/java/com/google/devtools/build/lib/dynamic/LocalBranch.java b/src/main/java/com/google/devtools/build/lib/dynamic/LocalBranch.java
-index ced4168..8f05575 100644
+index ced416839f6..8f05575415a 100644
 --- a/src/main/java/com/google/devtools/build/lib/dynamic/LocalBranch.java
 +++ b/src/main/java/com/google/devtools/build/lib/dynamic/LocalBranch.java
 @@ -185,8 +185,6 @@ class LocalBranch extends Branch {
@@ -137,7 +137,7 @@ index ced4168..8f05575 100644
    }
  
 diff --git a/src/main/java/com/google/devtools/build/lib/dynamic/RemoteBranch.java b/src/main/java/com/google/devtools/build/lib/dynamic/RemoteBranch.java
-index 13e60ef..72cf24b 100644
+index 13e60ef1d03..72cf24b7bcf 100644
 --- a/src/main/java/com/google/devtools/build/lib/dynamic/RemoteBranch.java
 +++ b/src/main/java/com/google/devtools/build/lib/dynamic/RemoteBranch.java
 @@ -151,8 +151,6 @@ class RemoteBranch extends Branch {
@@ -150,7 +150,7 @@ index 13e60ef..72cf24b 100644
    }
  
 diff --git a/src/test/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategyTest.java b/src/test/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategyTest.java
-index 3acd6d1..da30504 100644
+index 3acd6d1500d..35935638e06 100644
 --- a/src/test/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategyTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/dynamic/DynamicSpawnStrategyTest.java
 @@ -56,7 +56,10 @@ import com.google.devtools.build.lib.testutil.TestThread;
@@ -164,7 +164,7 @@ index 3acd6d1..da30504 100644
  import com.google.devtools.build.lib.vfs.Path;
  import com.google.devtools.build.lib.vfs.PathFragment;
  import com.google.devtools.build.lib.vfs.Root;
-@@ -786,6 +789,116 @@ public class DynamicSpawnStrategyTest {
+@@ -786,6 +789,108 @@ public class DynamicSpawnStrategyTest {
      assertThat(remoteStrategy.succeeded()).isTrue();
    }
  
@@ -235,22 +235,17 @@ index 3acd6d1..da30504 100644
 +  public void stopConcurrentSpawnsWaitForActionLogs() throws Exception {
 +    CountDownLatch remoteMovesLogs = new CountDownLatch(1);
 +    CountDownLatch localStoppedRemote = new CountDownLatch(1);
-+    AtomicBoolean remoteLogsMoved = new AtomicBoolean(false);
 +    AtomicBoolean localWaitedForLogs = new AtomicBoolean(false);
 +    FileSystem fileSystem =
 +        new JavaIoFileSystem(DigestHashFunction.SHA256) {
 +          @Override
 +          public void renameTo(PathFragment source, PathFragment target) throws IOException {
-+            boolean isRemote = source.getBaseName().equals("stdout.REMOTE");
-+            if (isRemote) {
++            if (source.getBaseName().equals("stdout.REMOTE")) {
 +              remoteMovesLogs.countDown();
-+              // Times out if the local branch waits, as it should.
-+              Uninterruptibles.awaitUninterruptibly(localStoppedRemote, 2, TimeUnit.SECONDS);
++              localWaitedForLogs.set(
++                  !Uninterruptibles.awaitUninterruptibly(localStoppedRemote, 2, TimeUnit.SECONDS));
 +            }
 +            super.renameTo(source, target);
-+            if (isRemote) {
-+              remoteLogsMoved.set(true);
-+            }
 +          }
 +        };
 +    Path logDir = fileSystem.getPath(testRoot.asFragment());
@@ -260,10 +255,7 @@ index 3acd6d1..da30504 100644
 +        new MockSpawnStrategy(
 +            "MockLocalSpawnStrategy",
 +            (self, spawn, actionExecutionContext) -> remoteMovesLogs.await(),
-+            (self, spawn, actionExecutionContext) -> {
-+              localWaitedForLogs.set(remoteLogsMoved.get());
-+              localStoppedRemote.countDown();
-+            });
++            (self, spawn, actionExecutionContext) -> localStoppedRemote.countDown());
 +    MockSpawnStrategy remoteStrategy =
 +        new MockSpawnStrategy(
 +            "MockRemoteSpawnStrategy",
