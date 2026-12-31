@@ -1,1 +1,44 @@
-[{"name": "rules_scala scalac path mapping review round 2, linux", "repo": "bazel-contrib/rules_scala", "base": "4b574d5732b5ca55003534440967babdbf262b59", "script": "scalac-path-mapping-review2", "os": "ubuntu-24.04"}]
+[
+ {
+  "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-analyzer",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, tests, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-tests",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, minimal, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-minimal",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, reproducibility, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-reproducibility",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, sweep minimal, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-sweep-minimal",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_scala strict deps, sweep plus-one and scaladoc, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_scala",
+  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
+  "script": "rules-scala-strict-deps-sweep-plus-one",
+  "os": "ubuntu-24.04"
+ }
+]

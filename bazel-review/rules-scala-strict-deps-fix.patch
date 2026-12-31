@@ -1,5 +1,5 @@
 diff --git a/docs/dependency-tracking.md b/docs/dependency-tracking.md
-index ca87f5d0..d758cbdb 100644
+index ca87f5d0..47077b89 100644
 --- a/docs/dependency-tracking.md
 +++ b/docs/dependency-tracking.md
 @@ -111,6 +111,10 @@ buildozer 'add deps //some_package:transitive_dependency' //some_other_package:t
@@ -13,11 +13,20 @@ index ca87f5d0..d758cbdb 100644
  Note that this option only applies to scala code. Any java code, even that within `scala_library`
  and other rules_scala rules, is still controlled by the `--strict_java_deps` command-line flag.
  
+@@ -151,7 +155,7 @@ It can be daunting to turn on strict deps checking or unused dependency mode che
+ 2. Create a second scala toolchain `B` with the option of interest set to `warn` or `error`. Those who are working on enabling the flag can run with this toolchain as a command line argument to help identify issues and fix them.
+ 3. Once all issues are fixed, change `A` to have the option of interest set to `error` and delete `B`.
+ 
+-We recommend turning on strict_deps_mode first, as rule `A` might have an entry `B` in its `deps`, and `B` in turn depends on `C`. Meanwhile, the code of `A` only uses `C` but not `B`. Hence, the unused dependency checker, if on, will request that `B` be removed from `A`'s deps. But this will lead to a compile error as `A` can no longer depend on `C`. However, if strict dependency checking was on, then `A`'s deps is guaranteed to have `C` in it.
++We recommend turning on strict_deps_mode first, as rule `A` might have an entry `B` in its `deps`, and `B` in turn depends on `C`. Meanwhile, the code of `A` only uses `C` but not `B`. Hence, the unused dependency checker, if on, will request that `B` be removed from `A`'s deps. But this will lead to a compile error as `A` can no longer depend on `C`. However, if strict dependency checking was on, then `A`'s deps is guaranteed to have `C` in it. With Scala 2 and the `ast` method, this holds only if the sources of `A` name `C`.
+ 
+ ### Include/exclude filters
+ 
 diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-index 6de69068..919a37ba 100644
+index 6de69068..5603bb62 100644
 --- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
 +++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-@@ -142,4 +142,97 @@ class AstUsedJarFinder(
+@@ -142,4 +142,108 @@ class AstUsedJarFinder(
      }
      jars.toMap
    }
@@ -100,6 +109,17 @@ index 6de69068..919a37ba 100644
 +              recordSymbol(qualifier.tpe.member(selector.name.toTermName), tree.pos)
 +              recordSymbol(qualifier.tpe.member(selector.name.toTypeName), tree.pos)
 +            }
++          case template: Template =>
++            // A first parent without an original has inferred type arguments, or
++            // is the superclass that scalac inserted at the position of a trait.
++            template.parents match {
++              case (first: TypeTree) :: rest
++                  if first.original == null &&
++                    !rest.headOption.exists(_.pos.focus == first.pos.focus) =>
++                recordSymbol(first.tpe.typeSymbolDirect, first.pos)
++              case _ =>
++            }
++            super.traverse(template)
 +          case _ =>
 +            if (tree.isInstanceOf[RefTree]) {
 +              recordSymbol(tree.symbol, tree.pos)
