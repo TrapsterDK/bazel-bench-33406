@@ -24,7 +24,7 @@ index 3429e45c..64f5b126 100644
  
  ```starlark
 diff --git a/kotlin/internal/toolchains.bzl b/kotlin/internal/toolchains.bzl
-index 5099c3a1..a4d6a9e1 100644
+index 5099c3a1..22ef5eb2 100644
 --- a/kotlin/internal/toolchains.bzl
 +++ b/kotlin/internal/toolchains.bzl
 @@ -39,6 +39,7 @@ load("@rules_java//java:defs.bzl", "JavaInfo", "java_common")
@@ -35,28 +35,24 @@ index 5099c3a1..a4d6a9e1 100644
      _KT_COMPILER_REPO = "KT_COMPILER_REPO",
      _TOOLCHAIN_TYPE = "TOOLCHAIN_TYPE",
  )
-@@ -71,6 +72,11 @@ def _stdlib_providers(target, neverlink):
-         ))
-     return providers
+@@ -49,6 +50,7 @@ load(
+     "kt_javac_options",
+     "kt_kotlinc_options",
+ )
++load("//kotlin/internal/utils:utils.bzl", _utils = "utils")
  
-+def _java_toolchain_jvm_target(java_toolchain):
-+    """The bytecode level the Java toolchain compiles for, in the form `-jvm-target` takes."""
-+    level = java_toolchain.target_version or str(java_toolchain.java_runtime.version)
-+    return "1." + level if level in ["6", "8"] else level
-+
- def _kotlin_toolchain_impl(ctx):
-     compile_time_providers = [
-         provider
-@@ -92,7 +98,7 @@ def _kotlin_toolchain_impl(ctx):
+ def _stdlib_providers(target, neverlink):
+     """One JavaInfo per Java output of a stdlib target.
+@@ -92,7 +94,7 @@ def _kotlin_toolchain_impl(ctx):
          language_version = ctx.attr.language_version,
          api_version = ctx.attr.api_version,
          debug = ctx.attr.debug,
 -        jvm_target = ctx.attr.jvm_target,
-+        jvm_target = ctx.attr.jvm_target or _java_toolchain_jvm_target(ctx.toolchains[_JAVA_TOOLCHAIN_TYPE].java),
++        jvm_target = ctx.attr.jvm_target or _utils.java_toolchain_jvm_target(ctx.toolchains[_JAVA_TOOLCHAIN_TYPE].java),
          kotlinbuilder = ctx.attr.kotlinbuilder,
          builder_args = ctx.attr.builder_args,
          jdeps_merger = ctx.attr.jdeps_merger,
-@@ -306,8 +312,8 @@ _kt_toolchain = rule(
+@@ -306,8 +308,8 @@ _kt_toolchain = rule(
              cfg = "target",
          ),
          "jvm_target": attr.string(
@@ -67,7 +63,7 @@ index 5099c3a1..a4d6a9e1 100644
              values = [
                  "1.6",
                  "1.8",
-@@ -423,6 +429,7 @@ _kt_toolchain = rule(
+@@ -423,6 +425,7 @@ _kt_toolchain = rule(
      },
      implementation = _kotlin_toolchain_impl,
      provides = [platform_common.ToolchainInfo],
@@ -75,3 +71,26 @@ index 5099c3a1..a4d6a9e1 100644
  )
  
  # Evaluating the select in the context of bzl file to get its repository
+diff --git a/kotlin/internal/utils/utils.bzl b/kotlin/internal/utils/utils.bzl
+index 5a9888a6..b1181af4 100644
+--- a/kotlin/internal/utils/utils.bzl
++++ b/kotlin/internal/utils/utils.bzl
+@@ -76,9 +76,18 @@ def _javac_jvm_target_flags(jvm_target, compiler_version = None):
+             return ["--release", target_version]
+     return ["-source", target_version, "-target", target_version]
+ 
++def _java_toolchain_jvm_target(java_toolchain):
++    """The bytecode level the Java toolchain compiles for, in the form `-jvm-target` takes."""
++    runtime = java_toolchain.java_runtime
++
++    # The version is 0 when the runtime does not know it. Java 8 is then the safe default.
++    level = java_toolchain.target_version or str(runtime and runtime.version or 8)
++    return "1." + level if level in ["6", "8"] else level
++
+ utils = struct(
+     add_dicts = dicts.add,
+     init_args = _init_builder_args,
+     derive_module_name = _derive_module_name,
++    java_toolchain_jvm_target = _java_toolchain_jvm_target,
+     javac_jvm_target_flags = _javac_jvm_target_flags,
+ )

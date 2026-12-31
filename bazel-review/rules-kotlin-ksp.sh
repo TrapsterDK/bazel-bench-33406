@@ -8,12 +8,16 @@ output_flags() {
   grep -E -A 1 -e '--generated_(sources|classes)_output' ksp.aquery
 }
 
+# Bazel looks for a working linux-sandbox when its server starts.
+if [[ ${RUNNER_OS:-Linux} == Linux ]]; then
+  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+fi
+
 use ksp-test
 must_fail 'KotlinKsp2 --generated_sources_output' t "$package:kotlin_actions_path_mapped_test"
 output_flags "${mapped[@]}"
 output_flags >"$log.base"
 if [[ ${RUNNER_OS:-Linux} == Linux ]]; then
-  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
   must_fail 'FileNotFoundException: bazel-out/.*-ksp-gen' \
     b build "${mapped[@]}" --strategy=KotlinKsp2=linux-sandbox "$library"
 fi

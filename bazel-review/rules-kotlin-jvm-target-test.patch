@@ -58,3 +58,41 @@ index 52444ca0..54a764e9 100644
 +    }
 +  }
  }
+diff --git a/src/test/starlark/internal/jvm/javac_jvm_target_test.bzl b/src/test/starlark/internal/jvm/javac_jvm_target_test.bzl
+index f5f92741..f93f2561 100644
+--- a/src/test/starlark/internal/jvm/javac_jvm_target_test.bzl
++++ b/src/test/starlark/internal/jvm/javac_jvm_target_test.bzl
+@@ -1,4 +1,4 @@
+-"""Unit tests for `utils.javac_jvm_target_flags` (kotlinc jvm_target -> javac platform flags)."""
++"""Unit tests for the conversions between the kotlinc jvm_target and the Java toolchain in `utils`."""
+ 
+ load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
+ 
+@@ -42,9 +42,27 @@ def _release_selection_test_impl(ctx):
+ 
+ release_selection_test = unittest.make(_release_selection_test_impl)
+ 
++def _java_toolchain_target_test_impl(ctx):
++    env = unittest.begin(ctx)
++
++    for target_version, runtime, expected in [
++        ("17", struct(version = 21), "17"),
++        ("8", struct(version = 21), "1.8"),
++        ("", struct(version = 21), "21"),
++        ("", struct(version = 0), "1.8"),
++        ("", None, "1.8"),
++    ]:
++        java_toolchain = struct(target_version = target_version, java_runtime = runtime)
++        asserts.equals(env, expected, utils.java_toolchain_jvm_target(java_toolchain))
++
++    return unittest.end(env)
++
++java_toolchain_target_test = unittest.make(_java_toolchain_target_test_impl)
++
+ def javac_jvm_target_test_suite(name):
+     unittest.suite(
+         name,
+         normalization_test,
+         release_selection_test,
++        java_toolchain_target_test,
+     )
