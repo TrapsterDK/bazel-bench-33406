@@ -27,17 +27,21 @@ build() {
   echo "built $name in $((SECONDS - start)) s, changed files: $(git diff --name-only | tr '\n' ' ')"
 }
 
-# The number of tests that the logs of a target report.
+# The number of tests that the logs of a target from the current check report.
+# Its configuration, and so its testlogs folder, can differ from the one that bazel info prints.
 tests_run() {
-  local logs
-  logs=$(bz info -c opt bazel-testlogs 2>/dev/null | tr -d '\r')/$(echo "${1#//}" | tr : /)
-  find "$logs" -name test.log -exec grep -ahoE '^(OK \([0-9]+ test|Ran [0-9]+ test)' {} + |
+  local root target
+  root=$(bz info output_path 2>/dev/null | tr -d '\r')
+  target=$(echo "${1#//}" | tr : /)
+  find "$root"/*/testlogs/"$target" -name test.log -newer "$out/check-start" \
+    -exec grep -ahoE '^(OK \([0-9]+ test|Ran [0-9]+ test)' {} + |
     tr -dc '0-9\n' | awk '{n += $1} END {print n + 0}'
 }
 
 check() {
   local label=$1 want=$2 code=0
   shift 2
+  touch "$out/check-start"
   tests -c opt --cache_test_results=no --test_sharding_strategy=disabled "$@" > "$out/test.log" 2>&1 || code=$?
   if [ "$want" = fail ]; then
     # Exit code 3 means that the tests were built and failed.

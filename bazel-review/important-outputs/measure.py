@@ -7,6 +7,7 @@ For each binary in turn, with an empty output base each time:
 
 import argparse
 import collections
+import ctypes
 import json
 import os
 import pathlib
@@ -25,6 +26,7 @@ METRICS = {
     "wall_s": "whole command, s",
     "handler_s": f"'{HANDLER}', s",
     "compose_s": "'compose prefetches' in the handler, s",
+    "cpu_s": "CPU time of the server from its start to the end of the build, s",
 }
 
 REPO_BZL = f"""
@@ -48,6 +50,30 @@ WORKSPACE = {
     "repo.bzl": REPO_BZL,
     "BUILD.bazel": "".join(f'filegroup(name = "{n}", srcs = {SRCS})\n' for n in ("first", "second")),
 }
+
+
+def cpu_seconds(pid):
+    """The user and kernel time that a process has used so far."""
+    if sys.platform != "win32":
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
+            fields = f.read().rpartition(")")[2].split()
+        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(ctypes.c_uint64)] * 4
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    process_query_limited_information = 0x1000
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        created, exited, kernel, user = (ctypes.c_uint64() for _ in range(4))
+        if not kernel32.GetProcessTimes(handle, *map(ctypes.byref, (created, exited, kernel, user))):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return (kernel.value + user.value) / 1e7
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 class Bazel:
@@ -85,6 +111,9 @@ class Bazel:
             events = [e for e in json.load(f)["traceEvents"] if e.get("ph") == "X"]
         return wall, events, "JUST FETCHED" in log
 
+    def server_pid(self):
+        return int((self.output_base / "server" / "server.pid.txt").read_text())
+
     def files_on_disk(self):
         repos = [d for d in (self.output_base / "external").glob("*many") if d.is_dir()]
         return sum(len(files) for repo in repos for _, _, files in os.walk(repo / "f"))
@@ -121,32 +150,36 @@ def fill_cache(bazel):
     bazel.expunge()
 
 
-def measure(bazel):
-    """Runs both cases, each from the same starting state, and checks that they are what they claim to be."""
+def measure(bazel, cases):
+    """Runs the cases, each from the same starting state, and checks that they are what they claim to be."""
     results = {}
-    for case, target in CASES:
+    for case, target in cases:
         if case == "present" and bazel.files_on_disk() != FILES:
             sys.exit(f"{bazel.name}: {bazel.files_on_disk()} of {FILES} files on disk after the first build")
         wall, events, fetched = bazel.build(target)
         if fetched:
             sys.exit(f"{bazel.name} {case}: the repo didn't come from the remote cache")
         result = {"wall_s": wall, **summarize(events, target)}
-        if result["calls"] < FILES if bazel.name == "base" else result["calls"] > FILES / 100:
+        if case == "download":
+            result["cpu_s"] = cpu_seconds(bazel.server_pid())
+        if result["calls"] < FILES if bazel.name not in ("group", "dirs") else result["calls"] > FILES / 100:
             sys.exit(f"{bazel.name} {case}: unexpected number of prefetches in the handler: {result['calls']}")
         results[case] = result
     bazel.expunge()
     return results
 
 
-def print_table(results, names):
+def print_table(results, names, cases):
     pairs = [("base", name) for name in names[1:]] + ([("group", "dirs")] if "dirs" in names else [])
     print("\n| Case | Metric | " + " | ".join(names) + " | " + " | ".join(f"{b} below {a}" for a, b in pairs) + " |")
     print("| --- " * (2 + len(names) + len(pairs)) + "|")
-    for case, _ in CASES:
+    for case, _ in cases:
         runs = {name: [r[case] for r in results[name]] for name in names}
         print(f"| {case} | prefetches in the handler | "
               + " | ".join(str(statistics.median(r["calls"] for r in runs[n])) for n in names) + " |" + " |" * len(pairs))
         for key, label in METRICS.items():
+            if key not in runs[names[0]][0]:
+                continue
             values = {name: [r[key] for r in runs[name]] for name in names}
             cells = [f"{statistics.median(v):.3f} ({min(v):.3f} to {max(v):.3f})" for v in values.values()]
             for a, b in pairs:
@@ -262,12 +295,14 @@ def start_cache(worker, out):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--quick", action="store_true", help="only check that the workspace does what it should")
+    parser.add_argument("--download-only", action="store_true", help="only time the download case")
     parser.add_argument("--pairs", type=int, default=12)
     parser.add_argument("out", type=pathlib.Path)
     parser.add_argument("worker")
     parser.add_argument("sides", nargs="+", metavar="NAME=BINARY")
     args = parser.parse_args()
 
+    cases = CASES[:1] if args.download_only else CASES
     out = args.out.absolute()
     (out / "ws").mkdir(parents=True)
     for name, content in WORKSPACE.items():
@@ -277,17 +312,19 @@ def main():
         sides = [Bazel(*side.split("=", 1), out, port) for side in args.sides]
         fill_cache(sides[0])
         for side in sides:
-            measure(side)
+            measure(side, cases)
         if args.quick:
             print("the workspace works", flush=True)
             return
         results = {side.name: [] for side in sides}
         for number in range(args.pairs):
             for side in sides if number % 2 == 0 else reversed(sides):
-                result = measure(side)
+                result = measure(side, cases)
                 results[side.name].append(result)
                 print(json.dumps({"round": number + 1, "bazel": side.name, **result}), flush=True)
-        print_table(results, [side.name for side in sides])
+        print_table(results, [side.name for side in sides], cases)
+        if args.download_only:
+            return
         for side in sides:
             profile_breakdown(side)
             record(side)
