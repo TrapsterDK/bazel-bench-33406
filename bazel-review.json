@@ -1,5 +1,5 @@
 [
- {"name": "fork, aquery and cquery shell tests, linux", "repo": "devhusdk/bazel", "base": "0402535e097286a8a992f16560d521b50a05a3a5", "script": "fork-shell-tests", "os": "ubuntu-22.04"},
- {"name": "fork, repo contents cache tests, linux", "repo": "devhusdk/bazel", "base": "0402535e097286a8a992f16560d521b50a05a3a5", "script": "fork-python-tests", "os": "ubuntu-22.04"},
- {"name": "fork, repo contents cache and worker tests, windows", "repo": "devhusdk/bazel", "base": "0402535e097286a8a992f16560d521b50a05a3a5", "script": "fork-windows-tests", "os": "windows-2022"}
+ {"name": "contents cache free space, windows", "repo": "TrapsterDK/bazel", "base": "82ce7f763f9fe3163114cf006b8963b318bd3de7", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
+ {"name": "contents cache free space, macos", "repo": "TrapsterDK/bazel", "base": "55ce766dfdf20dbfe9ce8c86982d2278028c5048", "script": "contents-cache-macos-vendor", "os": "macos-15"},
+ {"name": "contents cache free space, linux", "repo": "TrapsterDK/bazel", "base": "55ce766dfdf20dbfe9ce8c86982d2278028c5048", "script": "contents-cache-linux", "os": "ubuntu-22.04"}
 ]
