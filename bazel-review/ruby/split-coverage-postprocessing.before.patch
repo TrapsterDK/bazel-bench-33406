@@ -49,10 +49,10 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..79d8ac57
+index 00000000..7cfe9cb4
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,184 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
@@ -166,6 +166,26 @@ index 00000000..79d8ac57
 +    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
 +      system({ 'COVERAGE_DIR' => Dir.mkdir('earlier') && 'earlier' }, RbConfig.ruby, 'child.rb')
 +      require_relative 'counted'
++    RUBY
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb without stored results' do
++  include CoverageHelper
++
++  it 'reports a result that the test makes at exit' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
++      require_relative 'counted'
++      SimpleCov.at_exit do
++        SimpleCov::Result.new(Coverage.result.select { |file, _| file.end_with?('counted.rb') }).format!
++      end
++    RUBY
++  end
++
++  it 'reports a result that the test makes before it ends' do
++    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
++      require_relative 'counted'
++      SimpleCov::Result.new(Coverage.peek_result).format!
 +    RUBY
 +  end
 +end
