@@ -1,0 +1,58 @@
+diff --git a/.gitattributes b/.gitattributes
+new file mode 100644
+index 0000000..0854190
+--- /dev/null
++++ b/.gitattributes
+@@ -0,0 +1,6 @@
++# cmd.exe searches a batch file for a label from the current position on, in
++# steps of 512 bytes that only a CRLF line ending restarts. With LF endings the
++# `:rlocation` in the middle of a `call :rlocation` line is taken for the label
++# if it is at such a step, which depends on the length of the paths in the file.
++*.bat text eol=crlf
++*.bat.tpl text eol=crlf
+diff --git a/dotnet/private/tests/launcher_line_endings/BUILD.bazel b/dotnet/private/tests/launcher_line_endings/BUILD.bazel
+new file mode 100644
+index 0000000..c028642
+--- /dev/null
++++ b/dotnet/private/tests/launcher_line_endings/BUILD.bazel
+@@ -0,0 +1,18 @@
++load("@rules_shell//shell:sh_test.bzl", "sh_test")
++
++_BATCH_FILES = [
++    "//dotnet/private:compiler_wrapper.bat",
++    "//dotnet/private:devserver.bat.tpl",
++    "//dotnet/private:launcher.bat.tpl",
++    "//dotnet/private:launcher_netfx.bat.tpl",
++    "//dotnet/private:nuget_push.bat.tpl",
++    "//dotnet/private:tool_launcher.bat.tpl",
++]
++
++sh_test(
++    name = "launcher_line_endings_test",
++    size = "small",
++    srcs = ["launcher_line_endings_test.sh"],
++    args = ["$(rootpath {})".format(file) for file in _BATCH_FILES],
++    data = _BATCH_FILES,
++)
+diff --git a/dotnet/private/tests/launcher_line_endings/launcher_line_endings_test.sh b/dotnet/private/tests/launcher_line_endings/launcher_line_endings_test.sh
+new file mode 100755
+index 0000000..45139d0
+--- /dev/null
++++ b/dotnet/private/tests/launcher_line_endings/launcher_line_endings_test.sh
+@@ -0,0 +1,16 @@
++#!/usr/bin/env bash
++# cmd.exe can jump to the wrong line in a batch file with LF line endings, see
++# .gitattributes.
++
++set -euo pipefail
++
++status=0
++for file in "$@"; do
++    lines=$(tr -cd '\n' <"$file" | wc -c)
++    crlf=$(tr '\r\n' '\001\002' <"$file" | grep -ao $'\001\002' | wc -l || true)
++    if ((lines == 0 || lines != crlf)); then
++        echo "FAILED: $file: $((lines - crlf)) of $lines lines do not end in CRLF"
++        status=1
++    fi
++done
++exit "$status"
