@@ -11,8 +11,68 @@ index 31ae160..9fb45d0 100644
  			gc.rulesGoRepoName = name
  		}
  
+diff --git a/language/proto/BUILD.bazel b/language/proto/BUILD.bazel
+index 54d0875..a2ef55a 100644
+--- a/language/proto/BUILD.bazel
++++ b/language/proto/BUILD.bazel
+@@ -53,6 +53,7 @@ go_library(
+     visibility = ["//visibility:public"],
+     deps = [
+         "//config",
++        "//internal/module",
+         "//label",
+         "//v2/compat",
+         "//v2/config",
+diff --git a/language/proto/config.go b/language/proto/config.go
+index fd3328d..8a2c3ca 100644
+--- a/language/proto/config.go
++++ b/language/proto/config.go
+@@ -26,6 +26,7 @@ import (
+ 	"github.com/bazel-contrib/bazel-gazelle/v2/config"
+ 	"github.com/bazel-contrib/bazel-gazelle/v2/pathtools"
+ 	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
++	"github.com/bazelbuild/bazel-gazelle/internal/module"
+ )
+ 
+ // ProtoConfig contains configuration values related to protos.
+@@ -63,6 +64,11 @@ type ProtoConfig struct {
+ 	// protoSearch is a list of rules for transforming import strings into
+ 	// repo-root-relative directory paths where the proto might be found.
+ 	protoSearch []protoSearch
++
++	// rulesGoRepoName is the name of rules_go in the MODULE.bazel file. In a
++	// fetched Go module, config.Config.ModuleToApparentName leaves it out, but the
++	// checked-in build files use it.
++	rulesGoRepoName string
+ }
+ 
+ // GetProtoConfig returns the proto language configuration. If the proto
+@@ -208,6 +214,11 @@ func (*protoLang) RegisterFlags(fs *flag.FlagSet, cmd string, c *config.Config)
+ }
+ 
+ func (*protoLang) CheckFlags(fs *flag.FlagSet, c *config.Config) error {
++	moduleToApparentName, err := module.ExtractModuleToApparentNameMapping(c.RepoRoot)
++	if err != nil {
++		return fmt.Errorf("failed to parse MODULE.bazel: %v", err)
++	}
++	GetProtoConfig(c).rulesGoRepoName = moduleToApparentName("rules_go")
+ 	return nil
+ }
+ 
+@@ -289,7 +300,10 @@ func inferProtoMode(c *config.Config, rel string, f *rule.File) {
+ 	}
+ 	mode := DefaultMode
+ 	// Resolve the rules_go module name to check if go_proto_library is loaded from foreign rules
+-	rulesGo := c.ModuleToApparentName("rules_go")
++	rulesGo := pc.rulesGoRepoName
++	if rulesGo == "" {
++		rulesGo = c.ModuleToApparentName("rules_go")
++	}
+ 	if rulesGo == "" {
+ 		rulesGo = "io_bazel_rules_go"
+ 	}
 diff --git a/v2/config/config.go b/v2/config/config.go
-index e4a844e..f958d97 100644
+index e4a844e..c82c589 100644
 --- a/v2/config/config.go
 +++ b/v2/config/config.go
 @@ -257,10 +257,25 @@ func (cc *CommonConfigurer) CheckFlags(fs *flag.FlagSet, c *Config) error {
@@ -26,8 +86,8 @@ index e4a844e..f958d97 100644
  	}
 +	c.ModuleToApparentName = moduleToApparentName
 +	if f := fs.Lookup("go_repository_mode"); f != nil && f.Value.String() == "true" {
-+		// Bazel ignores the MODULE.bazel file of a fetched Go module, so the names in
-+		// it are not visible. They only tell which old rules_proto loads to migrate.
++		// Bazel ignores the MODULE.bazel file of a fetched Go module, so don't write the
++		// names in it. The one of rules_proto is only used to find old loads.
 +		c.ModuleToApparentName = func(moduleName string) string {
 +			name := moduleToApparentName(moduleName)
 +			switch {

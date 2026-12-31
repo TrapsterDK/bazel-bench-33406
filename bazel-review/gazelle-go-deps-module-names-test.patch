@@ -1,8 +1,8 @@
 diff --git a/cmd/gazelle/integration_test.go b/cmd/gazelle/integration_test.go
-index af30dc6..92c70c8 100644
+index af30dc6..f510182 100644
 --- a/cmd/gazelle/integration_test.go
 +++ b/cmd/gazelle/integration_test.go
-@@ -1880,6 +1880,145 @@ go_library(
+@@ -1880,6 +1880,190 @@ go_library(
  	})
  }
  
@@ -10,6 +10,33 @@ index af30dc6..92c70c8 100644
 +// repository names in the MODULE.bazel file of a fetched Go module. Bazel
 +// ignores that file, so they are not visible.
 +func TestGoRepositoryModeModuleFileNames(t *testing.T) {
++	// The user can make @my_rules_go visible with inject_repo, so rules that are
++	// loaded from it must be kept.
++	const checkedIn = `
++load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
++load("@my_rules_go//go:def.bzl", "go_library")
++load("@my_rules_go//proto:def.bzl", "go_proto_library")
++
++proto_library(
++    name = "foo_proto",
++    srcs = ["foo.proto"],
++    visibility = ["//visibility:public"],
++)
++
++go_proto_library(
++    name = "foo_go_proto",
++    importpath = "example.com/foo/checked_in",
++    proto = ":foo_proto",
++    visibility = ["//visibility:public"],
++)
++
++go_library(
++    name = "checked_in",
++    embed = [":foo_go_proto"],
++    importpath = "example.com/foo/checked_in",
++    visibility = ["//visibility:public"],
++)
++`
 +	dir, cleanup := testtools.CreateFiles(t, []testtools.FileSpec{
 +		{
 +			Path: "config/WORKSPACE",
@@ -55,6 +82,21 @@ index af30dc6..92c70c8 100644
 +
 +import "google/protobuf/any.proto";
 +`,
++		}, {
++			Path: "foo/checked_in/foo.proto",
++			Content: `
++syntax = "proto3";
++
++package foo;
++
++option go_package = "example.com/foo/checked_in";
++`,
++		}, {
++			Path:    "foo/checked_in/foo.pb.go",
++			Content: "package checked_in",
++		}, {
++			Path:    "foo/checked_in/BUILD.bazel",
++			Content: checkedIn,
 +		}, {
 +			Path: "foo/old/BUILD.bazel",
 +			Content: `
@@ -131,6 +173,9 @@ index af30dc6..92c70c8 100644
 +    visibility = ["//visibility:public"],
 +)
 +`,
++		}, {
++			Path:    "checked_in/BUILD.bazel",
++			Content: checkedIn,
 +		}, {
 +			Path: "old/BUILD.bazel",
 +			Content: `
