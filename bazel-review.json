@@ -1,3 +1,4 @@
 [
- {"name": "hard link limit, typed error on 72db11e81b8, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "hardlink-limit-windows", "os": "windows-2022"}
+ {"name": "delete a hard link of a running program, windows-2022", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "running-exe-links-probe", "os": "windows-2022"},
+ {"name": "delete a hard link of a running program, windows-2025", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "running-exe-links-probe", "os": "windows-2025"}
 ]
