@@ -1,79 +1,8 @@
 [
- {
-  "name": "rules_js coverage of real paths, ubuntu-24.04",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-coverage-real-paths",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_js coverage of real paths, macos-15",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-coverage-real-paths",
-  "os": "macos-15"
- },
- {
-  "name": "rules_js coverage of real paths, windows-2022",
-  "repo": "aspect-build/rules_js",
-  "base": "546b4dd6b2454c23382d7d8265e4991a3ae9382f",
-  "script": "js-coverage-real-paths",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_jest coverage of aliases and package names, windows-2022",
-  "repo": "aspect-build/rules_jest",
-  "base": "0ef5e3c29bdc22c9dc6c1a82ef8e2b0d769a0c3d",
-  "script": "jest-coverage-alias-imports",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_zig reproducible Windows binaries, ubuntu-24.04",
-  "repo": "hermeticbuild/rules_zig",
-  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
-  "script": "zig-windows-reproducible",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_zig reproducible Windows binaries, macos-15",
-  "repo": "hermeticbuild/rules_zig",
-  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
-  "script": "zig-windows-reproducible",
-  "os": "macos-15"
- },
- {
-  "name": "rules_zig reproducible Windows binaries, windows-2022",
-  "repo": "hermeticbuild/rules_zig",
-  "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
-  "script": "zig-windows-reproducible",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_oci image without a base on Windows, windows-2022",
-  "repo": "bazel-contrib/rules_oci",
-  "base": "35ddf5c9e6e889dcae35d6d410a106d82ef2e095",
-  "script": "oci-windows-scratch-image",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_perl tests that run no tests, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_perl",
-  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
-  "script": "perl-empty-test-fails",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_perl tests that run no tests, macos-15",
-  "repo": "bazel-contrib/rules_perl",
-  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
-  "script": "perl-empty-test-fails",
-  "os": "macos-15"
- },
- {
-  "name": "rules_perl tests that run no tests, windows-2022",
-  "repo": "bazel-contrib/rules_perl",
-  "base": "3581be303e95369b54e8647d41d3d32d9c71ab35",
-  "script": "perl-empty-test-fails",
-  "os": "windows-2022"
- }
+  {"name": "rules_ruby launcher without a manifest, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher", "os": "windows-2022"},
+  {"name": "rules_ruby file names of the archive, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-file-names", "os": "ubuntu-24.04"},
+  {"name": "rules_ruby file names of the archive, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-file-names", "os": "windows-2022"},
+  {"name": "rules_ruby split coverage, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-coverage", "os": "windows-2022"},
+  {"name": "rules_ruby platform of native gems, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "ubuntu-24.04"},
+  {"name": "rules_ruby platform of native gems, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-native-gems", "os": "windows-2022"}
 ]
