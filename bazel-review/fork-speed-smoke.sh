@@ -9,7 +9,7 @@ curl -fsSL -o "$out/bazel-remote" \
   https://github.com/buchgr/bazel-remote/releases/download/v2.6.4/bazel-remote-2.6.4-linux-amd64
 echo "6a6b64666c2238ec6b49b7b29f5e41e4149de09417a0028897c9bffe40376876  $out/bazel-remote" | sha256sum -c
 # Takes the flags of the remote worker that the Windows row uses.
-cat > "$out/worker" <<'EOF'
+cat > "$out/worker.sh" <<'EOF'
 #!/usr/bin/env bash
 for arg; do
   case $arg in
@@ -19,6 +19,6 @@ for arg; do
 done
 exec "$(dirname "$0")/bazel-remote" --dir "$cas" --max_size 5 --grpc_address "localhost:$port" --http_address localhost:0
 EOF
-chmod +x "$out"/{fork.exe,rc5.exe,bazel-remote,worker}
-python3 "$P/fork-windows-speed.py" "$out" "$out/worker" 1 2>&1 | sed 's/^RESULT/SMOKE/'
+chmod +x "$out"/{fork.exe,rc5.exe,bazel-remote,worker.sh}
+python3 "$P/fork-windows-speed.py" "$out" "$out/worker.sh" 1 2>&1 | sed 's/^RESULT/SMOKE/'
 echo "done after $SECONDS s"
