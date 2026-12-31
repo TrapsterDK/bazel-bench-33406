@@ -64,7 +64,7 @@ app_with() {
 for v in v0.12.5 v0.15.3; do
   app_with $v
   [ "$code" != 0 ] || { echo "ERROR: $v builds without the fix"; exit 1; }
-  grep -q "org_golang_google_genproto" "$app/run.log" || { echo "ERROR: failed for another reason"; exit 1; }
+  grep -Eq "org_golang_google_genproto([^_[:alnum:]]|$)" "$app/run.log" || { echo "ERROR: failed for another reason"; exit 1; }
   echo "RESULT base: cel-go $v fails"
 done
 app_with v0.30.0
@@ -75,7 +75,7 @@ git apply "$patches/gazelle-cel-go.patch"
 for v in v0.12.5 v0.15.3 v0.16.0 v0.30.0; do
   app_with $v
   grep -q "cel says true" "$app/run.log" || { echo "ERROR: $v fails with the fix"; exit 1; }
-  echo "RESULT fix: cel-go $v builds and runs"
+  echo "RESULT fix: cel-go $v builds and runs with cel and ext"
 done
 cd tests/bcr/go_mod
 bazel test $opts --test_output=errors //...

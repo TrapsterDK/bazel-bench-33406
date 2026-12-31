@@ -1,16 +1,58 @@
 [
   {
-    "name": "dotnet-launcher-line-endings Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-line-endings",
+    "name": "rules_scala double dash options, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "b8c93730e2c9841fdafe43d67248fa5ada336792",
+    "script": "rules-scala-double-dash",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_go driver binaries, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_go",
+    "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+    "script": "rules-go-driver-binaries",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "gazelle tests without symlinks, windows-2022",
+    "repo": "bazel-contrib/bazel-gazelle",
+    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+    "script": "gazelle-no-symlinks",
     "os": "windows-2022"
   },
   {
-    "name": "dotnet-launcher-runfiles Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-runfiles",
-    "os": "windows-2022"
+    "name": "gazelle cel-go build files, ubuntu-24.04",
+    "repo": "bazel-contrib/bazel-gazelle",
+    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+    "script": "gazelle-cel-go",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_flutter runner constraint, ubuntu-24.04",
+    "repo": "aran/rules_flutter",
+    "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+    "script": "rules-flutter-runner-compat",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_flutter runner constraint, macos-15",
+    "repo": "aran/rules_flutter",
+    "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+    "script": "rules-flutter-runner-compat",
+    "os": "macos-15"
+  },
+  {
+    "name": "libexpat 2.11.0, ubuntu-24.04",
+    "repo": "bazelbuild/bazel-central-registry",
+    "base": "662556e2c79dc8251d65061e56ed11a22fa74c81",
+    "script": "bcr-libexpat",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "libexpat 2.11.0, macos-15",
+    "repo": "bazelbuild/bazel-central-registry",
+    "base": "662556e2c79dc8251d65061e56ed11a22fa74c81",
+    "script": "bcr-libexpat",
+    "os": "macos-15"
   }
 ]

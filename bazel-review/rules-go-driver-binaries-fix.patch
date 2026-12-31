@@ -1,7 +1,182 @@
+diff --git a/go/tools/gopackagesdriver/BUILD.bazel b/go/tools/gopackagesdriver/BUILD.bazel
+index 5ee71d93..75a15a86 100644
+--- a/go/tools/gopackagesdriver/BUILD.bazel
++++ b/go/tools/gopackagesdriver/BUILD.bazel
+@@ -1,4 +1,4 @@
+-load("//go:def.bzl", "go_binary", "go_library")
++load("//go:def.bzl", "go_binary", "go_library", "go_test")
+ load("//go/private:common.bzl", "RULES_GO_REPO_NAME")
+ load("//go/tools/bazel_testing:def.bzl", "go_bazel_test")
+ 
+@@ -33,6 +33,13 @@ go_binary(
+     },
+ )
+ 
++go_test(
++    name = "bazel_test",
++    size = "small",
++    srcs = ["bazel_test.go"],
++    embed = [":gopackagesdriver_lib"],
++)
++
+ go_bazel_test(
+     name = "gopackagesdriver_test",
+     size = "enormous",
+diff --git a/go/tools/gopackagesdriver/bazel.go b/go/tools/gopackagesdriver/bazel.go
+index 1642ad87..5ca67ac5 100644
+--- a/go/tools/gopackagesdriver/bazel.go
++++ b/go/tools/gopackagesdriver/bazel.go
+@@ -45,14 +45,33 @@ type Bazel struct {
+ 	info                  map[string]string
+ }
+ 
+-// Minimal BEP structs to access the build outputs
+-type BEPNamedSet struct {
++type bepFileSetID struct {
++	ID string `json:"id"`
++}
++
++// Minimal BEP struct to access the build outputs
++type bepEvent struct {
++	ID struct {
++		NamedSet        *bepFileSetID        `json:"namedSet"`
++		Configuration   *struct{ ID string } `json:"configuration"`
++		TargetCompleted *struct {
++			Configuration struct{ ID string } `json:"configuration"`
++		} `json:"targetCompleted"`
++	} `json:"id"`
+ 	NamedSetOfFiles *struct {
+ 		Files []struct {
+-			Name string `json:"name"`
+-			URI  string `json:"uri"`
++			URI string `json:"uri"`
+ 		} `json:"files"`
++		FileSets []bepFileSetID `json:"fileSets"`
+ 	} `json:"namedSetOfFiles"`
++	Configuration *struct {
++		Mnemonic string `json:"mnemonic"`
++	} `json:"configuration"`
++	Completed *struct {
++		OutputGroup []struct {
++			FileSets []bepFileSetID `json:"fileSets"`
++		} `json:"outputGroup"`
++	} `json:"completed"`
+ }
+ 
+ func NewBazel(ctx context.Context, bazelBin, workspaceRoot string, buildWorkingDirectory string, bazelCommonFlags []string, bazelStartupFlags []string) (*Bazel, error) {
+@@ -129,26 +148,90 @@ func (b *Bazel) Build(ctx context.Context, args ...string) ([]string, error) {
+ 		return nil, fmt.Errorf("bazel build failed: %w", err)
+ 	}
+ 
+-	files := make([]string, 0)
+-	decoder := json.NewDecoder(jsonFile)
++	files, err := outputFiles(jsonFile)
++	if err != nil {
++		return nil, fmt.Errorf("unable to read %s: %w", jsonFile.Name(), err)
++	}
++	return files, nil
++}
++
++// outputFiles returns the files a build event stream reports. A target such as
++// a go_binary with goos set changes its configuration, and so the files of its
++// dependencies. The files of targets that don't come last: PackageRegistry
++// keeps the last package with an ID.
++func outputFiles(bep io.Reader) ([]string, error) {
++	type fileSet struct {
++		id       string
++		files    []string
++		children []bepFileSetID
++	}
++	type completion struct {
++		configuration string
++		fileSets      []bepFileSetID
++	}
++	var fileSets []fileSet
++	var completions []completion
++	mnemonics := map[string]string{}
++
++	decoder := json.NewDecoder(bep)
+ 	for decoder.More() {
+-		var namedSet BEPNamedSet
+-		if err := decoder.Decode(&namedSet); err != nil {
+-			return nil, fmt.Errorf("unable to decode %s: %w", jsonFile.Name(), err)
++		var event bepEvent
++		if err := decoder.Decode(&event); err != nil {
++			return nil, fmt.Errorf("unable to decode build event: %w", err)
+ 		}
+ 
+-		if namedSet.NamedSetOfFiles != nil {
+-			for _, f := range namedSet.NamedSetOfFiles.Files {
++		switch {
++		case event.NamedSetOfFiles != nil && event.ID.NamedSet != nil:
++			set := fileSet{id: event.ID.NamedSet.ID, children: event.NamedSetOfFiles.FileSets}
++			for _, f := range event.NamedSetOfFiles.Files {
+ 				fileUrl, err := url.Parse(f.URI)
+ 				if err != nil {
+ 					return nil, fmt.Errorf("unable to parse file URI: %w", err)
+ 				}
+-				files = append(files, filepath.FromSlash(fileUrl.Path))
++				set.files = append(set.files, filepath.FromSlash(fileUrl.Path))
++			}
++			fileSets = append(fileSets, set)
++		case event.Configuration != nil && event.ID.Configuration != nil:
++			mnemonics[event.ID.Configuration.ID] = event.Configuration.Mnemonic
++		case event.Completed != nil && event.ID.TargetCompleted != nil:
++			c := completion{configuration: event.ID.TargetCompleted.Configuration.ID}
++			for _, group := range event.Completed.OutputGroup {
++				c.fileSets = append(c.fileSets, group.FileSets...)
+ 			}
++			completions = append(completions, c)
+ 		}
+ 	}
+ 
+-	return files, nil
++	children := map[string][]bepFileSetID{}
++	for _, set := range fileSets {
++		children[set.id] = set.children
++	}
++	untransitioned := map[string]bool{}
++	var mark func(sets []bepFileSetID)
++	mark = func(sets []bepFileSetID) {
++		for _, set := range sets {
++			if !untransitioned[set.ID] {
++				untransitioned[set.ID] = true
++				mark(children[set.ID])
++			}
++		}
++	}
++	for _, c := range completions {
++		// Bazel marks the output directory of a transitioned configuration with "ST-<hash>".
++		if !strings.Contains(mnemonics[c.configuration], "-ST-") {
++			mark(c.fileSets)
++		}
++	}
++
++	var first, last []string
++	for _, set := range fileSets {
++		if untransitioned[set.id] {
++			last = append(last, set.files...)
++		} else {
++			first = append(first, set.files...)
++		}
++	}
++	return append(first, last...), nil
+ }
+ 
+ var newlineRe = regexp.MustCompile(`\r?\n`)
 diff --git a/go/tools/gopackagesdriver/bazel_json_builder.go b/go/tools/gopackagesdriver/bazel_json_builder.go
-index 40ce433f..2588506e 100644
+index 40ce433f..85d45e6b 100644
 --- a/go/tools/gopackagesdriver/bazel_json_builder.go
 +++ b/go/tools/gopackagesdriver/bazel_json_builder.go
+@@ -37,7 +37,7 @@ type BazelJSONBuilder struct {
+ 
+ var RulesGoStdlibLabel = rulesGoRepositoryName + "//:stdlib"
+ 
+-var _defaultKinds = []string{"go_library", "go_test", "go_binary"}
++var _defaultKinds = []string{"go_library", "go_test", "go_binary", "go_non_executable_binary"}
+ 
+ var externalRe = regexp.MustCompile(".*\\/external\\/([^\\/]+)(\\/(.*))?\\/([^\\/]+.go)")
+ 
 @@ -96,7 +96,17 @@ func (b *BazelJSONBuilder) localQuery(request string) string {
  		request = fmt.Sprintf("%s:*", request)
  	}
@@ -10,11 +185,11 @@ index 40ce433f..2588506e 100644
 +	return b.packagesAmong(request)
 +}
 +
-+// packagesAmong selects the targets that are a package of their own. A go_binary
-+// is one only if it has sources: without them it is the main package it embeds.
++// packagesAmong selects the targets that are a package of their own. A binary is
++// one only if it has sources: without them it is the main package it embeds.
 +func (b *BazelJSONBuilder) packagesAmong(targets string) string {
 +	return fmt.Sprintf(
-+		`(kind("^(%s) rule$", %s) union attr("srcs", ":", kind("^go_binary rule$", %s)))`,
++		`(kind("^(%s) rule$", %s) union attr("srcs", ":", kind("^go_(non_executable_)?binary rule$", %s)))`,
 +		b.getKind(),
 +		targets,
 +		targets)
@@ -34,3 +209,50 @@ index 40ce433f..2588506e 100644
  }
  
  func (b *BazelJSONBuilder) queryFromRequests(requests ...string) string {
+diff --git a/go/tools/gopackagesdriver/bazel_test.go b/go/tools/gopackagesdriver/bazel_test.go
+new file mode 100644
+index 00000000..67aec241
+--- /dev/null
++++ b/go/tools/gopackagesdriver/bazel_test.go
+@@ -0,0 +1,41 @@
++package main
++
++import (
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++)
++
++func TestOutputFilesOfTransitionedTargetsComeFirst(t *testing.T) {
++	const host = `
++{"id":{"configuration":{"id":"host"}},"configuration":{"mnemonic":"k8-fastbuild"}}
++{"id":{"namedSet":{"id":"0"}},"namedSetOfFiles":{"files":[{"uri":"file:///host/dep.pkg.json"}]}}
++{"id":{"namedSet":{"id":"1"}},"namedSetOfFiles":{"files":[{"uri":"file:///host/lib.pkg.json"}],"fileSets":[{"id":"0"}]}}
++{"id":{"targetCompleted":{"label":"//:lib","configuration":{"id":"host"}}},"completed":{"outputGroup":[{"fileSets":[{"id":"1"}]}]}}
++`
++	const transitioned = `
++{"id":{"configuration":{"id":"windows"}},"configuration":{"mnemonic":"k8-fastbuild-ST-0123456789ab"}}
++{"id":{"namedSet":{"id":"2"}},"namedSetOfFiles":{"files":[{"uri":"file:///windows/dep.pkg.json"}]}}
++{"id":{"targetCompleted":{"label":"//:bin","configuration":{"id":"windows"}}},"completed":{"outputGroup":[{"fileSets":[{"id":"2"}]}]}}
++`
++	want := []string{"/windows/dep.pkg.json", "/host/dep.pkg.json", "/host/lib.pkg.json"}
++	for i, f := range want {
++		want[i] = filepath.FromSlash(f)
++	}
++
++	for name, bep := range map[string]string{
++		"host first": host + transitioned,
++		"host last":  transitioned + host,
++	} {
++		t.Run(name, func(t *testing.T) {
++			got, err := outputFiles(strings.NewReader(bep))
++			if err != nil {
++				t.Fatal(err)
++			}
++			if !slices.Equal(got, want) {
++				t.Errorf("got %v, want %v", got, want)
++			}
++		})
++	}
++}

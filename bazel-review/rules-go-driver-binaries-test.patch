@@ -1,8 +1,8 @@
 diff --git a/go/tools/gopackagesdriver/gopackagesdriver_test.go b/go/tools/gopackagesdriver/gopackagesdriver_test.go
-index 58125592..06a0186f 100644
+index 58125592..d2a9cddb 100644
 --- a/go/tools/gopackagesdriver/gopackagesdriver_test.go
 +++ b/go/tools/gopackagesdriver/gopackagesdriver_test.go
-@@ -110,6 +110,35 @@ func main() {
+@@ -110,6 +110,52 @@ func main() {
  	fmt.Fprintln(os.Stderr, "Subdirectory Hello World!")
  }
  
@@ -25,20 +25,37 @@ index 58125592..06a0186f 100644
 +    embed = [":lib"],
 +)
 +
++go_binary(
++    name = "c_shared",
++    srcs = ["with_srcs.go"],
++    linkmode = "c-shared",
++)
++
++go_binary(
++    name = "plan9",
++    srcs = ["with_srcs.go"],
++    goarch = "amd64",
++    goos = "plan9",
++)
++
 +-- cmd/with_srcs.go --
 +package main
 +
-+func main() {}
++import "os"
++
++func main() { os.Exit(0) }
 +
 +-- cmd/lib.go --
 +package main
 +
-+func main() {}
++import "os"
++
++func main() { os.Exit(0) }
 +
  -- unattached.go --
  package unattached
  
-@@ -273,6 +302,17 @@ func TestRelativePatternWildcardLookup(t *testing.T) {
+@@ -273,6 +319,30 @@ func TestRelativePatternWildcardLookup(t *testing.T) {
  	})
  }
  
@@ -50,7 +67,20 @@ index 58125592..06a0186f 100644
 +		roots = append(roots, strings.TrimLeft(root, "@"))
 +	}
 +	// with_embed has no sources of its own: its package is the one of lib.
-+	expectSetEquality(t, []string{"//cmd:lib", "//cmd:with_srcs"}, roots, "roots")
++	expectSetEquality(t, []string{"//cmd:c_shared", "//cmd:lib", "//cmd:plan9", "//cmd:with_srcs"}, roots, "roots")
++
++	// The plan9 binary must not replace the standard library of the other packages.
++	osFiles := func(resp packages.DriverResponse) []string {
++		for _, p := range resp.Packages {
++			if isOsPkgID(p.ID) {
++				return p.GoFiles
++			}
++		}
++		t.Fatal("Expected os package to be included")
++		return nil
++	}
++	want := osFiles(runForTest(t, packages.DriverRequest{}, ".", "file=hello.go"))
++	expectSetEquality(t, want, osFiles(resp), "os files")
 +}
 +
  func TestExternalTests(t *testing.T) {

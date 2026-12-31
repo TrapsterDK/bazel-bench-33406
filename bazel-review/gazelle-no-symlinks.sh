@@ -28,7 +28,6 @@ set TMP=C:\pub\tmp
 set failed=0
 cd /d C:\pub
 walk.test.exe -test.v -test.run "^TestFollow$" > walk.log 2>&1 || set failed=1
-repo.test.exe -test.v -test.run "^TestFindExternalRepo$" > repo.log 2>&1 || set failed=1
 fetch_repo.test.exe -test.v -test.run "^TestCopyTreeSymlinks$" > fetch_repo.log 2>&1 || set failed=1
 exit /b %failed%
 CMD
@@ -36,7 +35,6 @@ build() {
   rm -rf $work/tmp $work/*.log $work/*.exe
   mkdir $work/tmp
   (cd v2 && go test -c -o $work/walk.test.exe ./walk)
-  go test -c -o $work/repo.test.exe ./repo
   go test -c -o $work/fetch_repo.test.exe ./cmd/fetch_repo
 }
 as_plain_user() {
@@ -49,17 +47,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\pub\setup.ps1'
 build
 as_plain_user
 [ "$code" = 1 ] || { echo "ERROR: exit code $code without the fix, not 1"; exit 1; }
-[ "$(cat $work/*.log | tr -d '\r' | grep -c '^--- FAIL')" = 3 ] || { echo "ERROR: not all three tests fail"; exit 1; }
-[ "$(cat $work/*.log | grep -c 'privilege is not held')" = 3 ] || { echo "ERROR: failed for another reason"; exit 1; }
-echo "RESULT base: all three tests fail for a user who may not create symlinks"
+[ "$(cat $work/*.log | tr -d '\r' | grep -c '^--- FAIL')" = 2 ] || { echo "ERROR: one of the tests passes"; exit 1; }
+[ "$(cat $work/*.log | grep -c 'privilege is not held')" = 2 ] || { echo "ERROR: failed for another reason"; exit 1; }
+echo "RESULT base: both tests fail for a user who may not create symlinks"
 
 git apply "$patches/gazelle-no-symlinks.patch"
 build
 as_plain_user
 [ "$code" = 0 ] || { echo "ERROR: exit code $code with the fix"; exit 1; }
-[ "$(cat $work/*.log | tr -d '\r' | grep -c '^--- SKIP')" = 3 ] || { echo "ERROR: not all three tests are skipped"; exit 1; }
+[ "$(cat $work/*.log | tr -d '\r' | grep -c '^--- SKIP')" = 2 ] || { echo "ERROR: a test is not skipped"; exit 1; }
 [ -z "$(ls $work/tmp | grep gazelle_test || true)" ] || { echo "ERROR: CreateFiles leaves its directory"; exit 1; }
-echo "RESULT fix: all three tests are skipped"
+echo "RESULT fix: both tests are skipped"
 
 # The runner itself is an administrator, so it still runs them.
 (cd v2 && go test -v -run '^TestFollow$' ./walk) | tee own.log

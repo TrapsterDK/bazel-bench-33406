@@ -1,8 +1,33 @@
 # gopackagesdriver answers a pattern with the go_binary targets that have sources.
 set -eu
 . ../bench/bazel-review/test-then-fix.sh
-fails_then_passes rules-go-driver-binaries //go/tools/gopackagesdriver:gopackagesdriver_test "Expected roots \[//cmd:lib //cmd:with_srcs\]"
+fails_then_passes rules-go-driver-binaries //go/tools/gopackagesdriver:gopackagesdriver_test "Expected roots \[//cmd:c_shared //cmd:lib //cmd:plan9 //cmd:with_srcs\]"
 echo "RESULT pattern: fails on the base, passes with the fix"
+# With the order of the files turned round, the plan9 binary replaces os. This shows that the order
+# matters and that the events of a real build are read right. c_shared goes, or its os could win.
+driver=go/tools/gopackagesdriver
+cp $driver/bazel.go bazel.go.keep
+cp $driver/gopackagesdriver_test.go driver_test.go.keep
+sed -i 's/if untransitioned\[set.id\] {/if !untransitioned[set.id] {/' $driver/bazel.go
+! cmp -s $driver/bazel.go bazel.go.keep || { echo "ERROR: the order was not turned round"; exit 1; }
+python3 - <<'PY'
+p = "go/tools/gopackagesdriver/gopackagesdriver_test.go"
+s = open(p).read()
+start = s.index('go_binary(\n    name = "c_shared"')
+s = s[:start] + s[s.index("go_binary(", start + 1):]
+open(p, "w").write(s)
+PY
+for want in "bazel_test:got \[/" "gopackagesdriver_test:Expected os files"; do
+  code=0
+  run test --test_output=errors "//$driver:${want%%:*}" > order.log 2>&1 || code=$?
+  tail -n 40 order.log
+  [ "$code" = 3 ] || { echo "ERROR: ${want%%:*}: exit code $code with the wrong order, not 3"; exit 1; }
+  grep -q "${want#*:}" order.log || { echo "ERROR: ${want%%:*} failed for another reason"; exit 1; }
+  echo "RESULT order: ${want%%:*} fails when the transitioned files win"
+done
+mv bazel.go.keep $driver/bazel.go
+mv driver_test.go.keep $driver/gopackagesdriver_test.go
+rm order.log
 # The test above has no importpath query. With a scope, it finds the binary by its importpath.
 mkdir -p scoped
 cat > scoped/BUILD.bazel <<'BUILD'
