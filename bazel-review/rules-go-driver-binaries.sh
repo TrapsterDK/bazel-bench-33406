@@ -28,8 +28,13 @@ BUILD
 printf 'package main\n\nfunc main() {}\n' > scoped/main.go
 root=$PWD
 run build //go/tools/gopackagesdriver:gopackagesdriver
+# Bazel 7 has no --quiet, so stderr goes to a file.
+driver=$(bazel cquery --noannounce_rc --output=files //go/tools/gopackagesdriver:gopackagesdriver 2> cquery.log) ||
+  { tail -n 40 cquery.log; echo "ERROR: cquery failed"; exit 1; }
+[ -x "$driver" ] || { tail -n 40 cquery.log; echo "ERROR: no driver at '$driver'"; exit 1; }
+rm cquery.log
 echo '{}' | BUILD_WORKSPACE_DIRECTORY=$root BUILD_WORKING_DIRECTORY=$root GOPACKAGESDRIVER_BAZEL_QUERY_SCOPE=//scoped/... \
-  "$(bazel --quiet cquery --noannounce_rc --output=files //go/tools/gopackagesdriver:gopackagesdriver)" example.com/scoped/tool > out.json
+  "$driver" example.com/scoped/tool > out.json
 grep -q '"Roots":\["[@]*//scoped:tool"\]' out.json || { head -c 2000 out.json; echo "ERROR: the scoped query misses the binary"; exit 1; }
 echo "RESULT scoped importpath query finds the binary"
 rm -rf scoped out.json

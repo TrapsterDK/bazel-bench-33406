@@ -1,16 +1,9 @@
 [
-  {
-    "name": "dotnet-launcher-runfiles Windows",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-runfiles",
-    "os": "windows-2022"
-  },
-  {
-    "name": "dotnet-launcher-runfiles Linux",
-    "repo": "bazelbuild/rules_dotnet",
-    "base": "b4a4508b449978d59758350e0eb0ad6a96db67f6",
-    "script": "dotnet-launcher-runfiles",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "rules_go driver binaries, Bazel 7, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-driver-binaries-bazel7",
+  "os": "ubuntu-24.04"
+ }
 ]
