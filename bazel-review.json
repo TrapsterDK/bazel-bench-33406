@@ -1,9 +1,1 @@
-[
- {
-  "name": "gazelle go_deps module names, ubuntu-24.04",
-  "repo": "bazel-contrib/bazel-gazelle",
-  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-  "script": "gazelle-go-deps-module-names",
-  "os": "ubuntu-24.04"
- }
-]
+[{"name": "rules_scala scalac path mapping review round, linux", "repo": "bazel-contrib/rules_scala", "base": "4f1556adafc83dcab90fdbaeb5d7831f5292d13f", "script": "scalac-path-mapping-review", "os": "ubuntu-24.04"}]
