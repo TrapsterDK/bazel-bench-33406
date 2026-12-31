@@ -12,11 +12,26 @@ prints_3() { [[ "$(from_root //lib/gem:add-numbers 1 2 | tr -d '\r')" == 3 ]] ||
 # The cause: ruby.exe itself fails when it is started through its symlink.
 version() { "$1/ruby.exe" -v || { echo "ruby.exe exit $?"; return 1; }; }
 
+# For cp in Git Bash, jruby and jruby.exe are the same file. robocopy follows
+# links by default, and its exit codes below 8 mean success.
+copy_tree() {
+  if [[ ${RUNNER_OS:-} != Windows ]]; then cp -rL "$1" "$2"; return; fi
+  local status=0
+  MSYS2_ARG_CONV_EXCL='*' robocopy "$(cygpath -aw "$1")" "$(cygpath -aw "$2")" \
+    /E /A-:R /R:1 /W:1 /NFL /NDL /NJH /NP || status=$?
+  [[ $status -lt 8 ]] || { echo "WRONG: robocopy exit $status"; exit 1; }
+  local bin
+  for bin in "$1"/*/dist/bin; do
+    [[ "$(ls "$bin" | sort)" == "$(ls "$2/${bin#"$1"/}" | sort)" ]] || { echo "WRONG: files are missing in the copy"; exit 1; }
+  done
+}
+
 # The launcher and its runfiles, moved to a machine without the paths in the manifest.
 copy() {
   rm -rf "$moved"
   mkdir -p "$moved"
-  cp -rL "bazel-bin/lib/gem/$launcher" "bazel-bin/lib/gem/$launcher.runfiles" "$moved"
+  cp -L "bazel-bin/lib/gem/$launcher" "$moved"
+  copy_tree "bazel-bin/lib/gem/$launcher.runfiles" "$moved/$launcher.runfiles"
   if [[ -f "$moved/$launcher.runfiles/MANIFEST" ]]; then
     sed -i.bak 's| .*| C:/other machine/missing|' "$moved/$launcher.runfiles/MANIFEST"
     sed -n 1,2p "$moved/$launcher.runfiles/MANIFEST"
