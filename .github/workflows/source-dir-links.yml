@@ -1,11 +1,11 @@
 # Compares the hardlink-sandbox strategy with and without fix.patch, one job per row of
-# source-dir-links.json. A push that changes that file starts a run.
+# source-dir-links.json. A push that changes that file or this one starts a run.
 name: source-dir-links
 
 on:
   push:
     branches: [platform-runs]
-    paths: [source-dir-links.json]
+    paths: [source-dir-links.json, .github/workflows/source-dir-links.yml]
 
 permissions:
   contents: read
@@ -56,6 +56,9 @@ jobs:
       - name: Build both binaries
         shell: bash
         working-directory: bazel
+        env:
+          MSYS_NO_PATHCONV: 1
+          MSYS2_ARG_CONV_EXCL: "*"
         run: |
           mkdir ../out
           for side in base fix; do
