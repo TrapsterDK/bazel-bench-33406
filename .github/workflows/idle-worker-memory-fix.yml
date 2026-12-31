@@ -1,0 +1,156 @@
+# Compares Bazel with and without fix.patch. A push that changes fix.patch starts a run.
+name: idle-worker-memory-fix
+
+on:
+  push:
+    branches: [platform-runs]
+    paths: [bazel-review/idle-worker-memory-fix/fix.patch]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: check
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: 0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e
+          path: bazel
+          persist-credentials: false
+      - name: Build both binaries
+        working-directory: bazel
+        run: |
+          mkdir "$RUNNER_TEMP/binaries"
+          bazel build -c opt --curses=no --show_progress_rate_limit=60 //src:bazel
+          cp bazel-bin/src/bazel "$RUNNER_TEMP/binaries/master"
+          git apply --verbose ../check/bazel-review/idle-worker-memory-fix/fix.patch
+          bazel build -c opt --curses=no --show_progress_rate_limit=60 //src:bazel
+          cp bazel-bin/src/bazel "$RUNNER_TEMP/binaries/fix"
+          if cmp -s "$RUNNER_TEMP/binaries/master" "$RUNNER_TEMP/binaries/fix"; then echo "the patch changed nothing"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+          retention-days: 3
+
+  measure:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [master, fix]
+        try: [1, 2, 3, 4]
+        size: ["7168 8192"]
+    name: workers and action ${{ matrix.size }} MB, ${{ matrix.arm }}, try ${{ matrix.try }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+      - name: Prepare
+        id: prepare
+        run: |
+          sudo swapoff -a
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 kernel.dmesg_restrict=0
+          chmod +x "$RUNNER_TEMP/binaries/${{ matrix.arm }}"
+          nproc; uname -r; free -m; cat /proc/pressure/memory /proc/self/oom_score_adj
+      - name: Measure
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          read -r workers action <<< "${{ matrix.size }}"
+          sudo prlimit --pid $$ --memlock=unlimited:unlimited
+          sudo choom -n -900 -p $$
+          python3 bazel-review/idle-worker-memory-fix/run.py measure "$RUNNER_TEMP/binaries/${{ matrix.arm }}" "$RUNNER_TEMP/out" --arm=${{ matrix.arm }} --workers-mb="$workers" --action-mb="$action"
+      - name: Table
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          python3 bazel-review/idle-worker-memory-fix/run.py table "$RUNNER_TEMP/out" --expect=1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  summary:
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Count every try, also those that lost the runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | [.name, .conclusion] | tojson' > jobs.txt
+          python3 bazel-review/idle-worker-memory-fix/run.py summary jobs.txt --expect=8 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  costs:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: check
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: 0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e
+          path: bazel
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+      - name: Java build and small actions with enough memory
+        run: |
+          set -o pipefail
+          chmod +x "$RUNNER_TEMP"/binaries/*
+          python3 check/bazel-review/idle-worker-memory-fix/costs.py enough "$RUNNER_TEMP/binaries/master" "$RUNNER_TEMP/binaries/fix" bazel "$RUNNER_TEMP/costs" | tee "$RUNNER_TEMP/costs.txt" || failed=1
+          grep -A100 '^| Case' "$RUNNER_TEMP/costs.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "${failed:-0}"
+
+  short:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: check
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: 0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e
+          path: bazel
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries
+          path: ${{ runner.temp }}/binaries
+      - name: Java build while another process holds most of the memory
+        run: |
+          set -o pipefail
+          sudo swapoff -a
+          sudo choom -n -900 -p $$
+          chmod +x "$RUNNER_TEMP"/binaries/*
+          python3 check/bazel-review/idle-worker-memory-fix/costs.py short "$RUNNER_TEMP/binaries/master" "$RUNNER_TEMP/binaries/fix" bazel "$RUNNER_TEMP/short" | tee "$RUNNER_TEMP/short.txt" || failed=1
+          grep -A100 '^| Case' "$RUNNER_TEMP/short.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "${failed:-0}"
