@@ -34,7 +34,7 @@ index 61a3d630..dc73124a 100755
            "--hsc2hs-option=-l" + cc,
          ] +
 diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
-index 9379a215..61afc1a3 100644
+index 9379a215..e6d2e7b7 100644
 --- a/haskell/private/cc_wrapper.py.tpl
 +++ b/haskell/private/cc_wrapper.py.tpl
 @@ -579,7 +579,11 @@ def link(output, libraries, rpaths, args):
@@ -50,7 +50,7 @@ index 9379a215..61afc1a3 100644
  
      args.extend(rpath_args(rpaths))
      # See note in cabal_wrapper.py
-@@ -597,17 +601,65 @@ def link(output, libraries, rpaths, args):
+@@ -597,17 +601,60 @@ def link(output, libraries, rpaths, args):
  
  
  def origin_rpath(rpath, output):
@@ -86,13 +86,8 @@ index 9379a215..61afc1a3 100644
 +def origin_rpaths(rpath, output):
 +    """Make an rpath into the execroot relative to all values of $ORIGIN.
 +
-+    $ORIGIN is the directory through which a library is loaded, which need not
-+    be the one of the output. Bazel's symlinks are directly in the solib
-+    directory or in a subdirectory of it, and Cabal links a sublibrary one
-+    directory deeper than it installs it. So this assumes nothing but that the
-+    directory is not deeper than the output or a subdirectory of the solib
-+    directory. In runfiles trees external repositories are next to the main
-+    repository.
++    $ORIGIN is the directory that a library is loaded from, such as the solib
++    directory, so there is one rpath for each depth below the bin directory.
 +    """
 +    origin = origin_rpath(rpath, output)
 +    if origin == rpath:
@@ -122,27 +117,21 @@ index 9379a215..61afc1a3 100644
  
  def shorten_rpaths(rpaths, libraries, output):
 diff --git a/haskell/private/context.bzl b/haskell/private/context.bzl
-index dde1554b..36f3a6d1 100644
+index dde1554b..e6305359 100644
 --- a/haskell/private/context.bzl
 +++ b/haskell/private/context.bzl
-@@ -79,6 +79,25 @@ def haskell_context(ctx, attr = None):
+@@ -79,6 +79,19 @@ def haskell_context(ctx, attr = None):
          tools_config = toolchain.tools_config,
      )
  
 +def ghc_libdir_args(hs, execroot = ""):
-+    """Returns the flag that names GHC's libdir by its path below the execroot.
++    """Returns the -B flag with the path of GHC's libdir below the execroot.
 +
-+    Without it GHC uses the resolved path of its own binary, which is outside
-+    of the execroot in a sandbox and differs between machines. GHC records the
-+    paths of the headers it reads in interface files and passes the paths of
-+    its libraries to the linker.
-+
-+    Not on macOS: cc_wrapper needs an absolute libdir for the load commands.
++    Without it GHC records the resolved path, which cc_wrapper needs on macOS.
 +
 +    Args:
 +      hs: HaskellContext
-+      execroot: string, prefix of the libdir. The default is for commands that
-+        run in the execroot.
++      execroot: string, prefix of the libdir.
 +    """
 +    if not hs.toolchain.libdir or hs.toolchain.is_darwin:
 +        return []

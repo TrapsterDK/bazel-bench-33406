@@ -105,7 +105,10 @@ for name in Declared Undeclared; do
   printf 'module Main where\n\nimport %s\n\nmain :: IO ()\nmain = print n\n' $name > "$directory/Main.hs"
 done
 visibility='package(default_testonly = 1, default_visibility = ["//visibility:public"])'
-sed -i "s|^package(default_testonly = 1)\$|$visibility|" rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
+build=rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
+sed "s|^package(default_testonly = 1)\$|$visibility|" "$build" > "$RUNNER_TEMP/BUILD.bazel"
+cp "$RUNNER_TEMP/BUILD.bazel" "$build"
+grep -q -F "$visibility" "$build"
 
 # ldd resolves the symlinks before it expands $ORIGIN, the dynamic loader doesn't.
 cat > "$RUNNER_TEMP/load.py" <<'PY'

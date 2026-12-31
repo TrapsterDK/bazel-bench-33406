@@ -1,26 +1,8 @@
 diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
-index 61afc1a3..0e15ed74 100644
+index e6d2e7b7..81c9af08 100644
 --- a/haskell/private/cc_wrapper.py.tpl
 +++ b/haskell/private/cc_wrapper.py.tpl
-@@ -628,13 +628,10 @@ def origin_rpath(rpath, output):
- def origin_rpaths(rpath, output):
-     """Make an rpath into the execroot relative to all values of $ORIGIN.
- 
--    $ORIGIN is the directory through which a library is loaded, which need not
--    be the one of the output. Bazel's symlinks are directly in the solib
--    directory or in a subdirectory of it, and Cabal links a sublibrary one
--    directory deeper than it installs it. So this assumes nothing but that the
--    directory is not deeper than the output or a subdirectory of the solib
--    directory. In runfiles trees external repositories are next to the main
--    repository.
-+    $ORIGIN is the directory through which a library is loaded: the directory
-+    of the output, or the one of Bazel's symlink to it in the solib directory.
-+    Both are also in runfiles trees, where external repositories are next to
-+    the main repository.
-     """
-     origin = origin_rpath(rpath, output)
-     if origin == rpath:
-@@ -642,11 +639,11 @@ def origin_rpaths(rpath, output):
+@@ -637,11 +637,11 @@ def origin_rpaths(rpath, output):
      execroot = os.path.abspath(os.environ.get("RULES_HASKELL_EXEC_ROOT", "."))
      output_dir = os.path.relpath(os.path.dirname(os.path.abspath(output)), execroot)
      path = os.path.normpath(origin.replace("$ORIGIN", output_dir, 1))

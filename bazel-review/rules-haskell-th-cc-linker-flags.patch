@@ -1,24 +1,33 @@
 diff --git a/haskell/private/actions/compile.bzl b/haskell/private/actions/compile.bzl
-index 385f1baa..3d213f64 100644
+index 385f1baa..7901b281 100644
 --- a/haskell/private/actions/compile.bzl
 +++ b/haskell/private/actions/compile.bzl
-@@ -254,6 +254,14 @@ def _compilation_defaults(
+@@ -24,6 +24,14 @@ load(
+     "all_dependencies_package_ids",
+ )
+ 
++def _library_directory_flags(linker_flags):
++    """Returns the `-L` flags. Others, such as `-static`, break the link for a splice."""
++    return [
++        flag
++        for previous, flag in zip([""] + linker_flags, linker_flags)
++        if flag.startswith("-L") or previous == "-L"
++    ]
++
+ def _compilation_defaults(
+         hs,
+         cc,
+@@ -254,6 +262,8 @@ def _compilation_defaults(
              "p_o",
          ])
  
-+    # GHC links the modules that a splice loads into a shared library. That link
-+    # must find what the final link finds, but flags such as -static, -no-pie
-+    # and -fsanitize=address break it.
-+    args.add_all(
-+        [flag for flag in cc.linker_flags if flag.startswith("-L")],
-+        format_each = "-optl%s",
-+    )
++    args.add_all(_library_directory_flags(cc.linker_flags), format_each = "-optl%s")
 +
      args.add_all(compile_flags)
  
      # Plugins
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..56499e79 100644
+index 22ad87f1..7f62c8a5 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
 @@ -33,3 +33,32 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
@@ -37,7 +46,7 @@ index 22ad87f1..56499e79 100644
 +
 +    asserts.equals(
 +        env,
-+        ["-optl-L/library/directory"],
++        ["-optl-L/library/directory", "-optl-L", "-optl/other/directory"],
 +        [arg for arg in args if arg in ["-optl" + flag for flag in ctx.attr.linker_flags]],
 +    )
 +
@@ -55,7 +64,7 @@ index 22ad87f1..56499e79 100644
 +    },
 +)
 diff --git a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
-index 2c2727f9..dcd745b0 100644
+index 2c2727f9..3177d41a 100644
 --- a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
 +++ b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
 @@ -2,6 +2,8 @@ load(
@@ -67,13 +76,15 @@ index 2c2727f9..dcd745b0 100644
  
  package(default_testonly = 1)
  
-@@ -20,6 +22,24 @@ haskell_test(
+@@ -20,6 +22,26 @@ haskell_test(
      ],
  )
  
 +LINKER_FLAGS = [
 +    "-L/library/directory",
 +    "-fsanitize=address",
++    "-L",
++    "/other/directory",
 +    "-no-pie",
 +    "-static",
 +]

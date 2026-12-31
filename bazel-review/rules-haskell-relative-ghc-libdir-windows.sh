@@ -21,15 +21,32 @@ run() {
   echo "RESULT $1: exit $rc"
 }
 
+# The flags of GHC are only in files. Counts the ones for GHC and for Cabal, and those with a
+# libdir in the execroot.
+libdir_flags() {
+  bin=$(bazel $startup info $flags bazel-bin 2>/dev/null | tr -d '\r')
+  find "$bin/tests/binary-with-lib" -name 'compile_flags_*' > "$temp/ghc"
+  find "$bin/tests/haskell_cabal_ghcversion_file" -name '*_cabal_wrapper_args.json' > "$temp/cabal"
+  ghc=$(wc -l < "$temp/ghc")
+  cabal=$(wc -l < "$temp/cabal")
+  ghc_libdir=$(tr '\n' '\0' < "$temp/ghc" | xargs -0 -r grep -l -E '^-Bexternal/.*lib' | wc -l)
+  cabal_libdir=$(tr '\n' '\0' < "$temp/cabal" | xargs -0 -r grep -l -E '"-B\$EXECROOT/external/[^"]*lib"' | wc -l)
+  tr '\n' '\0' < "$temp/ghc" | xargs -0 -r grep -h -E '^-B' | sort -u | head -3 || true
+  echo "RESULT libdir flag $1: $ghc_libdir of $ghc files for GHC, $cabal_libdir of $cabal for Cabal"
+  [ "$ghc" -gt 0 ] && [ "$cabal" -gt 0 ] || status=1
+}
+
 git apply -R "$temp/fix.patch"
 cd rules_haskell_tests
 run "tests without the fix"
 base=$rc
+libdir_flags "without the fix"
+[ "$ghc_libdir$cabal_libdir" = 00 ] || status=1
 git -C .. apply "$temp/fix.patch"
 run "tests with the fix"
 [ "$rc" = 0 ] || status=1
 [ "$base" = 0 ] || echo "The base fails too, so compare the two lists."
-bazel $startup aquery $flags 'mnemonic("HaskellBuildLibrary|HaskellBuildObject.*", //tests/binary-with-lib/...)' > "$temp/aquery" 2>/dev/null || true
-grep -m3 -o -- '-B[^ ,]*' "$temp/aquery" || echo "no -B in the command lines"
+libdir_flags "with the fix"
+[ "$ghc_libdir" = "$ghc" ] && [ "$cabal_libdir" = "$cabal" ] || status=1
 bazel $startup shutdown
 exit $status

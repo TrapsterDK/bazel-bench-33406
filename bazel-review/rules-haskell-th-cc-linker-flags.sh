@@ -110,8 +110,8 @@ git -C .. apply "$RUNNER_TEMP/fix.patch"
 sanitizer "with the fix" 0
 
 # Without the filter for library directories the splice and the new test must fail.
-sed -i 's/ if flag.startswith("-L")\]/]/' ../haskell/private/actions/compile.bzl
-grep -n 'for flag in cc.linker_flags\]' ../haskell/private/actions/compile.bzl
+sed -i 's/_library_directory_flags(cc.linker_flags)/cc.linker_flags/' ../haskell/private/actions/compile.bzl
+grep -n 'args.add_all(cc.linker_flags, ' ../haskell/private/actions/compile.bzl
 sanitizer "with all flags" "1 in the compile action"
 rc=0
 bazel test $flags --test_output=errors //tests/template-haskell-with-cbits:compile-library-directories > "$RUNNER_TEMP/log" 2>&1 || rc=$?
@@ -123,6 +123,9 @@ git -C .. apply "$RUNNER_TEMP/fix.patch"
 rc=0
 bazel build $flags $example || rc=$?
 result "build $example with the fix" "exit $rc" "exit 0"
+rc=0
+bazel build $flags "--repo_env=BAZEL_LINKOPTS=-lstdc++:-lm:-L:$lib" //tests/th_linker_flags:lib || rc=$?
+result "build with -L and the directory as two flags" "exit $rc" "exit 0"
 rm -r tests/th_linker_flags
 
 rc=0
