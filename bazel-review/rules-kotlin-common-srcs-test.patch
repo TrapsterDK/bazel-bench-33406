@@ -145,10 +145,10 @@ index 4511f3df..f9a1b154 100644
  javac_encoding_test_suite(name = "javac_encoding_tests")
 diff --git a/src/test/starlark/internal/jvm/common_srcs_test.bzl b/src/test/starlark/internal/jvm/common_srcs_test.bzl
 new file mode 100644
-index 00000000..c0749ba2
+index 00000000..5b7b8993
 --- /dev/null
 +++ b/src/test/starlark/internal/jvm/common_srcs_test.bzl
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,127 @@
 +"""Tests for the `common_srcs` attribute of the JVM rules."""
 +
 +load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -213,6 +213,12 @@ index 00000000..c0749ba2
 +            tags = ["manual"],
 +        )
 +
++    write_file(
++        name = "common_srcs_JavaOnly",
++        out = "JavaOnly.java",
++        tags = ["manual"],
++    )
++
 +    kt_jvm_library(
 +        name = "multiplatform_library",
 +        srcs = [
@@ -233,13 +239,6 @@ index 00000000..c0749ba2
 +        tags = ["manual"],
 +    )
 +
-+    kt_jvm_library(
-+        name = "common_src_outside_srcs_library",
-+        srcs = ["common_srcs_Platform"],
-+        common_srcs = ["common_srcs_CommonSecond"],
-+        tags = ["manual"],
-+    )
-+
 +    _common_srcs_test(
 +        name = "common_srcs_reach_the_compiler_test",
 +        target_under_test = ":multiplatform_library",
@@ -250,16 +249,30 @@ index 00000000..c0749ba2
 +        target_under_test = ":platform_only_library",
 +    )
 +
-+    _rejects_a_common_src_outside_srcs_test(
-+        name = "rejects_a_common_src_outside_srcs_test",
-+        target_under_test = ":common_src_outside_srcs_library",
-+    )
++    rejects_tests = []
++    for kind, srcs in {
++        "java": ["common_srcs_JavaOnly"],
++        "kotlin": ["common_srcs_Platform"],
++        "no": [],
++    }.items():
++        library = "common_src_outside_%s_srcs_library" % kind
++        test = "rejects_a_common_src_outside_%s_srcs_test" % kind
++        kt_jvm_library(
++            name = library,
++            srcs = srcs,
++            common_srcs = ["common_srcs_CommonSecond"],
++            tags = ["manual"],
++        )
++        _rejects_a_common_src_outside_srcs_test(
++            name = test,
++            target_under_test = library,
++        )
++        rejects_tests.append(test)
 +
 +    native.test_suite(
 +        name = name,
 +        tests = [
 +            ":common_srcs_reach_the_compiler_test",
 +            ":no_common_sources_by_default_test",
-+            ":rejects_a_common_src_outside_srcs_test",
-+        ],
++        ] + rejects_tests,
 +    )

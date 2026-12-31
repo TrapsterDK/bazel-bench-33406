@@ -1,72 +1,79 @@
 [
-  {
-    "name": "rules_haskell GHC libdir in the execroot, linux",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-relative-ghc-libdir",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_haskell GHC libdir in the execroot, windows",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-relative-ghc-libdir-windows",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_haskell tools on the PATH of GHC, linux",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-tools-on-path",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_haskell tools on the PATH of GHC, windows",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-tools-on-path-windows",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_haskell linker flags for Template Haskell, linux",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-th-cc-linker-flags",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_haskell hsc2hs with a cross compiler, linux",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-hsc2hs-cross-compile",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_haskell otool names of LLVM and Xcode, macos",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-darwin-tool-names",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_haskell external_include_paths with MinGW, windows",
-    "repo": "tweag/rules_haskell",
-    "base": "4a7c826a71e62169504426aece2486c47363430b",
-    "script": "rules-haskell-mingw-external-include-paths-windows",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_cc analysis benchmark, hermetic-llvm",
-    "repo": "hermeticbuild/hermetic-llvm",
-    "base": "71e6ba420f85012770d633222f787c7273d80b16",
-    "script": "cc-analysis-bench-llvm",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_zig update on a running server, ubuntu-24.04",
-    "repo": "hermeticbuild/rules_zig",
-    "base": "b239ccb119272a7f0aaff9e4e14bdd7abed30095",
-    "script": "zig-package-host-attrs-update",
-    "os": "ubuntu-24.04"
-  }
+ {
+   "name": "rules_kotlin common_srcs, ubuntu-24.04",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-common-srcs",
+   "os": "ubuntu-24.04"
+ },
+ {
+   "name": "rules_kotlin associates of several modules, ubuntu-24.04",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-associates",
+   "os": "ubuntu-24.04"
+ },
+ {
+   "name": "rules_kotlin default jvm_target, ubuntu-24.04",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-jvm-target",
+   "os": "ubuntu-24.04"
+ },
+ {
+   "name": "rules_kotlin common_srcs, macos-15",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-common-srcs",
+   "os": "macos-15"
+ },
+ {
+   "name": "rules_kotlin associates of several modules, macos-15",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-associates",
+   "os": "macos-15"
+ },
+ {
+   "name": "rules_kotlin default jvm_target, macos-15",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-jvm-target",
+   "os": "macos-15"
+ },
+ {
+   "name": "rules_kotlin common_srcs, windows-2022",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-common-srcs",
+   "os": "windows-2022"
+ },
+ {
+   "name": "rules_kotlin associates of several modules, windows-2022",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-associates",
+   "os": "windows-2022"
+ },
+ {
+   "name": "rules_kotlin default jvm_target, windows-2022",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-jvm-target",
+   "os": "windows-2022"
+ },
+ {
+   "name": "rules_kotlin examples, common_srcs and associates, ubuntu-24.04",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-examples-stack",
+   "os": "ubuntu-24.04"
+ },
+ {
+   "name": "rules_kotlin examples, default jvm_target, ubuntu-24.04",
+   "repo": "bazel-contrib/rules_kotlin",
+   "base": "1b1fdbe0e8728e44e7b8ef14c7e48a9e515ba4b3",
+   "script": "rules-kotlin-examples-jvm-target",
+   "os": "ubuntu-24.04"
+ }
 ]

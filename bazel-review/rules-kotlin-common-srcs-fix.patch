@@ -84,22 +84,45 @@ index 629f6b8a..bc22cbb8 100644
              doc = """The list of files needed by this rule at runtime. See general comments about `data` at
          [Attributes common to all build rules](https://docs.bazel.build/versions/master/be/common-definitions.html#common-attributes).""",
 diff --git a/kotlin/internal/jvm/compile.bzl b/kotlin/internal/jvm/compile.bzl
-index b9efb6c2..9cd86b9f 100644
+index b9efb6c2..9d900053 100644
 --- a/kotlin/internal/jvm/compile.bzl
 +++ b/kotlin/internal/jvm/compile.bzl
-@@ -743,7 +743,12 @@ def _run_kt_builder_action(
-             args.add_all(flag, runtime_files)
-             btapi_runtime_inputs.extend(runtime_files)
+@@ -127,6 +127,11 @@ def _fail_if_invalid_associate_deps(associate_deps, deps):
+             ",\n ".join(["    %s" % x for x in _sets.to_list(diff)]),
+         )
  
++def _fail_if_common_srcs_not_in_srcs(ctx):
 +    for f in ctx.files.common_srcs:
 +        if f not in ctx.files.srcs:
 +            fail("%s is in common_srcs but not in srcs" % f.short_path, attr = "common_srcs")
 +
+ def _java_infos_to_compile_jars(java_infos):
+     return depset(transitive = [j.compile_jars for j in java_infos])
+ 
+@@ -744,6 +749,7 @@ def _run_kt_builder_action(
+             btapi_runtime_inputs.extend(runtime_files)
+ 
      args.add_all("--sources", srcs.all_srcs, omit_if_empty = True)
 +    args.add_all("--common_sources", ctx.files.common_srcs, omit_if_empty = True)
      args.add_all("--source_jars", srcs.src_jars + generated_src_jars, omit_if_empty = True)
      args.add_all("--deps_artifacts", deps_artifacts, omit_if_empty = True)
      args.add_all("--kotlin_friend_paths", compile_deps.associate_jars, omit_if_empty = True)
+@@ -859,6 +865,7 @@ def _prepare_compile_inputs(
+         outputs = None,
+         extra_resources = {}):
+     """Resolves shared compile inputs once into the immutable `prep` struct consumed by the KAPT/KSP/remaining-compile phases."""
++    _fail_if_common_srcs_not_in_srcs(ctx)
+     toolchains = _compiler_toolchains(ctx)
+     srcs = _partitioned_srcs(ctx.files.srcs)
+ 
+@@ -1285,6 +1292,7 @@ def _export_only_providers(ctx, actions, attr, outputs):
+     Returns:
+         kt_compiler_result
+     """
++    _fail_if_common_srcs_not_in_srcs(ctx)
+     toolchains = _compiler_toolchains(ctx)
+ 
+     # satisfy the outputs requirement. should never execute during normal compilation.
 diff --git a/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt b/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt
 index 5472d339..6d1b10cc 100644
 --- a/src/main/kotlin/io/bazel/kotlin/builder/tasks/KotlinBuilder.kt

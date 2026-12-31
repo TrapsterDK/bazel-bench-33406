@@ -1,12 +1,24 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3f5ae2ed..a55880e7 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -2,6 +2,7 @@
+ 
+ | Date&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | News                    |
+ |:-----------------------------------------------------------------------------------------------------------------|-------------------------|
++| Dec 31, 2026 | A Kotlin toolchain without `jvm_target` compiles for the target version of the Java toolchain instead of Java 8. Set `jvm_target = "1.8"` on the toolchain to keep Java 8 |
+ | Oct 19, 2026 | The Build Tools API implementation record requires the checksum of `kotlin-tooling-core`: custom `btapi_impl_version` records must add `tooling_core_sha256` |
+ | Mar 6, 2026 | Drop support for Java 8 |
+ | May 26, 2022  | Released version [v1.6.0-RC-2](https://github.com/bazelbuild/rules_kotlin/releases/tag/v1.6.0-RC-2). |
 diff --git a/README.md b/README.md
-index 3429e45c..81b47260 100644
+index 3429e45c..64f5b126 100644
 --- a/README.md
 +++ b/README.md
 @@ -91,6 +91,8 @@ define_kt_toolchain(
  )
  ```
  
-+Without `jvm_target`, Kotlin compiles for the target version of the Java toolchain, so for `--java_language_version`.
++If `jvm_target` is not set, the bytecode version is that of the Java toolchain, which `--java_language_version` selects.
 +
  Then register it in `MODULE.bazel`:
  

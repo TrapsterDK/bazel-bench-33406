@@ -70,3 +70,16 @@ index 84edcc50..95b15acc 100644
 +    kotlin.test.assertEquals("Hey World", OtherService().iSayHey("World"))
 +  }
  }
+diff --git a/src/test/starlark/internal/jvm/jvm_deps_tests.bzl b/src/test/starlark/internal/jvm/jvm_deps_tests.bzl
+index 32539edb..41d48713 100644
+--- a/src/test/starlark/internal/jvm/jvm_deps_tests.bzl
++++ b/src/test/starlark/internal/jvm/jvm_deps_tests.bzl
+@@ -28,7 +28,7 @@ def _setup(env, target):
+         output_jar = _file(env.ctx.attr.associate_jar2),
+     )
+ 
+-    # More than 1 associate should be allowed if they resolve to the same module
++    # A target can have more than one associate
+     associate_deps = [
+         {
+             JavaInfo: associate_deps_java_info,
