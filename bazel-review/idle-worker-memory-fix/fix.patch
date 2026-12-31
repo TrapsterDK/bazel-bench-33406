@@ -1,0 +1,934 @@
+diff --git a/docs/remote/persistent.mdx b/docs/remote/persistent.mdx
+index 5da4115f143..dd1a4a8d7d6 100644
+--- a/docs/remote/persistent.mdx
++++ b/docs/remote/persistent.mdx
+@@ -80,6 +80,11 @@ mnemonic and flag set (see below), so in a mixed system you could end up using
+ quite a lot of memory if you keep the default value. For incremental builds the
+ benefit of multiple worker instances is even smaller.
+ 
++On Linux, when a local action that doesn't use a worker is about to start and
++declares more memory than the machine has available, Bazel ends idle workers,
++least recently used first, to make room for it. They are started again when they
++are next needed.
++
+ This graph shows the from-scratch compilation times for Bazel (target
+ `//src:bazel`) on a 6-core hyper-threaded Intel Xeon 3.5 GHz Linux workstation
+ with 64 GB of RAM. For each worker configuration, five clean builds are run and
+diff --git a/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java b/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java
+index acbc8691add..cfbb11f650b 100644
+--- a/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java
++++ b/src/main/java/com/google/devtools/build/lib/actions/MachineLoadProvider.java
+@@ -18,6 +18,7 @@ import com.google.devtools.build.lib.util.OS;
+ import com.sun.management.OperatingSystemMXBean;
+ import java.io.IOException;
+ import java.lang.management.ManagementFactory;
++import java.util.OptionalDouble;
+ 
+ /** A provider that collects the load of a machine for the resource manager. */
+ public class MachineLoadProvider {
+@@ -66,4 +67,19 @@ public class MachineLoadProvider {
+     }
+     return systemMemoryUsageMb;
+   }
++
++  /**
++   * Returns how much memory in MB new processes can use without swapping, or empty if unknown.
++   * Currently only known on Linux.
++   */
++  public OptionalDouble getAvailableMemoryMb() {
++    if (OS.getCurrent() != OS.LINUX) {
++      return OptionalDouble.empty();
++    }
++    try {
++      return OptionalDouble.of(new ProcMeminfoParser().getFreeRamKb() / 1024.0);
++    } catch (IOException e) {
++      return OptionalDouble.empty();
++    }
++  }
+ }
+diff --git a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
+index 4fe0f1fc886..31db7a035bb 100644
+--- a/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
++++ b/src/main/java/com/google/devtools/build/lib/actions/ResourceManager.java
+@@ -39,12 +39,14 @@ import java.util.HashSet;
+ import java.util.Iterator;
+ import java.util.LinkedList;
+ import java.util.Map;
++import java.util.OptionalDouble;
+ import java.util.Set;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.Executors;
+ import java.util.concurrent.ScheduledExecutorService;
+ import java.util.concurrent.ScheduledFuture;
+ import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.locks.ReentrantLock;
+ import javax.annotation.Nullable;
+ 
+ /**
+@@ -265,7 +267,9 @@ public class ResourceManager implements ResourceEstimator {
+   // Total number of actions running locally.
+   private int runningActions = 0;
+   // Collects the information about the load of a machine.
+-  private MachineLoadProvider machineLoadProvider;
++  private MachineLoadProvider machineLoadProvider = MachineLoadProvider.instance();
++  // Keeps concurrent requests from each freeing memory for the same shortage.
++  private final ReentrantLock freeMemoryLock = new ReentrantLock();
+ 
+   public void initializeLoadFunctionality(
+       MachineLoadProvider machineLoadProvider,
+@@ -395,6 +399,7 @@ public class ResourceManager implements ResourceEstimator {
+       if (resourceLatch.getLatch() != null) {
+         resourceLatch.getLatch().await();
+       }
++      freeMemoryFor(resources);
+     } catch (InterruptedException e) {
+       // Synchronize on this to avoid any racing with #processWaitingRequests
+       synchronized (this) {
+@@ -429,6 +434,37 @@ public class ResourceManager implements ResourceEstimator {
+     return new ResourceHandle(this, request, worker);
+   }
+ 
++  /**
++   * Ends idle workers if the machine has less memory available than the request declares.
++   *
++   * <p>Waits for processes to exit, so it must not be called with the lock on this object held.
++   */
++  private void freeMemoryFor(ResourceSet resources) throws InterruptedException {
++    // The memory of a request for a worker may already be in use by that worker.
++    if (workerPool == null
++        || resources.getWorkerKey() != null
++        || getMissingMemoryMb(resources) <= 0) {
++      return;
++    }
++    freeMemoryLock.lockInterruptibly();
++    try {
++      double missingMb = getMissingMemoryMb(resources);
++      if (missingMb > 0) {
++        workerPool.freeIdleWorkerMemory((long) Math.ceil(missingMb * 1024));
++      }
++    } finally {
++      freeMemoryLock.unlock();
++    }
++  }
++
++  private double getMissingMemoryMb(ResourceSet resources) {
++    if (resources.getMemoryMb() <= 0) {
++      return 0;
++    }
++    OptionalDouble availableMb = machineLoadProvider.getAvailableMemoryMb();
++    return availableMb.isPresent() ? resources.getMemoryMb() - availableMb.getAsDouble() : 0;
++  }
++
+   @Nullable
+   private synchronized Worker incrementResources(ResourceRequest request)
+       throws IOException, InterruptedException {
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/BUILD b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+index 01e9692d965..b3be0cf6b2a 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/worker/BUILD
+@@ -266,8 +266,11 @@ java_library(
+         ":worker_key",
+         ":worker_pool",
+         ":worker_pool_config",
++        ":worker_process_metrics",
+         ":worker_process_status",
++        "//src/main/java/com/google/devtools/build/lib/metrics:resource_collector",
+         "//third_party/java/flogger",
++        "//third_party/java/guava:annotations",
+         "//third_party/java/guava:collect",
+         "//third_party/java/jsr305_annotations",
+     ],
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+index b309e0044a9..8dd74e9e7e0 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPool.java
+@@ -67,6 +67,15 @@ public interface WorkerPool {
+   /** Returns the idle workers in the pool (note that these workers can still become active). */
+   ImmutableSet<Integer> getIdleWorkers() throws InterruptedException;
+ 
++  /**
++   * Ends idle workers, least recently used first, until their measured memory adds up to {@code
++   * neededKb} or none are left. Active workers, workers whose memory use is unknown and the maximum
++   * size of the pool are left alone.
++   *
++   * <p>Blocks until the processes have exited.
++   */
++  void freeIdleWorkerMemory(long neededKb) throws InterruptedException;
++
+   /**
+    * Borrows a persistent worker from the pool, creating if necessary and blocking if unavailable.
+    *
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+index 25df6aba979..a4a0c0fe8b5 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerPoolImpl.java
+@@ -14,13 +14,18 @@
+ 
+ package com.google.devtools.build.lib.worker;
+ 
++import static com.google.common.collect.ImmutableList.toImmutableList;
+ import static com.google.common.collect.ImmutableSet.toImmutableSet;
++import static java.util.Comparator.comparing;
+ 
++import com.google.common.annotations.VisibleForTesting;
++import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.ImmutableSet;
+ import com.google.common.flogger.GoogleLogger;
+ import com.google.devtools.build.lib.worker.WorkerProcessStatus.Status;
+ import java.io.IOException;
++import java.time.Instant;
+ import java.util.HashSet;
+ import java.util.LinkedHashMap;
+ import java.util.List;
+@@ -53,13 +58,23 @@ public class WorkerPoolImpl implements WorkerPool {
+   private static final int DEFAULT_MAX_MULTIPLEX_WORKERS = 8;
+ 
+   private final WorkerFactory factory;
++  private final WorkerProcessMetricsCollector metricsCollector;
+ 
+   private final ImmutableMap<String, Integer> singleplexMaxInstances;
+   private final ImmutableMap<String, Integer> multiplexMaxInstances;
+   private final ConcurrentHashMap<WorkerKey, WorkerKeyPool> pools = new ConcurrentHashMap<>();
+ 
+   public WorkerPoolImpl(WorkerFactory factory, WorkerPoolConfig config) {
++    this(factory, config, WorkerProcessMetricsCollector.instance());
++  }
++
++  @VisibleForTesting
++  WorkerPoolImpl(
++      WorkerFactory factory,
++      WorkerPoolConfig config,
++      WorkerProcessMetricsCollector metricsCollector) {
+     this.factory = factory;
++    this.metricsCollector = metricsCollector;
+     this.singleplexMaxInstances =
+         getMaxInstances(config.getWorkerMaxInstances(), DEFAULT_MAX_SINGLEPLEX_WORKERS);
+     this.multiplexMaxInstances =
+@@ -113,6 +128,79 @@ public class WorkerPoolImpl implements WorkerPool {
+         .collect(toImmutableSet());
+   }
+ 
++  @Override
++  public void freeIdleWorkerMemory(long neededKb) throws InterruptedException {
++    int endedProcesses = 0;
++    long freedKb = 0;
++    for (IdleProcess process : getIdleProcesses()) {
++      if (freedKb >= neededKb) {
++        break;
++      }
++      if (Thread.interrupted()) {
++        throw new InterruptedException();
++      }
++      if (endIdleProcess(process.processId())) {
++        endedProcesses++;
++        freedKb += process.memoryKb();
++      }
++    }
++    if (endedProcesses > 0) {
++      logger.atInfo().log(
++          "Ended %d idle worker processes using %d KB because an action needs %d KB more than is"
++              + " available",
++          endedProcesses, freedKb, neededKb);
++    }
++  }
++
++  private record IdleProcess(long processId, int memoryKb, Instant lastCallTime) {}
++
++  /** Returns the measured processes that have idle workers, least recently used first. */
++  private ImmutableList<IdleProcess> getIdleProcesses() {
++    ImmutableSet<Long> processIds =
++        pools.values().stream()
++            .flatMap(p -> p.idleWorkers.stream())
++            .map(Worker::getProcessId)
++            .collect(toImmutableSet());
++    if (processIds.isEmpty()) {
++      return ImmutableList.of();
++    }
++    // Not getLiveWorkerProcessMetrics(), which marks workers it can't measure as killed.
++    ImmutableMap<Long, Integer> memoryKb =
++        metricsCollector.collectResourceUsage().pidToMemoryInKb();
++    return metricsCollector.getPidToWorkerProcessMetrics().values().stream()
++        .filter(m -> processIds.contains(m.getProcessId()))
++        .filter(m -> memoryKb.getOrDefault(m.getProcessId(), 0) > 0)
++        .map(
++            m ->
++                new IdleProcess(
++                    m.getProcessId(),
++                    memoryKb.get(m.getProcessId()),
++                    m.getLastCallTime().orElse(Instant.EPOCH)))
++        .sorted(comparing(IdleProcess::lastCallTime))
++        .collect(toImmutableList());
++  }
++
++  /** Returns whether the process has exited. It keeps running if one of its workers is active. */
++  private boolean endIdleProcess(long processId) {
++    boolean exited = false;
++    for (WorkerKeyPool pool : pools.values()) {
++      // Destroying waits for the process to exit, so it must not happen with the pool locked.
++      for (Worker worker : pool.removeIdleWorkers(processId)) {
++        if (!worker.getWorkerKey().isMultiplex()) {
++          worker.getStatus().maybeUpdateStatus(Status.PENDING_KILL_DUE_TO_MEMORY_PRESSURE);
++        }
++        factory.destroyWorker(worker.getWorkerKey(), worker);
++        if (worker.getExitValue().isPresent()) {
++          // Multiplex workers share their status, also with one created since the pool was locked,
++          // so it can only change once the process is gone.
++          worker.getStatus().maybeUpdateStatus(Status.KILLED_DUE_TO_MEMORY_PRESSURE);
++          exited = true;
++        }
++      }
++    }
++    return exited;
++  }
++
+   @Override
+   public Worker borrowWorker(WorkerKey key) throws IOException, InterruptedException {
+     return getPool(key).borrowWorker(key);
+@@ -241,6 +329,19 @@ public class WorkerPoolImpl implements WorkerPool {
+       return evictedWorkerIds;
+     }
+ 
++    /** Removes the idle workers of the given process, unless it may also have active workers. */
++    private synchronized ImmutableList<Worker> removeIdleWorkers(long processId) {
++      if (key.isMultiplex() && acquired.get() > 0) {
++        return ImmutableList.of();
++      }
++      ImmutableList<Worker> workers =
++          idleWorkers.stream()
++              .filter(w -> w.getProcessId() == processId)
++              .collect(toImmutableList());
++      idleWorkers.removeAll(workers);
++      return workers;
++    }
++
+     private synchronized int getNumActive() {
+       return acquired.get();
+     }
+diff --git a/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java b/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
+index 45bac52d605..591d72a941c 100644
+--- a/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
++++ b/src/main/java/com/google/devtools/build/lib/worker/WorkerProcessMetricsCollector.java
+@@ -232,7 +232,6 @@ public class WorkerProcessMetricsCollector {
+     pidToWorkerProcessMetrics.clear();
+   }
+ 
+-  @VisibleForTesting
+   Map<Long, WorkerProcessMetrics> getPidToWorkerProcessMetrics() {
+     return pidToWorkerProcessMetrics;
+   }
+diff --git a/src/test/java/com/google/devtools/build/lib/actions/BUILD b/src/test/java/com/google/devtools/build/lib/actions/BUILD
+index 12690c5815f..d22327f88dc 100644
+--- a/src/test/java/com/google/devtools/build/lib/actions/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/actions/BUILD
+@@ -69,6 +69,7 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/testing/common:directory_listing_helper",
+         "//src/main/java/com/google/devtools/build/lib/util",
+         "//src/main/java/com/google/devtools/build/lib/util:filetype",
++        "//src/main/java/com/google/devtools/build/lib/util:os",
+         "//src/main/java/com/google/devtools/build/lib/vfs",
+         "//src/main/java/com/google/devtools/build/lib/vfs:pathfragment",
+         "//src/main/java/com/google/devtools/build/lib/vfs/inmemoryfs",
+diff --git a/src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java b/src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java
+new file mode 100644
+index 00000000000..d693ac82775
+--- /dev/null
++++ b/src/test/java/com/google/devtools/build/lib/actions/MachineLoadProviderTest.java
+@@ -0,0 +1,38 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package com.google.devtools.build.lib.actions;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import com.google.devtools.build.lib.util.OS;
++import java.util.OptionalDouble;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.junit.runners.JUnit4;
++
++/** Tests for {@link MachineLoadProvider}. */
++@RunWith(JUnit4.class)
++public final class MachineLoadProviderTest {
++
++  @Test
++  public void getAvailableMemoryMb_onlyKnownOnLinux() {
++    OptionalDouble availableMb = MachineLoadProvider.instance().getAvailableMemoryMb();
++
++    if (OS.getCurrent() == OS.LINUX) {
++      assertThat(availableMb.getAsDouble()).isGreaterThan(0.0);
++    } else {
++      assertThat(availableMb).isEqualTo(OptionalDouble.empty());
++    }
++  }
++}
+diff --git a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
+index 4b854e41aaa..2980aacbdec 100644
+--- a/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/actions/ResourceManagerTest.java
+@@ -16,7 +16,11 @@ package com.google.devtools.build.lib.actions;
+ import static com.google.common.truth.Truth.assertThat;
+ import static org.junit.Assert.assertThrows;
+ import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.doThrow;
+ import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+@@ -53,6 +57,7 @@ import java.io.IOException;
+ import java.time.Duration;
+ import java.util.Collection;
+ import java.util.NoSuchElementException;
++import java.util.OptionalDouble;
+ import java.util.concurrent.CountDownLatch;
+ import java.util.concurrent.CyclicBarrier;
+ import java.util.concurrent.TimeUnit;
+@@ -891,6 +896,158 @@ public final class ResourceManagerTest {
+     }
+   }
+ 
++  private WorkerPool useWorkerPoolWithAvailableMemoryMb(double availableMb) throws Exception {
++    WorkerPool workerPool = mock(WorkerPool.class);
++    when(workerPool.hasAvailableQuota(any())).thenReturn(true);
++    when(workerPool.borrowWorker(any())).thenReturn(worker);
++    manager.setWorkerPool(workerPool);
++    manager.initializeLoadFunctionality(
++        machineLoadProvider,
++        /* cpuLoadScheduling= */ false,
++        /* memoryLoadScheduling= */ false,
++        Duration.ofSeconds(5));
++    when(machineLoadProvider.getAvailableMemoryMb()).thenReturn(OptionalDouble.of(availableMb));
++    return workerPool;
++  }
++
++  @Test
++  public void testFreeMemory_freesWhatIsMissing() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(400);
++
++    acquire(500, 0, 0);
++
++    verify(workerPool).freeIdleWorkerMemory(100 * 1024);
++  }
++
++  @Test
++  public void testFreeMemory_nothingMissing_freesNothing() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(400);
++
++    release(acquire(400, 0, 0));
++    release(acquire(0, 1, 0));
++
++    verify(workerPool, never()).freeIdleWorkerMemory(anyLong());
++  }
++
++  @Test
++  public void testFreeMemory_availableMemoryUnknown_freesNothing() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(0);
++    when(machineLoadProvider.getAvailableMemoryMb()).thenReturn(OptionalDouble.empty());
++
++    acquire(500, 0, 0);
++
++    verify(workerPool, never()).freeIdleWorkerMemory(anyLong());
++  }
++
++  @Test
++  public void testFreeMemory_requestForWorker_freesNothing() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(400);
++
++    acquire(500, 0, 0, "dummy");
++
++    verify(workerPool, never()).freeIdleWorkerMemory(anyLong());
++  }
++
++  @Test
++  public void testFreeMemory_noWorkerPool_acquires() throws Exception {
++    useWorkerPoolWithAvailableMemoryMb(400);
++    manager.setWorkerPool(null);
++
++    acquire(500, 0, 0);
++
++    assertThat(manager.inUse()).isTrue();
++  }
++
++  @Test
++  public void testFreeMemory_requestThatWaited_freesWhatIsMissingWhenGranted() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(1000);
++    ResourceHandle first = acquire(600, 0, 0);
++    TestThread thread = new TestThread(() -> release(acquire(700, 0, 0)));
++    thread.start();
++    while (manager.getWaitCount() == 0) {
++      Thread.sleep(1);
++    }
++    when(machineLoadProvider.getAvailableMemoryMb()).thenReturn(OptionalDouble.of(500));
++
++    release(first);
++    thread.joinAndAssertState(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++
++    verify(workerPool).freeIdleWorkerMemory(200 * 1024);
++  }
++
++  @Test
++  public void testFreeMemory_interrupted_releasesResources() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(400);
++    doThrow(new InterruptedException()).when(workerPool).freeIdleWorkerMemory(anyLong());
++
++    assertThrows(InterruptedException.class, () -> acquire(500, 0, 0));
++
++    assertThat(manager.inUse()).isFalse();
++    assertThat(manager.threadHasResources()).isFalse();
++  }
++
++  @Test
++  public void testFreeMemory_whileFreeing_onlyRequestsShortOfMemoryWait() throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(300);
++    CountDownLatch freeing = new CountDownLatch(1);
++    CountDownLatch finishFreeing = new CountDownLatch(1);
++    doAnswer(
++            args -> {
++              freeing.countDown();
++              finishFreeing.await();
++              return null;
++            })
++        .when(workerPool)
++        .freeIdleWorkerMemory(anyLong());
++    TestThread first = new TestThread(() -> release(acquire(400, 0, 0)));
++    first.start();
++    freeing.await();
++
++    release(acquire(100, 0, 0));
++
++    TestThread second = new TestThread(() -> release(acquire(400, 0, 0)));
++    second.start();
++    while (second.getState() != Thread.State.WAITING) {
++      Thread.sleep(1);
++    }
++    when(machineLoadProvider.getAvailableMemoryMb()).thenReturn(OptionalDouble.of(1000));
++    finishFreeing.countDown();
++    first.joinAndAssertState(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++    second.joinAndAssertState(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++
++    verify(workerPool).freeIdleWorkerMemory(anyLong());
++    assertThat(manager.inUse()).isFalse();
++  }
++
++  @Test
++  public void testFreeMemory_interruptedWhileOtherRequestFrees_releasesResources()
++      throws Exception {
++    WorkerPool workerPool = useWorkerPoolWithAvailableMemoryMb(300);
++    CountDownLatch freeing = new CountDownLatch(1);
++    CountDownLatch finishFreeing = new CountDownLatch(1);
++    doAnswer(
++            args -> {
++              freeing.countDown();
++              finishFreeing.await();
++              return null;
++            })
++        .when(workerPool)
++        .freeIdleWorkerMemory(anyLong());
++    TestThread first = new TestThread(() -> release(acquire(400, 0, 0)));
++    first.start();
++    freeing.await();
++    TestThread second =
++        new TestThread(() -> assertThrows(InterruptedException.class, () -> acquire(400, 0, 0)));
++    second.start();
++
++    second.interrupt();
++    second.joinAndAssertState(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++    finishFreeing.countDown();
++    first.joinAndAssertState(TestUtils.WAIT_TIMEOUT_MILLISECONDS);
++
++    assertThat(manager.inUse()).isFalse();
++  }
++
+   @Test
+   public void testUnavailableCpuFailsWhenWorkerQuotaUnavailable() throws Exception {
+     WorkerPool workerPool = mock(WorkerPool.class);
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
+index a2f696e20c4..2da1b3c0e65 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerPoolTest.java
+@@ -15,25 +15,43 @@ package com.google.devtools.build.lib.worker;
+ 
+ import static com.google.common.truth.Truth.assertThat;
+ import static com.google.devtools.build.lib.worker.WorkerTestUtils.createWorkerKey;
++import static java.util.concurrent.TimeUnit.SECONDS;
+ import static org.junit.Assert.assertThrows;
+ import static org.junit.Assume.assumeTrue;
+ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.spy;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+ 
+ import com.google.common.collect.ImmutableList;
++import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.ImmutableSet;
+ import com.google.common.collect.Maps;
+ import com.google.devtools.build.lib.clock.BlazeClock;
++import com.google.devtools.build.lib.metrics.CgroupsInfoCollector;
++import com.google.devtools.build.lib.metrics.PsInfoCollector;
++import com.google.devtools.build.lib.metrics.ResourceSnapshot;
++import com.google.devtools.build.lib.testutil.ManualClock;
+ import com.google.devtools.build.lib.testutil.TestThread;
+ import com.google.devtools.build.lib.vfs.DigestHashFunction;
+ import com.google.devtools.build.lib.vfs.FileSystem;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
+ import com.google.devtools.build.lib.worker.WorkerProcessStatus.Status;
++import com.google.devtools.build.lib.worker.WorkerTestUtils.FakeSubprocess;
+ import com.google.devtools.common.options.Options;
++import java.io.IOException;
++import java.io.PipedInputStream;
++import java.io.PipedOutputStream;
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.CompletableFuture;
++import org.junit.After;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -97,6 +115,11 @@ public class WorkerPoolTest {
+         .destroyWorker(any(), any());
+   }
+ 
++  @After
++  public void tearDown() {
++    WorkerMultiplexerManager.resetForTesting();
++  }
++
+   @Test
+   public void testBorrow_createsWhenNeeded() throws Exception {
+     WorkerKey workerKey = createWorkerKey(fileSystem, "mnem", false);
+@@ -368,4 +391,246 @@ public class WorkerPoolTest {
+     verify(factoryMock).destroyWorker(workerKey, worker1);
+     verify(factoryMock).destroyWorker(workerKey, worker2);
+   }
++
++  private static class ProcessWithId extends FakeSubprocess {
++    private final long processId;
++
++    ProcessWithId(long processId) throws IOException {
++      super(new PipedInputStream(new PipedOutputStream()));
++      this.processId = processId;
++    }
++
++    @Override
++    public long getProcessId() {
++      return processId;
++    }
++  }
++
++  private final ManualClock clock = new ManualClock();
++  private final Map<Long, Integer> processMemoryKb = new HashMap<>();
++  private WorkerProcessMetricsCollector metricsCollector;
++
++  private void useMeasuredWorkers() throws Exception {
++    metricsCollector =
++        spy(
++            new WorkerProcessMetricsCollector(
++                mock(PsInfoCollector.class), mock(CgroupsInfoCollector.class)));
++    metricsCollector.setClock(clock);
++    doAnswer(
++            args ->
++                ResourceSnapshot.create(ImmutableMap.copyOf(processMemoryKb), clock.now()))
++        .when(metricsCollector)
++        .collectResourceUsage();
++    workerPool =
++        new WorkerPoolImpl(
++            factoryMock,
++            new WorkerPoolConfig(
++                /* workerMaxInstances= */ ImmutableList.of(Maps.immutableEntry("mnem", 2)),
++                /* workerMaxMultiplexInstances= */ ImmutableList.of(
++                    Maps.immutableEntry("mnem", 2))),
++            metricsCollector);
++    doAnswer(args -> createWorkerWithProcess(args.getArgument(0))).when(factoryMock).create(any());
++  }
++
++  private Worker createWorkerWithProcess(WorkerKey key) throws Exception {
++    int workerId = workerIds++;
++    Path logFile = fileSystem.getPath("/logDir");
++    Worker worker;
++    if (key.isMultiplex()) {
++      WorkerMultiplexer multiplexer = WorkerMultiplexerManager.getInstance(key, logFile);
++      multiplexer.setProcessFactory(params -> new ProcessWithId(100 + workerId));
++      worker = new WorkerProxy(key, workerId, logFile, multiplexer, key.getExecRoot());
++    } else {
++      worker =
++          new WorkerTestUtils.TestWorker(
++              key,
++              workerId,
++              fileSystem.getPath("/workDir"),
++              logFile,
++              new ProcessWithId(100 + workerId),
++              options);
++    }
++    worker.prepareExecution(null, null, null, ImmutableMap.of());
++    return worker;
++  }
++
++  private Worker borrowMeasured(WorkerKey key, int memoryKb) throws Exception {
++    Worker worker = workerPool.borrowWorker(key);
++    clock.advanceMillis(1000);
++    metricsCollector.registerWorker(
++        worker.getWorkerId(),
++        worker.getProcessId(),
++        worker.getStatus(),
++        key.getMnemonic(),
++        key.isMultiplex(),
++        key.isSandboxed(),
++        key.hashCode(),
++        /* cgroup= */ null);
++    processMemoryKb.put(worker.getProcessId(), memoryKb);
++    return worker;
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_endsLeastRecentlyUsedUntilCovered() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", false);
++    WorkerKey otherKey = createWorkerKey(fileSystem, "other", false);
++    Worker oldest = borrowMeasured(key, 300);
++    Worker middle = borrowMeasured(otherKey, 200);
++    Worker newest = borrowMeasured(key, 400);
++    workerPool.returnWorker(key, newest);
++    workerPool.returnWorker(otherKey, middle);
++    workerPool.returnWorker(key, oldest);
++
++    workerPool.freeIdleWorkerMemory(500);
++
++    assertThat(workerPool.getIdleWorkers()).containsExactly(newest.getWorkerId());
++    assertThat(oldest.getStatus().get()).isEqualTo(Status.KILLED_DUE_TO_MEMORY_PRESSURE);
++    assertThat(middle.getStatus().get()).isEqualTo(Status.KILLED_DUE_TO_MEMORY_PRESSURE);
++    assertThat(newest.getStatus().isValid()).isTrue();
++    assertThat(workerPool.getMaxTotalPerKey(key)).isEqualTo(2);
++    assertThat(workerPool.getNumActive(key)).isEqualTo(0);
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_keepsActiveAndUnmeasuredWorkers() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", false);
++    WorkerKey otherKey = createWorkerKey(fileSystem, "other", false);
++    Worker active = borrowMeasured(key, 300);
++    Worker idle = borrowMeasured(key, 300);
++    Worker unmeasured = borrowMeasured(otherKey, 0);
++    workerPool.returnWorker(key, idle);
++    workerPool.returnWorker(otherKey, unmeasured);
++
++    workerPool.freeIdleWorkerMemory(1000);
++
++    assertThat(workerPool.getIdleWorkers()).containsExactly(unmeasured.getWorkerId());
++    assertThat(idle.getExitValue()).isPresent();
++    assertThat(active.getExitValue()).isEmpty();
++    assertThat(unmeasured.getStatus().isValid()).isTrue();
++    workerPool.returnWorker(key, active);
++    assertThat(workerPool.getIdleWorkers())
++        .containsExactly(active.getWorkerId(), unmeasured.getWorkerId());
++    assertThat(workerPool.getMaxTotalPerKey(key)).isEqualTo(2);
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_noIdleWorkers_doesNotMeasure() throws Exception {
++    useMeasuredWorkers();
++    borrowMeasured(createWorkerKey(fileSystem, "mnem", false), 300);
++
++    workerPool.freeIdleWorkerMemory(1000);
++
++    verify(metricsCollector, never()).collectResourceUsage();
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_multiplexWithActiveWorker_isKept() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", true, "fakeBinary");
++    Worker active = borrowMeasured(key, 300);
++    Worker idle = borrowMeasured(key, 300);
++    workerPool.returnWorker(key, idle);
++
++    workerPool.freeIdleWorkerMemory(1000);
++
++    assertThat(workerPool.getIdleWorkers()).containsExactly(idle.getWorkerId());
++    assertThat(active.getExitValue()).isEmpty();
++    workerPool.returnWorker(key, active);
++    assertThat(workerPool.getIdleWorkers())
++        .containsExactly(idle.getWorkerId(), active.getWorkerId());
++    assertThat(workerPool.getMaxTotalPerKey(key)).isEqualTo(2);
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_idleMultiplex_countsProcessOnce() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey multiplexKey = createWorkerKey(fileSystem, "mnem", true, "fakeBinary");
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", false);
++    Worker proxy1 = borrowMeasured(multiplexKey, 300);
++    Worker proxy2 = borrowMeasured(multiplexKey, 300);
++    Worker second = borrowMeasured(key, 300);
++    Worker third = borrowMeasured(key, 300);
++    workerPool.returnWorker(multiplexKey, proxy1);
++    workerPool.returnWorker(multiplexKey, proxy2);
++    workerPool.returnWorker(key, second);
++    workerPool.returnWorker(key, third);
++
++    workerPool.freeIdleWorkerMemory(600);
++
++    assertThat(workerPool.getIdleWorkers()).containsExactly(third.getWorkerId());
++    assertThat(proxy1.getExitValue()).isPresent();
++    assertThat(proxy1.getStatus().get()).isEqualTo(Status.KILLED_DUE_TO_MEMORY_PRESSURE);
++    assertThat(second.getExitValue()).isPresent();
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_multiplexBorrowedMeanwhile_staysValid() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", true, "fakeBinary");
++    Worker idle = borrowMeasured(key, 300);
++    workerPool.returnWorker(key, idle);
++    List<Worker> borrowed = new ArrayList<>();
++    doAnswer(
++            args -> {
++              borrowed.add(workerPool.borrowWorker(key));
++              args.<Worker>getArgument(1).destroy();
++              return null;
++            })
++        .when(factoryMock)
++        .destroyWorker(any(), any());
++
++    workerPool.freeIdleWorkerMemory(300);
++
++    assertThat(borrowed).hasSize(1);
++    assertThat(borrowed.get(0).getExitValue()).isEmpty();
++    workerPool.returnWorker(key, borrowed.get(0));
++    assertThat(workerPool.getIdleWorkers()).containsExactly(borrowed.get(0).getWorkerId());
++    assertThat(workerPool.getMaxTotalPerKey(key)).isEqualTo(2);
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_destroysWithoutPoolLock() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", false);
++    workerPool.returnWorker(key, borrowMeasured(key, 300));
++    List<Boolean> quotas = new ArrayList<>();
++    doAnswer(
++            args -> {
++              quotas.add(
++                  CompletableFuture.supplyAsync(() -> workerPool.hasAvailableQuota(key))
++                      .get(30, SECONDS));
++              args.<Worker>getArgument(1).destroy();
++              return null;
++            })
++        .when(factoryMock)
++        .destroyWorker(any(), any());
++
++    workerPool.freeIdleWorkerMemory(300);
++
++    assertThat(quotas).containsExactly(true);
++  }
++
++  @Test
++  public void testFreeIdleWorkerMemory_interrupted_endsNoMoreWorkers() throws Exception {
++    useMeasuredWorkers();
++    WorkerKey key = createWorkerKey(fileSystem, "mnem", false);
++    Worker worker1 = borrowMeasured(key, 300);
++    Worker worker2 = borrowMeasured(key, 300);
++    workerPool.returnWorker(key, worker1);
++    workerPool.returnWorker(key, worker2);
++    doAnswer(
++            args -> {
++              args.<Worker>getArgument(1).destroy();
++              Thread.currentThread().interrupt();
++              return null;
++            })
++        .when(factoryMock)
++        .destroyWorker(any(), any());
++
++    assertThrows(InterruptedException.class, () -> workerPool.freeIdleWorkerMemory(600));
++
++    assertThat(workerPool.getIdleWorkers()).containsExactly(worker2.getWorkerId());
++  }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java b/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
+index f28160d7005..bacee935fe3 100644
+--- a/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
++++ b/src/test/java/com/google/devtools/build/lib/worker/WorkerTestUtils.java
+@@ -351,6 +351,9 @@ public class WorkerTestUtils {
+         return ImmutableSet.of();
+       }
+ 
++      @Override
++      public void freeIdleWorkerMemory(long neededKb) {}
++
+       @Override
+       public Worker borrowWorker(WorkerKey key) throws IOException, InterruptedException {
+         return worker;
+diff --git a/src/test/shell/integration/bazel_worker_test.sh b/src/test/shell/integration/bazel_worker_test.sh
+index 6e53316c4c0..02473e16299 100755
+--- a/src/test/shell/integration/bazel_worker_test.sh
++++ b/src/test/shell/integration/bazel_worker_test.sh
+@@ -841,6 +841,50 @@ EOF
+   (( metric_events >= 2 )) || fail "Expected at least 2 \"Per-mnemonic worker memory usage\"metric collections"
+ }
+ 
++function test_idle_worker_ends_when_action_needs_its_memory() {
++  if ! is_linux; then
++    echo "Skipping test: available memory is only known on Linux"
++    return 0
++  fi
++
++  prepare_example_worker
++  cat >big.bzl <<EOF
++def _resources(os, inputs):
++  return {"memory": 100000000}
++
++def _impl(ctx):
++  ctx.actions.run_shell(
++      outputs = [ctx.outputs.out],
++      command = "echo done > " + ctx.outputs.out.path,
++      resource_set = _resources,
++  )
++
++big = rule(implementation = _impl, outputs = {"out": "%{name}.out"})
++EOF
++  cat >>BUILD <<EOF
++load(":big.bzl", "big")
++
++[work(
++  name = "hello_world_%s" % idx,
++  worker = ":worker",
++  worker_args = ["--worker_protocol=${WORKER_PROTOCOL}"],
++  args = ["hello world"],
++) for idx in range(2)]
++
++big(name = "big")
++EOF
++
++  bazel build :hello_world_0 &> "$TEST_log" || fail "build failed"
++  expect_log "Created new ${WORKER_TYPE} singleplex Work worker"
++
++  bazel build --local_resources=memory=100000000 :big &> "$TEST_log" \
++    || fail "build failed"
++  expect_log "Destroying Work worker (id [0-9]\+, key hash -\?[0-9]\+) with cause: PENDING_KILL_DUE_TO_MEMORY_PRESSURE"
++
++  bazel build :hello_world_1 &> "$TEST_log" || fail "build failed"
++  expect_log "Created new ${WORKER_TYPE} singleplex Work worker"
++}
++
+ function do_test_sandbox_cleanup {
+   # Skip if worker sandboxing isn't enabled.
+   if [[ "${WORKER_TYPE}" != "sandboxed" ]]; then

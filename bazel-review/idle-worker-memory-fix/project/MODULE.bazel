@@ -1,0 +1,1 @@
+module(name = "idle_worker_memory")
