@@ -1,7 +1,7 @@
 # gopackagesdriver answers a pattern with the go_binary targets that have sources and no transition.
 set -eu
 . ../bench/bazel-review/test-then-fix.sh
-fails_then_passes rules-go-driver-binaries //go/tools/gopackagesdriver:gopackagesdriver_test "Expected roots \[//cmd:lib //cmd:with_srcs\], got roots \[//cmd:lib\]"
+fails_then_passes rules-go-driver-binaries //go/tools/gopackagesdriver:gopackagesdriver_test "Expected roots \[//cmd:lib //cmd:with_srcs\], got \[//cmd:lib\] roots"
 echo "RESULT pattern: fails on the base, passes with the fix"
 # With "except" turned into "union", the answer has every binary. This shows that the test sees each
 # binary that the query leaves out.
@@ -14,7 +14,7 @@ run test --test_output=errors //go/tools/gopackagesdriver:gopackagesdriver_test 
 tail -n 40 all.log
 [ "$code" = 3 ] || { echo "ERROR: exit code $code without the exclusions, not 3"; exit 1; }
 for name in goos gotags linkmode msan pgoprofile pure race; do
-  grep "got roots" all.log | grep -q "//cmd:$name[] ]" || { echo "ERROR: $name is not in the answer"; exit 1; }
+  grep -Eq "Expected roots .*, got \[(.* )?//cmd:$name[] ]" all.log || { echo "ERROR: $name is not in the answer"; exit 1; }
 done
 echo "RESULT exclusions: the test sees all seven binaries that set an attribute"
 mv builder.keep $builder

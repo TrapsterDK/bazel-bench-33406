@@ -1,9 +1,23 @@
 [
-  {
-    "name": "rules_go SDK repository labels, two tests alone, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_go",
-    "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
-    "script": "rules-go-sdk-repos-alone",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "rules_go driver binaries, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-driver-binaries",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go driver binaries, Bazel 7, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-driver-binaries-bazel7",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_go driver binaries, Bazel 8, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_go",
+  "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6",
+  "script": "rules-go-driver-binaries-bazel8",
+  "os": "ubuntu-24.04"
+ }
 ]
