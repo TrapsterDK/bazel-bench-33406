@@ -1,54 +1,67 @@
+diff --git a/perl/private/BUILD.bazel b/perl/private/BUILD.bazel
+index c279013..55c4b4c 100644
+--- a/perl/private/BUILD.bazel
++++ b/perl/private/BUILD.bazel
+@@ -2,6 +2,7 @@ load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
+ load(":perl_tool.bzl", "perl_tool")
+ 
+ exports_files([
++    "RulesPerlTestCheck.pm",
+     "binary_wrapper.bat.tpl",
+     "binary_wrapper.sh.tpl",
+     "entrypoint.pl",
+diff --git a/perl/private/RulesPerlTestCheck.pm b/perl/private/RulesPerlTestCheck.pm
+new file mode 100644
+index 0000000..2f23cbb
+--- /dev/null
++++ b/perl/private/RulesPerlTestCheck.pm
+@@ -0,0 +1,23 @@
++package RulesPerlTestCheck;
++
++use strict;
++use warnings;
++
++# The script sees the same @INC as without this module.
++@INC = grep { "$_/RulesPerlTestCheck.pm" ne __FILE__ } @INC;
++
++my $pid = $$;
++
++# Fails a script that imports Test::More and exits with 0 without a test or a plan.
++# This is compiled before the script, so it runs after the END blocks of the script.
++END {
++    if ($$ == $pid && $? == 0 && defined &main::ok && defined &Test2::API::test2_stack && \&main::ok == \&Test::More::ok) {
++        my $hub = Test2::API::test2_stack()->top;
++        if (!$hub->no_ending && !$hub->plan && !$hub->count) {
++            print STDERR "$0 uses Test::More, but ran no tests.\n";
++            $? = 1;
++        }
++    }
++}
++
++1;
 diff --git a/perl/private/entrypoint.pl b/perl/private/entrypoint.pl
-index 978c887..d1c1b78 100644
+index 978c887..cfd9328 100644
 --- a/perl/private/entrypoint.pl
 +++ b/perl/private/entrypoint.pl
-@@ -90,8 +90,43 @@ if (defined $ENV{RULES_PERL_DEBUG}) {
-     warn "[DEBUG] Subprocess command: @cmd\n";
- }
+@@ -82,8 +82,15 @@ my $perl = abs_path($^X);
+ # Build -I include flags
+ my @inc_flags = map { ('-I', $_) } @include_paths;
  
-+my $must_print = $config->{is_test} && uses_test_more($main_path);
-+my $printed = 0;
-+my $killed_by;
++# Load the check that fails a test script without tests
++my @test_flags;
++if (defined $config->{test_check}) {
++    my $test_check = "$runfiles/$config->{test_check}";
++    @test_flags = ('-I', dirname($test_check), '-MRulesPerlTestCheck') if -f $test_check;
++}
 +
- # Run the command in a subprocess, exit with its code, or with 128 plus the
- # number of the signal that killed it, as a shell does
--my $exit = system(@cmd);
-+if ($must_print) {
-+    # As with system, the script decides what SIGINT and SIGQUIT do. After a
-+    # signal that ends this process, read what the script still prints.
-+    local $SIG{INT} = local $SIG{QUIT} = sub { };
-+    local $SIG{HUP} = local $SIG{TERM} = sub { $killed_by = shift };
-+    open my $output, '-|', @cmd or die "Failed to run '$perl': $!\n";
-+    binmode $output;
-+    binmode STDOUT;
-+    $| = 1;
-+    while (1) {
-+        my $size = sysread $output, my $buffer, 65536;
-+        next if !defined $size && $!{EINTR};
-+        last if !$size;
-+        $printed = 1;
-+        print $buffer;
-+    }
-+    close $output;
-+} else {
-+    system(@cmd);
-+}
-+my $exit = $?;
-+kill $killed_by, $$ if $killed_by;
- my $signal = $exit & 127;
-+if ($exit == 0 && $must_print && !$printed) {
-+    warn "$main_path uses Test::More, but printed no test results.\n";
-+    exit 1;
-+}
- exit($signal ? 128 + $signal : $exit >> 8);
-+
-+sub uses_test_more {
-+    my ($path) = @_;
-+    open my $script, '<', $path or die "Failed to open '$path': $!\n";
-+    return grep { /^\s*use\s+Test::More\b/ } <$script>;
-+}
+ # Build the full command array
+-my @cmd = ($perl, @$perlopt, @inc_flags, $main_path, @extra_args);
++my @cmd = ($perl, @$perlopt, @inc_flags, @test_flags, $main_path, @extra_args);
+ 
+ # Debug output if RULES_PERL_DEBUG is set
+ if (defined $ENV{RULES_PERL_DEBUG}) {
 diff --git a/perl/private/perl.bzl b/perl/private/perl.bzl
-index 0bfa337..5d8a132 100644
+index 0bfa337..ff03888 100644
 --- a/perl/private/perl.bzl
 +++ b/perl/private/perl.bzl
 @@ -166,7 +166,7 @@ def _rlocationpath(file, workspace_name):
@@ -56,27 +69,51 @@ index 0bfa337..5d8a132 100644
      return "{}/{}".format(workspace_name, file.short_path)
  
 -def _perl_binary_implementation(ctx):
-+def _perl_binary_implementation(ctx, is_test = False):
++def _perl_binary_implementation(ctx, test_check = None):
      toolchain = ctx.toolchains["@rules_perl//perl:toolchain_type"].perl_runtime
      interpreter = toolchain.interpreter
  
-@@ -202,6 +202,7 @@ def _perl_binary_implementation(ctx):
-         output = config,
-         content = json.encode_indent({
-             "includes": include_paths.to_list(),
-+            "is_test": is_test,
-             "perlopt": toolchain.perlopt + ctx.attr.perlopt,
-             "runfiles": [
+@@ -195,7 +195,7 @@ def _perl_binary_implementation(ctx):
+             ctx.file._entrypoint,
+             output,
+             config,
+-        ],
++        ] + ([test_check] if test_check else []),
+     )
+ 
+     ctx.actions.write(
+@@ -207,6 +207,7 @@ def _perl_binary_implementation(ctx):
                  _rlocationpath(src, ctx.workspace_name)
+                 for src in depset(transitive = [transitive_sources.srcs, toolchain.runtime]).to_list()
+             ],
++            "test_check": _rlocationpath(test_check, ctx.workspace_name) if test_check else None,
+         }),
+     )
+ 
 @@ -237,7 +238,7 @@ def _perl_binary_implementation(ctx):
      ]
  
  def _perl_test_implementation(ctx):
 -    return _perl_binary_implementation(ctx)
-+    return _perl_binary_implementation(ctx, is_test = True)
++    return _perl_binary_implementation(ctx, test_check = ctx.file._test_check)
  
  perl_binary = rule(
      attrs = _EXECUTABLE_PERL_ATTRS,
+@@ -247,7 +248,13 @@ perl_binary = rule(
+ )
+ 
+ perl_test = rule(
+-    attrs = _EXECUTABLE_PERL_ATTRS,
++    attrs = _EXECUTABLE_PERL_ATTRS | {
++        "_test_check": attr.label(
++            doc = "The module that fails a test script without tests.",
++            allow_single_file = True,
++            default = Label("//perl/private:RulesPerlTestCheck.pm"),
++        ),
++    },
+     executable = True,
+     test = True,
+     implementation = _perl_test_implementation,
 diff --git a/test/entrypoint/BUILD.bazel b/test/entrypoint/BUILD.bazel
 index babcc93..59c2240 100644
 --- a/test/entrypoint/BUILD.bazel
@@ -104,10 +141,10 @@ index babcc93..59c2240 100644
      srcs = ["exit_code_test.t"],
 diff --git a/test/entrypoint/empty_test_test.t b/test/entrypoint/empty_test_test.t
 new file mode 100644
-index 0000000..20423d4
+index 0000000..c6a64af
 --- /dev/null
 +++ b/test/entrypoint/empty_test_test.t
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,26 @@
 +use strict;
 +use warnings;
 +
@@ -130,64 +167,49 @@ index 0000000..20423d4
 +is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
 +is(exit_code('ok(1); done_testing;'), 0, 'a test');
 +is(exit_code('plan(skip_all => "reason");'), 0, 'all skipped');
-+is(exit_code('print "1..1\nok 1\n";'), 0, 'printed results');
-+is(exit_code('my $test = Test::Builder->create; $test->plan(tests => 1); $test->ok(1);'), 0, 'another Test::Builder');
-+is(exit_code('$ENV{SCRIPT} = "ok(1); done_testing;"; system($^X, $0);'), 0, 'tests in a child');
++is(exit_code('Test::More->builder->no_ending(1);'), 0, 'the check is turned off');
++is(exit_code('die if grep { m{perl/private$} } @INC; ok(1); done_testing;'), 0, 'the same @INC');
 +
 +done_testing;
 diff --git a/test/entrypoint/exit_code_test.t b/test/entrypoint/exit_code_test.t
-index 7a08ade..1e8f5e5 100644
+index 7a08ade..82205a2 100644
 --- a/test/entrypoint/exit_code_test.t
 +++ b/test/entrypoint/exit_code_test.t
-@@ -28,14 +28,49 @@ sub exit_code {
+@@ -28,14 +28,36 @@ sub exit_code {
      return system($^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--') >> 8;
  }
  
--write_file("$tmp/config.json", encode_json({includes => [], perlopt => []}));
-+# Runs the script in its own process group, so that it can send a signal to all of it.
-+sub run_in_group {
-+    my ($main) = @_;
-+    write_file("$tmp/main.pl", $main);
-+    my $pid = fork // die "fork: $!\n";
-+    if (!$pid) {
-+        setpgrp;
-+        $SIG{INT} = $SIG{TERM} = 'DEFAULT';
-+        $ENV{RUNFILES_DIR} = $tmp;
-+        open STDOUT, '>', "$tmp/output" or die "open $tmp/output: $!\n";
-+        exec $^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--' or die "exec: $!\n";
-+    }
-+    waitpid $pid, 0;
-+    my $status = $?;
-+    open my $fh, '<', "$tmp/output" or die "open $tmp/output: $!\n";
-+    return ($status, do { local $/; <$fh> } // '');
++# Whether a process that would run for 10 more seconds has ended by itself.
++sub waited {
++    return -e "$tmp/waited";
 +}
 +
-+write_file("$tmp/config.json", encode_json({includes => [], is_test => JSON::PP::true, perlopt => []}));
++my $sleep = "sleep 10; open my \$fh, '>', '$tmp/waited';";
++
+ write_file("$tmp/config.json", encode_json({includes => [], perlopt => []}));
  
  is(exit_code('exit 0;'), 0, 'success');
  is(exit_code('exit 3;'), 3, 'the exit code of the script is kept');
  
  SKIP: {
 -    skip 'Windows has no signals', 1 if $^O eq 'MSWin32';
-+    skip 'Windows has no signals', 4 if $^O eq 'MSWin32';
++    skip 'Windows has no signals', 5 if $^O eq 'MSWin32';
      is(exit_code('kill "KILL", $$; sleep 10;'), 128 + 9, 'a script killed by a signal fails');
 +
-+    my ($status, $output) = run_in_group(<<'EOF');
-+use Test::More;
-+$SIG{INT} = sub { sleep 1; exit 7 };
-+kill '-INT', getpgrp;
-+sleep 10;
-+EOF
-+    is($status >> 8, 7, 'a script can handle SIGINT');
++    is(exit_code("use Test::More; if (!fork) { $sleep exit } ok(1); done_testing;"), 0, 'a script with a child');
++    ok(!waited(), 'the child is not waited for');
 +
-+    ($status, $output) = run_in_group(<<'EOF');
-+use Test::More;
-+$SIG{TERM} = sub { sleep 1; print "cleaned up\n"; exit };
-+kill '-TERM', getpgrp;
-+sleep 10;
-+EOF
-+    is($status & 127, 15, 'SIGTERM ends the test');
-+    is($output, "cleaned up\n", 'the output after SIGTERM is kept');
++    write_file("$tmp/main.pl", "use Test::More; open my \$started, '>', '$tmp/started'; $sleep");
++    my $pid = fork // die "fork: $!\n";
++    if (!$pid) {
++        $ENV{RUNFILES_DIR} = $tmp;
++        exec $^X, $entrypoint, "$tmp/config.json", "$tmp/main.pl", '--' or die "exec: $!\n";
++    }
++    select undef, undef, undef, 0.1 until -e "$tmp/started";
++    kill 'TERM', $pid;
++    waitpid $pid, 0;
++    is($? & 127, 15, 'SIGTERM ends the test');
++    ok(!waited(), 'the script is not waited for');
  }
  
  done_testing;
