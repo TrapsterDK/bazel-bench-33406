@@ -26,12 +26,14 @@ if [ -n "${USE_BAZEL_VERSION:-}" ]; then
   # The nested Bazel of the tests reads this file too, and has to find the same version.
   printf '%s\n' 'common --lockfile_mode=update' 'test --test_env=PATH --test_env=USE_BAZEL_VERSION' >> .bazelrc
 fi
-version="$(bazel "${startup[@]}" version --gnu_format | tr -d '\r')"
+# Bazelisk prints its own version on another line.
+version="$(bazel "${startup[@]}" version --gnu_format | tr -d '\r' | sed -n 's/^bazel /bazel /p')"
+test -n "$version"
 echo "$version, ${RUNNER_OS:-local}, $(git rev-parse HEAD)"
 
 tests=(
   //test/path_mapping:deploy_jar_test
-  //test/path_mapping:scalac_diagnostics_test
+  //test/path_mapping:scalac_generated_source_test
   //test/path_mapping:scalac_jvm_flag_test
   //test/path_mapping:scalac_option_test
   //test/path_mapping:scalac_semanticdb_test
@@ -58,6 +60,11 @@ bazel "${startup[@]}" build "${common[@]}" --worker_verbose "${flags[@]}" \
   //test:HelloLib //test/path_mapping:binary //test/path_mapping:library_2.13.18 \
   //test/path_mapping:library_3.3.9 //test/proto:test_strip_import_prefix || result=1
 "$python" -I "$bench/scalac-path-mapping-mapped.py" "$work/path-mapping-exec.json" || result=1
+
+# SemanticDB files are named after their source, so this fails if a generated source is mapped.
+bazel "${startup[@]}" build "${common[@]}" "${flags[@]}" \
+  --extra_toolchains=//test/semanticdb:semanticdb_nobundle_toolchain \
+  //test/path_mapping:generated_source || result=1
 
 bazel "${startup[@]}" shutdown
 exit "$result"
