@@ -1,0 +1,505 @@
+diff --git a/docs/docs/sandboxing.mdx b/docs/docs/sandboxing.mdx
+index 76f7c5ea92aadff86297fd8ecc19cab8ba837379..330ac60e92208793cb5608098d0f57cc7ee4017c 100644
+--- a/docs/docs/sandboxing.mdx
++++ b/docs/docs/sandboxing.mdx
+@@ -101,9 +101,16 @@ sandbox strategy is supported).
+ are mapped by `--experimental_output_paths=strip`; such actions can't run in the
+ main execroot. It stages the inputs at their mapped paths in a separate
+ directory, then moves the outputs back to their unmapped paths in the execroot.
+-On Windows, the inputs are hard links (or copies, where linking fails), and the
+-strategy follows `local` in the default strategies, since Windows has no other
+-sandbox by default.
++On Windows, the input files are hard links (or copies, where linking fails), and
++the strategy follows `local` in the default strategies, since Windows has no
++other sandbox by default.
++
++A source directory is staged as one symlink to the original directory (a junction
++on Windows). An action that creates, changes or deletes files in it does so in
++the original directory, as with `local` and `processwrapper-sandbox`, and a tool
++that resolves symlinks sees paths outside the sandbox. The files are linked one
++by one instead if an output lies inside the directory, or if the directory
++contains a symlink that points outside of it.
+ 
+ If you want to prevent silent fallback and enforce a specific sandboxing
+ strategy — such as to ensure consistent, reproducible CI checks across
+diff --git a/docs/docs/user-manual.mdx b/docs/docs/user-manual.mdx
+index 4d53b4394051349c443097ce547966c76dba18be..1509f1b2438f0cb8407cd54562e7ff19773b7531 100644
+--- a/docs/docs/user-manual.mdx
++++ b/docs/docs/user-manual.mdx
+@@ -695,8 +695,9 @@ This option controls where and how commands are executed.
+ * `windows-sandbox` causes commands to be executed inside a Windows sandbox.
+ * `hardlink-sandbox` causes commands whose paths are mapped by
+   `--experimental_output_paths=strip` to be executed in a separate execroot that links to
+-  their inputs (hard links on Windows). It does not isolate commands and rejects commands
+-  without path mapping. On Windows, it follows `local` in the default strategies.
++  their inputs (on Windows, hard links to files and junctions to source directories). It does
++  not isolate commands and rejects commands without path mapping. On Windows, it follows
++  `local` in the default strategies.
+ * `local` causes commands to be executed as local subprocesses.
+ * `worker` causes commands to be executed using a persistent worker, if available.
+ * `docker` causes commands to be executed inside a docker sandbox on the local machine.
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/BUILD b/src/main/java/com/google/devtools/build/lib/sandbox/BUILD
+index 0e92b0ea896a4a6b5cc582a297be41843b68285f..effe82b96b8129410f61cdb5e8c8f072b5d9a172 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/BUILD
+@@ -195,6 +195,8 @@ java_library(
+         ":sandbox_helpers",
+         ":sandboxed_spawns",
+         "//src/main/java/com/google/devtools/build/lib/actions",
++        "//src/main/java/com/google/devtools/build/lib/actions:action_input",
++        "//src/main/java/com/google/devtools/build/lib/actions:artifacts",
+         "//src/main/java/com/google/devtools/build/lib/exec:abstract_spawn_strategy",
+         "//src/main/java/com/google/devtools/build/lib/exec:execution_options",
+         "//src/main/java/com/google/devtools/build/lib/exec:spawn_runner",
+diff --git a/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunner.java b/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunner.java
+index a14e95b2d379f32077865577c0f2a513a12bc2dd..34031bed6373c2257db4a2ac340d969c92b158ed 100644
+--- a/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunner.java
++++ b/src/main/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunner.java
+@@ -16,6 +16,8 @@ package com.google.devtools.build.lib.sandbox;
+ 
+ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableMap;
++import com.google.devtools.build.lib.actions.ActionInput;
++import com.google.devtools.build.lib.actions.Artifact.SourceArtifact;
+ import com.google.devtools.build.lib.actions.Spawn;
+ import com.google.devtools.build.lib.actions.Spawns;
+ import com.google.devtools.build.lib.exec.TreeDeleter;
+@@ -23,21 +25,27 @@ import com.google.devtools.build.lib.exec.local.LocalEnvProvider;
+ import com.google.devtools.build.lib.runtime.CommandEnvironment;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxInputs;
+ import com.google.devtools.build.lib.sandbox.SandboxHelpers.SandboxOutputs;
++import com.google.devtools.build.lib.vfs.Dirent;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
++import com.google.devtools.build.lib.vfs.Symlinks;
+ import java.io.IOException;
++import java.util.SortedMap;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ /**
+  * Runs a spawn in its own execution root that links to the files in the main execution root. On
+- * Windows, the inputs are hard links to (or, where linking fails, copies of) those files. On Linux
+- * and macOS, where the whole execution root is writable, the inputs are relative symlinks into a
+- * separate tree of such hard links in the sandbox directory.
++ * Windows, the input files are hard links to (or, where linking fails, copies of) those files. On
++ * Linux and macOS, where the whole execution root is writable, the input files are relative
++ * symlinks into a separate tree of such hard links in the sandbox directory. A source directory is
++ * a single symlink to the original directory, or a junction on Windows.
+  *
+  * <p>The spawn is not isolated from the rest of the file system. This runner exists for hosts
+  * without any other sandbox, such as Windows without the BuildXL sandbox, so that spawns whose
+  * paths are rewritten by a {@link com.google.devtools.build.lib.actions.PathMapper}, which can't
+- * run in the main execution root, can still run locally. As the inputs resolve to hard links in
+- * the sandbox, tools that resolve symlinks stay inside it, and Windows needs no symlink privilege.
++ * run in the main execution root, can still run locally. As input files resolve to hard links in
++ * the sandbox, tools that resolve symlinks stay inside it, except in a source directory. Windows
++ * needs no symlink privilege.
+  */
+ final class HardlinkSandboxedSpawnRunner extends AbstractSandboxSpawnRunner {
+ 
+@@ -45,6 +53,8 @@ final class HardlinkSandboxedSpawnRunner extends AbstractSandboxSpawnRunner {
+   private final Path sandboxBase;
+   private final LocalEnvProvider localEnvProvider;
+   private final TreeDeleter treeDeleter;
++  // Many spawns share a source directory, which doesn't change during the build.
++  private final ConcurrentHashMap<Path, Boolean> linkableDirectories = new ConcurrentHashMap<>();
+ 
+   HardlinkSandboxedSpawnRunner(
+       CommandEnvironment cmdEnv, Path sandboxBase, TreeDeleter treeDeleter) {
+@@ -73,9 +83,9 @@ final class HardlinkSandboxedSpawnRunner extends AbstractSandboxSpawnRunner {
+         localEnvProvider.rewriteLocalEnv(
+             spawn.getEnvironment(), binTools, sandboxTmp.getPathString());
+ 
+-    SandboxInputs inputs =
+-        SandboxHelpers.processInputFiles(
+-            context.getInputMapping(/* willAccessRepeatedly= */ true), execRoot);
++    SortedMap<PathFragment, ActionInput> inputMapping =
++        context.getInputMapping(/* willAccessRepeatedly= */ true);
++    SandboxInputs inputs = SandboxHelpers.processInputFiles(inputMapping, execRoot);
+     SandboxOutputs outputs = SandboxHelpers.getOutputs(spawn);
+ 
+     return new HardlinkedSandboxedSpawn(
+@@ -96,9 +106,53 @@ final class HardlinkSandboxedSpawnRunner extends AbstractSandboxSpawnRunner {
+       public boolean useSubprocessTimeout() {
+         return true;
+       }
++
++      @Override
++      protected void copyFile(Path source, Path target) throws IOException {
++        if (inputMapping.get(target.relativeTo(sandboxExecRoot)) instanceof SourceArtifact
++            && source.isDirectory()
++            // The target exists if an output or a writable directory lies below it.
++            && !target.exists()) {
++          Path directory = source.resolveSymbolicLinks();
++          if (isLinkable(directory)) {
++            target.createSymbolicLink(directory);
++            return;
++          }
++        }
++        super.copyFile(source, target);
++      }
+     };
+   }
+ 
++  private boolean isLinkable(Path directory) throws IOException {
++    Boolean linkable = linkableDirectories.get(directory);
++    if (linkable == null) {
++      linkable = !hasEscapingSymlink(directory, directory);
++      linkableDirectories.put(directory, linkable);
++    }
++    return linkable;
++  }
++
++  /**
++   * Returns whether a symlink below {@code directory} points outside of {@code root}. If it is
++   * relative, Windows resolves it against the path of a junction to the root, not against the root.
++   */
++  private static boolean hasEscapingSymlink(Path directory, Path root) throws IOException {
++    for (Dirent dirent : directory.readdir(Symlinks.NOFOLLOW)) {
++      Path child = directory.getChild(dirent.getName());
++      if (dirent.getType() == Dirent.Type.DIRECTORY) {
++        if (hasEscapingSymlink(child, root)) {
++          return true;
++        }
++      } else if (dirent.getType() == Dirent.Type.SYMLINK) {
++        if (!directory.getRelative(child.readSymbolicLink()).startsWith(root)) {
++          return true;
++        }
++      }
++    }
++    return false;
++  }
++
+   /**
+    * Resolves a relative executable path against the sandbox execroot, since {@link
+    * com.google.devtools.build.lib.shell.SubprocessBuilder} rejects relative paths with a parent
+diff --git a/src/test/java/com/google/devtools/build/lib/sandbox/BUILD b/src/test/java/com/google/devtools/build/lib/sandbox/BUILD
+index 892ac71041dd9e9ee92d652a7dd9fba609dd4bf3..46999bc8f9edc1676ab166cab5bd1927221668a1 100644
+--- a/src/test/java/com/google/devtools/build/lib/sandbox/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/sandbox/BUILD
+@@ -165,11 +165,13 @@ java_test(
+         "//src/main/java/com/google/devtools/build/lib/actions:localhost_capacity",
+         "//src/main/java/com/google/devtools/build/lib/exec:tree_deleter",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:hardlink_sandbox",
++        "//src/main/java/com/google/devtools/build/lib/sandbox:sandbox_module",
+         "//src/main/java/com/google/devtools/build/lib/sandbox:tree_deleter",
+         "//src/main/java/com/google/devtools/build/lib/util:os",
+         "//src/main/java/com/google/devtools/build/lib/util/io",
+         "//src/main/java/com/google/devtools/build/lib/vfs",
+         "//src/main/java/com/google/devtools/build/lib/vfs:pathfragment",
++        "//src/test/java/com/google/devtools/build/lib/actions/util",
+         "//src/test/java/com/google/devtools/build/lib/exec/util",
+         "//third_party/java/guava:collect",
+         "//third_party/java/junit",
+diff --git a/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunnerTest.java b/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunnerTest.java
+index 015cfe9cd9d58922e2b21122d1c34a9d88c45d2f..63cbcafb5882c2436304f2e5905dd9d8d125a689 100644
+--- a/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunnerTest.java
++++ b/src/test/java/com/google/devtools/build/lib/sandbox/HardlinkSandboxedSpawnRunnerTest.java
+@@ -17,10 +17,15 @@ package com.google.devtools.build.lib.sandbox;
+ import static com.google.common.truth.Truth.assertThat;
+ import static java.nio.charset.StandardCharsets.UTF_8;
+ 
++import com.google.devtools.build.lib.actions.Artifact;
++import com.google.devtools.build.lib.actions.ArtifactRoot;
++import com.google.devtools.build.lib.actions.ArtifactRoot.RootType;
+ import com.google.devtools.build.lib.actions.LocalHostCapacity;
+ import com.google.devtools.build.lib.actions.PathMapper;
+ import com.google.devtools.build.lib.actions.Spawn;
+ import com.google.devtools.build.lib.actions.SpawnResult;
++import com.google.devtools.build.lib.actions.util.ActionsTestUtil;
++import com.google.devtools.build.lib.exec.TreeDeleter;
+ import com.google.devtools.build.lib.exec.util.SpawnBuilder;
+ import com.google.devtools.build.lib.runtime.CommandEnvironment;
+ import com.google.devtools.build.lib.sandbox.SpawnRunnerTestUtil.SpawnExecutionContextForTesting;
+@@ -29,7 +34,13 @@ import com.google.devtools.build.lib.util.io.FileOutErr;
+ import com.google.devtools.build.lib.vfs.FileSystemUtils;
+ import com.google.devtools.build.lib.vfs.Path;
+ import com.google.devtools.build.lib.vfs.PathFragment;
++import com.google.devtools.build.lib.vfs.Root;
++import java.io.IOException;
++import java.nio.file.Files;
++import java.nio.file.Paths;
+ import java.time.Duration;
++import java.util.ArrayList;
++import java.util.List;
+ import org.junit.Before;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+@@ -55,6 +66,7 @@ public final class HardlinkSandboxedSpawnRunnerTest extends SandboxedSpawnRunner
+ 
+   private CommandEnvironment commandEnvironment;
+   private Path execRoot;
++  private Path sandboxBase;
+   private HardlinkSandboxedSpawnRunner runner;
+ 
+   @Before
+@@ -65,11 +77,39 @@ public final class HardlinkSandboxedSpawnRunnerTest extends SandboxedSpawnRunner
+         .setAvailableResources(LocalHostCapacity.getLocalHostCapacity());
+     execRoot = commandEnvironment.getExecRoot();
+     execRoot.createDirectoryAndParents();
+-    Path sandboxBase = execRoot.getRelative("sandbox");
++    sandboxBase = execRoot.getRelative("sandbox");
+     sandboxBase.createDirectory();
+-    runner =
+-        new HardlinkSandboxedSpawnRunner(
+-            commandEnvironment, sandboxBase, new SynchronousTreeDeleter());
++    runner = createRunner(new SynchronousTreeDeleter());
++  }
++
++  private HardlinkSandboxedSpawnRunner createRunner(TreeDeleter treeDeleter) {
++    return new HardlinkSandboxedSpawnRunner(commandEnvironment, sandboxBase, treeDeleter);
++  }
++
++  private SpawnResult exec(HardlinkSandboxedSpawnRunner runner, Spawn spawn) throws Exception {
++    FileOutErr fileOutErr =
++        new FileOutErr(testRoot.getChild("stdout"), testRoot.getChild("stderr"));
++    return runner.exec(
++        spawn, new SpawnExecutionContextForTesting(spawn, fileOutErr, Duration.ofMinutes(1)));
++  }
++
++  private void createFile(String path, String content) throws Exception {
++    Path file = execRoot.getRelative(path);
++    file.getParentDirectory().createDirectoryAndParents();
++    FileSystemUtils.writeContent(file, UTF_8, content);
++  }
++
++  private void createRelativeSymlink(String link, String target) throws Exception {
++    // The VFS makes symlink targets absolute on Windows.
++    Files.createSymbolicLink(execRoot.getRelative(link).getPathFile().toPath(), Paths.get(target));
++  }
++
++  private Artifact sourceArtifact(String path) {
++    return ActionsTestUtil.createArtifact(ArtifactRoot.asSourceRoot(Root.fromPath(execRoot)), path);
++  }
++
++  private void assertContent(String path, String content) throws Exception {
++    assertThat(FileSystemUtils.readContent(execRoot.getRelative(path), UTF_8)).isEqualTo(content);
+   }
+ 
+   private static String[] copyCommand(String from, String to) {
+@@ -96,13 +136,9 @@ public final class HardlinkSandboxedSpawnRunnerTest extends SandboxedSpawnRunner
+             .withOutput("bazel-out/k8-opt/bin/out.txt")
+             .setPathMapper(STRIP_CONFIG)
+             .build();
+-    FileOutErr fileOutErr =
+-        new FileOutErr(testRoot.getChild("stdout"), testRoot.getChild("stderr"));
+ 
+     assertThat(runner.canExec(spawn)).isTrue();
+-    SpawnResult result =
+-        runner.exec(
+-            spawn, new SpawnExecutionContextForTesting(spawn, fileOutErr, Duration.ofMinutes(1)));
++    SpawnResult result = exec(runner, spawn);
+ 
+     assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
+     assertThat(
+@@ -112,6 +148,210 @@ public final class HardlinkSandboxedSpawnRunnerTest extends SandboxedSpawnRunner
+     assertThat(execRoot.getRelative("bazel-out/cfg").exists()).isFalse();
+   }
+ 
++  /** Runs the spawn and returns which of the paths in its execroot were symlinks. */
++  private List<String> execAndGetSymlinks(Spawn spawn, String... paths) throws Exception {
++    List<String> symlinks = new ArrayList<>();
++    TreeDeleter recordingDeleter =
++        new SynchronousTreeDeleter() {
++          @Override
++          public void deleteTree(Path path) throws IOException {
++            Path sandboxExecRoot = path.getRelative("execroot").getRelative(execRoot.getBaseName());
++            for (String candidate : paths) {
++              if (sandboxExecRoot.getRelative(candidate).isSymbolicLink()) {
++                symlinks.add(candidate);
++              }
++            }
++            super.deleteTree(path);
++          }
++        };
++    SpawnResult result = exec(createRunner(recordingDeleter), spawn);
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    return symlinks;
++  }
++
++  @Test
++  public void onlySourceDirectory_isStagedAsLink() throws Exception {
++    createFile("bazel-out/k8-opt/bin/dir/sub/in.txt", "generated");
++    createFile("pkg/dir/sub/in.txt", "source");
++    Spawn spawn =
++        new SpawnBuilder(
++                copyCommand("bazel-out/cfg/bin/dir/sub/in.txt", "bazel-out/cfg/bin/out.txt"))
++            .withInput("bazel-out/k8-opt/bin/dir")
++            .withInput(sourceArtifact("pkg/dir"))
++            .withOutput("bazel-out/k8-opt/bin/out.txt")
++            .setPathMapper(STRIP_CONFIG)
++            .build();
++
++    List<String> symlinks = execAndGetSymlinks(spawn, "bazel-out/cfg/bin/dir", "pkg/dir");
++
++    assertThat(symlinks).containsExactly("pkg/dir");
++    assertContent("bazel-out/k8-opt/bin/out.txt", "generated");
++  }
++
++  @Test
++  public void emptyTreeArtifact_receivesNoFilesFromSpawn() throws Exception {
++    createFile("pkg/in.txt", "source");
++    Path tree = execRoot.getRelative("bazel-out/k8-opt/bin/tree");
++    tree.createDirectoryAndParents();
++    ArtifactRoot binDir =
++        ArtifactRoot.asDerivedRoot(execRoot, RootType.OUTPUT, "bazel-out", "k8-opt", "bin");
++    Spawn spawn =
++        new SpawnBuilder(copyCommand("pkg/in.txt", "bazel-out/cfg/bin/tree/undeclared.txt"))
++            .withInput(sourceArtifact("pkg/in.txt"))
++            .withInput(ActionsTestUtil.createTreeArtifactWithGeneratingAction(binDir, "tree"))
++            .setPathMapper(STRIP_CONFIG)
++            .build();
++
++    SpawnResult result = exec(runner, spawn);
++
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    assertThat(tree.getDirectoryEntries()).isEmpty();
++  }
++
++  private Spawn copyFromDirectory() {
++    return new SpawnBuilder(copyCommand("pkg/dir/sub/in.txt", "out.txt"))
++        .withInput(sourceArtifact("pkg/dir"))
++        .withOutput("out.txt")
++        .setPathMapper(STRIP_CONFIG)
++        .build();
++  }
++
++  @Test
++  public void sourceDirectory_survivesSynchronousDeletion() throws Exception {
++    createFile("pkg/dir/sub/in.txt", "source");
++
++    SpawnResult result = exec(runner, copyFromDirectory());
++
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    assertThat(sandboxBase.getRelative("hardlink-sandbox/0").exists()).isFalse();
++    assertContent("pkg/dir/sub/in.txt", "source");
++  }
++
++  @Test
++  public void sourceDirectory_survivesAsynchronousDeletion() throws Exception {
++    createFile("pkg/dir/sub/in.txt", "source");
++    Path trash = sandboxBase.getRelative(AsynchronousTreeDeleter.MOVED_TRASH_DIR);
++    AsynchronousTreeDeleter treeDeleter = new AsynchronousTreeDeleter(trash);
++
++    SpawnResult result = exec(createRunner(treeDeleter), copyFromDirectory());
++    treeDeleter.shutdown();
++
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    assertThat(sandboxBase.getRelative("hardlink-sandbox/0").exists()).isFalse();
++    assertThat(trash.getDirectoryEntries()).isEmpty();
++    assertContent("pkg/dir/sub/in.txt", "source");
++  }
++
++  @Test
++  public void sourceDirectory_survivesCleanupOfLeftoverSandboxAtServerStart() throws Exception {
++    createFile("pkg/dir/sub/in.txt", "source");
++    TreeDeleter keepingDeleter =
++        new SynchronousTreeDeleter() {
++          @Override
++          public void deleteTree(Path path) {}
++        };
++    SpawnResult result = exec(createRunner(keepingDeleter), copyFromDirectory());
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    assertThat(sandboxBase.getRelative("hardlink-sandbox/0").exists()).isTrue();
++
++    Path trash = sandboxBase.getRelative(AsynchronousTreeDeleter.MOVED_TRASH_DIR);
++    SandboxModule sandboxModule = new SandboxModule();
++    sandboxModule.treeDeleter = new AsynchronousTreeDeleter(trash);
++    sandboxModule.cleanSandboxBaseOnFirstBuild(sandboxBase, trash, /* idleThreads= */ 4);
++    sandboxModule.treeDeleter.shutdown();
++
++    assertThat(sandboxBase.getDirectoryEntries()).containsExactly(trash);
++    assertThat(trash.getDirectoryEntries()).isEmpty();
++    assertContent("pkg/dir/sub/in.txt", "source");
++  }
++
++  @Test
++  public void sourceDirectory_withNestedInput_leavesSourceUnchanged() throws Exception {
++    createFile("pkg/dir/sub/in.txt", "source");
++    Spawn spawn =
++        new SpawnBuilder(copyCommand("pkg/dir/sub/in.txt", "out.txt"))
++            .withInputs(
++                sourceArtifact("pkg/dir/sub/in.txt"),
++                sourceArtifact("pkg/dir"),
++                sourceArtifact("pkg/dir/sub"))
++            .withOutput("out.txt")
++            .setPathMapper(STRIP_CONFIG)
++            .build();
++
++    SpawnResult result = exec(runner, spawn);
++
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    assertContent("out.txt", "source");
++    assertContent("pkg/dir/sub/in.txt", "source");
++    assertThat(execRoot.getRelative("pkg/dir/sub").getDirectoryEntries()).hasSize(1);
++  }
++
++  @Test
++  public void sourceDirectory_withNestedOutput_receivesOnlyDeclaredOutputs() throws Exception {
++    createFile("pkg/dir/sub/in.txt", "source");
++    String[] copyTwice =
++        OS.getCurrent() == OS.WINDOWS
++            ? new String[] {
++              System.getenv("SYSTEMROOT") + "\\System32\\cmd.exe",
++              "/c",
++              "copy pkg\\dir\\sub\\in.txt pkg\\dir\\out.txt"
++                  + " && copy pkg\\dir\\sub\\in.txt pkg\\dir\\undeclared.txt"
++            }
++            : new String[] {
++              "/bin/sh",
++              "-c",
++              "cp pkg/dir/sub/in.txt pkg/dir/out.txt && cp pkg/dir/sub/in.txt"
++                  + " pkg/dir/undeclared.txt"
++            };
++    Spawn spawn =
++        new SpawnBuilder(copyTwice)
++            .withInput(sourceArtifact("pkg/dir"))
++            .withOutput("pkg/dir/out.txt")
++            .setPathMapper(STRIP_CONFIG)
++            .build();
++
++    SpawnResult result = exec(runner, spawn);
++
++    assertThat(result.status()).isEqualTo(SpawnResult.Status.SUCCESS);
++    assertContent("pkg/dir/out.txt", "source");
++    assertContent("pkg/dir/sub/in.txt", "source");
++    assertThat(execRoot.getRelative("pkg/dir/undeclared.txt").exists()).isFalse();
++  }
++
++  @Test
++  public void sourceDirectory_reachedThroughSymlink_keepsRelativeSymlinksInside() throws Exception {
++    createFile("real/dir/sub/in.txt", "source");
++    createRelativeSymlink("real/dir/sub/alias.txt", "../sub/in.txt");
++    createRelativeSymlink("real/dir/dangling", "missing");
++    createRelativeSymlink("pkg", "real");
++    Spawn spawn =
++        new SpawnBuilder(copyCommand("pkg/dir/sub/alias.txt", "out.txt"))
++            .withInput(sourceArtifact("pkg/dir"))
++            .withOutput("out.txt")
++            .setPathMapper(STRIP_CONFIG)
++            .build();
++
++    assertThat(execAndGetSymlinks(spawn, "pkg/dir")).containsExactly("pkg/dir");
++    assertContent("out.txt", "source");
++    assertContent("real/dir/sub/alias.txt", "source");
++  }
++
++  @Test
++  public void sourceDirectory_withSymlinkToOutside_isLinkedFileByFile() throws Exception {
++    createFile("pkg/shared.txt", "shared");
++    createFile("pkg/dir/sub/in.txt", "source");
++    createRelativeSymlink("pkg/dir/sub/shared.txt", "../../shared.txt");
++    Spawn spawn =
++        new SpawnBuilder(copyCommand("pkg/dir/sub/shared.txt", "out.txt"))
++            .withInput(sourceArtifact("pkg/dir"))
++            .withOutput("out.txt")
++            .setPathMapper(STRIP_CONFIG)
++            .build();
++
++    assertThat(execAndGetSymlinks(spawn, "pkg/dir")).isEmpty();
++    assertContent("out.txt", "shared");
++  }
++
+   @Test
+   public void spawnWithoutPathMapping_isRejected() {
+     assertThat(runner.canExec(new SpawnBuilder("tool").build())).isFalse();
