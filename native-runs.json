@@ -1,1 +1,11 @@
-[{"name": "thrift", "ref": "upstream-test/native-thrift-2", "os": "ubuntu-24.04", "script": "thrift.sh", "args": "../scripts/native/thrift.patch", "bazel": "", "xcode": ""}]
+[
+  {
+    "name": "thrift",
+    "ref": "upstream-test/native-thrift-3",
+    "os": "ubuntu-24.04",
+    "script": "thrift.sh",
+    "args": "../scripts/native/thrift.patch",
+    "bazel": "",
+    "xcode": ""
+  }
+]
