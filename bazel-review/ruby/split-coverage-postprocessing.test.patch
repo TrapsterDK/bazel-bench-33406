@@ -49,14 +49,15 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..ccaa3b23
+index 00000000..93f0b437
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,78 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
 +require 'bazel/runfiles'
++require 'English'
 +require 'tmpdir'
 +
 +module CoverageHelper
@@ -73,29 +74,60 @@ index 00000000..ccaa3b23
 +    }
 +  end
 +
-+  # Returns the hits of the counted method in the report of each process.
-+  def hits(files)
++  # Returns the exit status and the hits of the counted method in the report.
++  def coverage(files)
 +    Dir.mktmpdir do |dir|
-+      files = { 'counted.rb' => "def counted\n  1\nend\ncounted\n" }.merge(files)
++      files = { 'counted.rb' => "def counted\n  1\nend\ndef forked\n  counted\nend\ncounted\n" }.merge(files)
 +      files.each { |name, content| File.write(File.join(dir, name), content) }
-+      system(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
-+      Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report))[/^DA:2,(\d+)/, 1] }
++      system(env(dir), RbConfig.ruby, 'parent.rb', chdir: dir)
++      [$CHILD_STATUS.exitstatus, File.read(File.join(dir, 'ruby.dat')).scan(/^DA:2,(\d+)/).flatten]
 +    end
++  end
++
++  # Calls the counted method in the parent and in a forked process, which alone
++  # covers the forked method.
++  def fork_coverage(config, in_fork: 'forked')
++    coverage('.simplecov' => config,
++             'parent.rb' => "require_relative 'counted'\nProcess.wait(Process.fork { #{in_fork} })\n")
 +  end
 +end
 +
 +RSpec.describe 'rules_ruby_coverage.rb' do
 +  include CoverageHelper
 +
-+  # SimpleCov names the first process "RSpec" because of its file name.
-+  it 'counts each process once' do
-+    expect(hits('parent_spec.rb' => "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n",
-+                'child.rb' => "require_relative 'counted'\n")).to eq(%w[1 1])
++  it 'counts processes that run at the same time' do
++    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[4]])
++      require_relative 'counted'
++      Array.new(3) { spawn(RbConfig.ruby, 'child.rb') }
++      Process.waitall
++    RUBY
 +  end
 +
-+  it 'counts forked processes', if: Process.respond_to?(:fork) do
-+    expect(hits('.simplecov' => "SimpleCov.enable_for_subprocesses true\n",
-+                'parent_spec.rb' => "require_relative 'counted'\nProcess.wait(Process.fork { counted })\n"))
-+      .to eq(%w[1 1])
++  it 'counts a process that ends while another one makes its report' do
++    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++      require_relative 'counted'
++      SimpleCov.at_exit { SimpleCov.result.tap { system(RbConfig.ruby, 'child.rb') }.format! }
++    RUBY
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb with forked processes', if: Process.respond_to?(:fork) do
++  include CoverageHelper
++
++  it 'counts them and checks the minimum for all processes together' do
++    expect(fork_coverage("SimpleCov.enable_for_subprocesses true\nSimpleCov.minimum_coverage 90\n"))
++      .to eq([0, %w[2]])
++  end
++
++  it 'counts them with a custom at_fork' do
++    at_fork = "SimpleCov.command_name 'worker'; SimpleCov.start"
++    expect(fork_coverage("SimpleCov.enable_for_subprocesses true\nSimpleCov.at_fork { #{at_fork} }\n"))
++      .to eq([0, %w[2]])
++  end
++
++  # Rails does this in its parallel tests.
++  it 'counts workers that store their own result' do
++    expect(fork_coverage('', in_fork: "forked; SimpleCov.command_name 'worker'; SimpleCov.result"))
++      .to eq([0, %w[2]])
 +  end
 +end

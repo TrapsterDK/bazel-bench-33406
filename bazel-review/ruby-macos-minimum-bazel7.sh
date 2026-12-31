@@ -13,7 +13,7 @@ must_pass b test --nocache_test_results --test_output=errors ...
 
 # The previous version of the change reads a field that Bazel 7 does not have.
 example macos-minimum-os.before
-must_fail 'macos_minimum_os_flag' b build @bundle//:bundle
+must_fail 'macos_minimum_os_flag' b build --macos_minimum_os=12.0 @bundle//:bundle
 
 example macos-minimum-os
-must_pass b test --nocache_test_results --test_output=errors ...
+must_pass b test --macos_minimum_os=12.0 --nocache_test_results --test_output=errors ...

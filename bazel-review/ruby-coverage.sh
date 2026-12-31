@@ -13,11 +13,11 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
     must_fail 'no report' report
   fi
 
-  # The previous version of the change counts the second process twice.
+  # The previous version of the change turns merging off and loses processes.
   use split-coverage-postprocessing.before
   cd examples/gem
   echo "$ruby" >.ruby-version
-  must_fail 'generated for RSpec, ' b test --test_output=errors //spec:coverage
+  must_fail 'got: \[[02], \["1"\]\]' b test --test_output=errors //spec:coverage
 
   use split-coverage-postprocessing
   cd examples/gem
@@ -29,8 +29,19 @@ for ruby in 4.0.7 jruby-10.1.2.0; do
   must_pass b test --nocache_test_results --test_output=errors ...
 done
 
-echo "=== for information: Bazel 10 with its own defaults"
-sed -i.bak '/^coverage --experimental/d' .bazelrc
-echo 4.0.7 >.ruby-version
+echo "=== Bazel 10 with its own defaults"
 export USE_BAZEL_VERSION=10.0.0rc5
-if b coverage //spec:add >"$log" 2>&1; then report || true; else tail -n 40 "$log"; fi
+bazel10() {
+  use "$1"
+  cd examples/gem
+  sed -i.bak '/^coverage --experimental/d' .bazelrc
+  echo 4.0.7 >.ruby-version
+}
+if [[ $RUNNER_OS != Windows ]]; then
+  bazel10 split-coverage-postprocessing.test
+  must_pass b coverage //spec:add
+  must_fail 'no report' report
+fi
+bazel10 split-coverage-postprocessing
+must_pass b coverage //spec:add //spec:plain
+must_pass report

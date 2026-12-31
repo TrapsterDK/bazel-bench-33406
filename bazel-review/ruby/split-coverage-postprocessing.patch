@@ -49,14 +49,15 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..ccaa3b23
+index 00000000..93f0b437
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,78 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
 +require 'bazel/runfiles'
++require 'English'
 +require 'tmpdir'
 +
 +module CoverageHelper
@@ -73,30 +74,61 @@ index 00000000..ccaa3b23
 +    }
 +  end
 +
-+  # Returns the hits of the counted method in the report of each process.
-+  def hits(files)
++  # Returns the exit status and the hits of the counted method in the report.
++  def coverage(files)
 +    Dir.mktmpdir do |dir|
-+      files = { 'counted.rb' => "def counted\n  1\nend\ncounted\n" }.merge(files)
++      files = { 'counted.rb' => "def counted\n  1\nend\ndef forked\n  counted\nend\ncounted\n" }.merge(files)
 +      files.each { |name, content| File.write(File.join(dir, name), content) }
-+      system(env(dir), RbConfig.ruby, 'parent_spec.rb', chdir: dir)
-+      Dir.glob('ruby.*.dat', base: dir).map { |report| File.read(File.join(dir, report))[/^DA:2,(\d+)/, 1] }
++      system(env(dir), RbConfig.ruby, 'parent.rb', chdir: dir)
++      [$CHILD_STATUS.exitstatus, File.read(File.join(dir, 'ruby.dat')).scan(/^DA:2,(\d+)/).flatten]
 +    end
++  end
++
++  # Calls the counted method in the parent and in a forked process, which alone
++  # covers the forked method.
++  def fork_coverage(config, in_fork: 'forked')
++    coverage('.simplecov' => config,
++             'parent.rb' => "require_relative 'counted'\nProcess.wait(Process.fork { #{in_fork} })\n")
 +  end
 +end
 +
 +RSpec.describe 'rules_ruby_coverage.rb' do
 +  include CoverageHelper
 +
-+  # SimpleCov names the first process "RSpec" because of its file name.
-+  it 'counts each process once' do
-+    expect(hits('parent_spec.rb' => "require_relative 'counted'\nsystem(RbConfig.ruby, 'child.rb')\n",
-+                'child.rb' => "require_relative 'counted'\n")).to eq(%w[1 1])
++  it 'counts processes that run at the same time' do
++    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[4]])
++      require_relative 'counted'
++      Array.new(3) { spawn(RbConfig.ruby, 'child.rb') }
++      Process.waitall
++    RUBY
 +  end
 +
-+  it 'counts forked processes', if: Process.respond_to?(:fork) do
-+    expect(hits('.simplecov' => "SimpleCov.enable_for_subprocesses true\n",
-+                'parent_spec.rb' => "require_relative 'counted'\nProcess.wait(Process.fork { counted })\n"))
-+      .to eq(%w[1 1])
++  it 'counts a process that ends while another one makes its report' do
++    expect(coverage('parent.rb' => <<~RUBY, 'child.rb' => "require_relative 'counted'\n")).to eq([0, %w[2]])
++      require_relative 'counted'
++      SimpleCov.at_exit { SimpleCov.result.tap { system(RbConfig.ruby, 'child.rb') }.format! }
++    RUBY
++  end
++end
++
++RSpec.describe 'rules_ruby_coverage.rb with forked processes', if: Process.respond_to?(:fork) do
++  include CoverageHelper
++
++  it 'counts them and checks the minimum for all processes together' do
++    expect(fork_coverage("SimpleCov.enable_for_subprocesses true\nSimpleCov.minimum_coverage 90\n"))
++      .to eq([0, %w[2]])
++  end
++
++  it 'counts them with a custom at_fork' do
++    at_fork = "SimpleCov.command_name 'worker'; SimpleCov.start"
++    expect(fork_coverage("SimpleCov.enable_for_subprocesses true\nSimpleCov.at_fork { #{at_fork} }\n"))
++      .to eq([0, %w[2]])
++  end
++
++  # Rails does this in its parallel tests.
++  it 'counts workers that store their own result' do
++    expect(fork_coverage('', in_fork: "forked; SimpleCov.command_name 'worker'; SimpleCov.result"))
++      .to eq([0, %w[2]])
 +  end
 +end
 diff --git a/ruby/private/coverage/BUILD b/ruby/private/coverage/BUILD
@@ -111,10 +143,10 @@ index 849b04ac..c2c82cd1 100644
 +])
 diff --git a/ruby/private/coverage/merge_reports.sh b/ruby/private/coverage/merge_reports.sh
 new file mode 100755
-index 00000000..5f89c0c8
+index 00000000..d480861b
 --- /dev/null
 +++ b/ruby/private/coverage/merge_reports.sh
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,15 @@
 +#!/usr/bin/env bash
 +# Bazel's own merger would drop the libraries under test, as the default
 +# --instrumentation_filter only covers the packages of the tests.
@@ -127,50 +159,61 @@ index 00000000..5f89c0c8
 +  esac
 +done
 +
-+shopt -s nullglob
-+for report in "$coverage_dir"/ruby.*.dat; do
-+  cat "$report"
-+done >"$output_file"
++if [[ -f "$coverage_dir/ruby.dat" ]]; then
++  cat "$coverage_dir/ruby.dat"
++fi >"$output_file"
 diff --git a/ruby/private/coverage/rules_ruby_coverage.rb b/ruby/private/coverage/rules_ruby_coverage.rb
-index c9cc8087..816a0344 100644
+index c9cc8087..5d1c5287 100644
 --- a/ruby/private/coverage/rules_ruby_coverage.rb
 +++ b/ruby/private/coverage/rules_ruby_coverage.rb
-@@ -16,17 +16,31 @@ if ENV['COVERAGE'] == '1'
+@@ -16,18 +16,34 @@ if ENV['COVERAGE'] == '1'
      require 'simplecov'
      require 'simplecov-lcov'
  
 -    SimpleCov::Formatter::LcovFormatter.config do |config|
--      config.report_with_single_file = true
--      config.single_report_path = ENV['COVERAGE_OUTPUT_FILE']
-+    configure_report = lambda do |pid|
-+      SimpleCov::Formatter::LcovFormatter.config do |config|
-+        config.report_with_single_file = true
-+        config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), "ruby.#{pid}.dat")
++    # Processes may end at the same time. The last one to get the lock then
++    # writes the results of all of them.
++    class RulesRubyLcovFormatter < SimpleCov::Formatter::LcovFormatter
++      def format(result)
++        File.open("#{self.class.config.single_report_path}.lock", 'w') do |lock|
++          lock.flock(File::LOCK_EX)
++          super(SimpleCov::ResultMerger.merged_result || result)
++        end
 +      end
-+      SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
++    end
++
++    RulesRubyLcovFormatter.config do |config|
+       config.report_with_single_file = true
+-      config.single_report_path = ENV['COVERAGE_OUTPUT_FILE']
++      config.single_report_path = File.join(ENV.fetch('COVERAGE_DIR'), 'ruby.dat')
      end
-+    configure_report.call(Process.pid)
  
 -    SimpleCov.formatter = SimpleCov::Formatter::LcovFormatter
-     SimpleCov.command_name ENV['BAZEL_TARGET'] if ENV['BAZEL_TARGET']
+-    SimpleCov.command_name ENV['BAZEL_TARGET'] if ENV['BAZEL_TARGET']
++    SimpleCov.formatter = RulesRubyLcovFormatter
++    # SimpleCov merges the results of all processes, but only under different names.
++    SimpleCov.command_name "#{ENV['BAZEL_TARGET'] || 'ruby'} (#{Process.pid})"
++    # By default it ignores processes that ended more than 10 minutes ago.
++    SimpleCov.merge_timeout ENV['TEST_TIMEOUT'].to_i if ENV['TEST_TIMEOUT']
  
      # SimpleCov 1.x deprecates add_filter in favor of skip, which 0.22 lacks.
      skip_filter = SimpleCov.respond_to?(:skip) ? :skip : :add_filter
  
-+    # The reports of all processes are joined later, so a merged one would count twice.
-+    # SimpleCov 1.x deprecates use_merging in favor of merging.
-+    SimpleCov.public_send(SimpleCov.respond_to?(:merging) ? :merging : :use_merging, false)
-+
-+    # SimpleCov's own hook leaves the report of a forked process to the merge.
-+    at_fork = SimpleCov.at_fork
-+    SimpleCov.at_fork do |pid|
-+      at_fork.call(pid)
-+      configure_report.call(pid)
-+    end
-+
      SimpleCov.start do
++      coverage_dir ENV.fetch('COVERAGE_DIR')
++
        if RUBY_ENGINE == 'jruby'
          # JRuby resolves files to their absolute realpaths (outside the sandbox).
+         # We must set root to match these realpaths.
+@@ -35,8 +51,6 @@ if ENV['COVERAGE'] == '1'
+         src_file_real_path = File.realpath(File.join(Dir.pwd, src_file))
+         workspace_root = src_file_real_path.delete_suffix(src_file)
+         root workspace_root
+-        # Redirect output to writable sandbox.
+-        coverage_dir Dir.pwd
+       else
+         # MRI preserves the loaded paths (the symlinks in the sandbox).
+         # We must set root to the sandbox root.
 diff --git a/ruby/private/test.bzl b/ruby/private/test.bzl
 index efc590da..a716928f 100644
 --- a/ruby/private/test.bzl

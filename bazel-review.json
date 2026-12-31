@@ -1,16 +1,51 @@
 [
   {
-    "name": "rules_cuda component DLLs, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_cuda",
-    "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-    "script": "cuda-component-dlls",
+    "name": "rules_ruby split coverage with several and forked processes, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-coverage",
     "os": "ubuntu-24.04"
   },
   {
-    "name": "rules_cuda component DLLs in an app, windows-2022",
-    "repo": "bazel-contrib/rules_cuda",
-    "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
-    "script": "cuda-component-dlls-app",
+    "name": "rules_ruby split coverage with several and forked processes, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-coverage",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby split coverage with several and forked processes, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-coverage",
     "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby macOS minimum version, Bazel 7, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-macos-minimum-bazel7",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby macOS minimum version, Bazel 7, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-macos-minimum-bazel7",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby ruleset tests of split coverage and macOS minimum version, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-ruleset",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby macOS minimum version, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "ruby-macos-minimum",
+    "os": "macos-15"
   }
 ]
