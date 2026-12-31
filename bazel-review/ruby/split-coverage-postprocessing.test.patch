@@ -49,10 +49,10 @@ index 6e64e041..e5123cf7 100644
      size = "small",
 diff --git a/examples/gem/spec/coverage_spec.rb b/examples/gem/spec/coverage_spec.rb
 new file mode 100644
-index 00000000..7cfe9cb4
+index 00000000..0c559e32
 --- /dev/null
 +++ b/examples/gem/spec/coverage_spec.rb
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,189 @@
 +# frozen_string_literal: true
 +
 +require_relative 'spec_helper'
@@ -80,7 +80,9 @@ index 00000000..7cfe9cb4
 +      files = { 'counted.rb' => "def counted\n  1\nend\ndef forked\n  counted\nend\ncounted\n",
 +                'child.rb' => "require_relative 'counted'\n" }.merge(files)
 +      files.each { |name, content| File.write(File.join(dir, name), content) }
-+      system(env(dir), RbConfig.ruby, 'parent.rb', chdir: dir)
++      env = env(dir)
++      # On Windows, JRuby ignores the chdir option of system and has no Process.waitall.
++      Dir.chdir(dir) { system(env, RbConfig.ruby, 'parent.rb') }
 +      [$CHILD_STATUS.exitstatus, File.read(File.join(dir, 'ruby.dat')).scan(/^DA:2,(\d+)/).flatten]
 +    end
 +  end
@@ -99,8 +101,7 @@ index 00000000..7cfe9cb4
 +  it 'counts processes that run at the same time' do
 +    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[4]])
 +      require_relative 'counted'
-+      Array.new(3) { spawn(RbConfig.ruby, 'child.rb') }
-+      Process.waitall
++      Array.new(3) { Thread.new { system(RbConfig.ruby, 'child.rb') } }.each(&:join)
 +    RUBY
 +  end
 +
@@ -126,7 +127,8 @@ index 00000000..7cfe9cb4
 +    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[2]])
 +      require_relative 'counted'
 +      system(RbConfig.ruby, 'child.rb')
-+      system(RbConfig.ruby, '-e', '', chdir: Dir.mkdir('other') && 'other')
++      Dir.mkdir('other')
++      Dir.chdir('other') { system(RbConfig.ruby, '-e', '0') }
 +    RUBY
 +  end
 +
@@ -134,7 +136,7 @@ index 00000000..7cfe9cb4
 +    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[2]])
 +      require_relative 'counted'
 +      system(RbConfig.ruby, 'child.rb')
-+      system({ 'COVERAGE_FILTERS' => 'counted' }, RbConfig.ruby, '-e', '')
++      system({ 'COVERAGE_FILTERS' => 'counted' }, RbConfig.ruby, '-e', '0')
 +    RUBY
 +  end
 +
@@ -142,7 +144,7 @@ index 00000000..7cfe9cb4
 +    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
 +      SimpleCov.use_merging false
 +      require_relative 'counted'
-+      system(RbConfig.ruby, '-e', '')
++      system(RbConfig.ruby, '-e', '0')
 +    RUBY
 +  end
 +end
@@ -185,7 +187,7 @@ index 00000000..7cfe9cb4
 +  it 'reports a result that the test makes before it ends' do
 +    expect(coverage('parent.rb' => <<~RUBY)).to eq([0, %w[1]])
 +      require_relative 'counted'
-+      SimpleCov::Result.new(Coverage.peek_result).format!
++      SimpleCov::Result.new(Coverage.result(stop: false, clear: false)).format!
 +    RUBY
 +  end
 +end
@@ -207,11 +209,14 @@ index 00000000..7cfe9cb4
 +      require_relative 'counted'
 +      SimpleCov.at_exit do
 +        result = SimpleCov.result
++        child = nil
 +        SimpleCov::ResultMerger.singleton_class.prepend(Module.new do
-+          def merged_result = super.tap { spawn(RbConfig.ruby, 'child.rb') && sleep(3) }
++          define_method(:merged_result) do
++            super().tap { (child = Thread.new { system(RbConfig.ruby, 'child.rb') }) && sleep(3) }
++          end
 +        end)
 +        result.format!
-+        Process.waitall
++        child.join
 +      end
 +    RUBY
 +  end
