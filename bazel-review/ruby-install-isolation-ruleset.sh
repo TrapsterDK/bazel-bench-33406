@@ -1,0 +1,6 @@
+source "$(dirname "$0")/ruby/common.sh"
+
+use windows-install-isolation
+must_pass b run :buildifier.check
+must_pass b test --test_output=errors ...
+must_pass b test --ignore_dev_dependency --test_output=errors //ruby/tests:all

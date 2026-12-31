@@ -1,0 +1,114 @@
+source "$(dirname "$0")/ruby/common.sh"
+export LC_ALL=C
+
+# Each workspace has its own output base and fetches Ruby itself.
+new() {
+  mkdir -p "D:/w/$1"
+  cat >"D:/w/$1/MODULE.bazel" <<EOF
+bazel_dep(name = "rules_ruby", version = "0.0.0")
+local_path_override(module_name = "rules_ruby", path = "$(cygpath -m "$root")")
+ruby = use_extension("@rules_ruby//ruby:extensions.bzl", "ruby")
+ruby.toolchain(name = "ruby", portable_ruby = True, version = "$ruby")
+use_repo(ruby, "ruby", "ruby_toolchains")
+register_toolchains("@ruby_toolchains//:all")
+EOF
+  cat >"D:/w/$1/.bazelrc" <<'EOF'
+startup --windows_enable_symlinks
+build --enable_runfiles --java_runtime_version=remotejdk_21 --tool_java_runtime_version=remotejdk_21
+common --incompatible_autoload_externally= --lockfile_mode=off
+EOF
+  cp "$root/.bazelversion" "D:/w/$1"
+  echo 'puts ARGV.sum(&:to_i)' >"D:/w/$1/sum.rb"
+  cat >"D:/w/$1/BUILD" <<'EOF'
+load("@rules_ruby//ruby:defs.bzl", "rb_binary")
+rb_binary(name = "sum", main = "sum.rb", srcs = ["sum.rb"])
+EOF
+}
+w() { local name=$1; shift; (cd "D:/w/$name" && bazel "--output_base=D:/o/$name" "$@"); }
+dist() { echo "D:/o/$1/external/rules_ruby++ruby+ruby_x86_64_windows/dist"; }
+
+files() { (cd "$1" && find . -path ./msys64 -prune -o -type f -print | sort); }
+fetch() {
+  new "$1"
+  local start=$SECONDS
+  must_pass w "$1" build //:sum
+  echo "RESULT info: first build in $1 with the Ruby fetch took $((SECONDS - start)) s"
+  files "$(dist "$1")" >"/tmp/$1.files"
+  [[ $(wc -l <"/tmp/$1.files") -gt 1000 ]] || { echo "WRONG: few files in $(dist "$1")"; exit 1; }
+  must_pass runs "$(dist "$1")"
+}
+runs() { [[ "$("$1/bin/ruby.exe" -e 'puts RUBY_VERSION' | tr -d '\r')" == "$ruby" ]] || { echo "Ruby does not run"; return 1; }; }
+# Has the Ruby in directory $2 all files of the list $1?
+intact() {
+  local lost
+  lost=$(comm -23 "/tmp/$1.files" <(files "$2"))
+  [[ -n "$lost" ]] || { runs "$2"; return; }
+  echo "lost $(wc -l <<<"$lost") of $(wc -l <"/tmp/$1.files") files"
+  grep -xF ./bin/ruby.exe <<<"$lost"
+  return 1
+}
+sum_is_3() { [[ "$(w "$1" run //:sum -- 1 2 | tr -d '\r')" == 3 ]] || { echo "did not print 3"; return 1; }; }
+
+key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RubyInstaller-*'
+registered() { powershell -NoProfile -Command "(Get-ItemProperty '$key').UninstallString"; }
+forget_ruby() {
+  powershell -NoProfile -Command "Remove-Item -Recurse -ErrorAction Stop '$key'"
+  [[ -z "$(registered | tr -d '\r\n')" ]] || { echo "WRONG: a Ruby is still registered"; exit 1; }
+}
+
+# Reports what Bazel does with a repository whose files are gone.
+build_again() {
+  local status=0 found=missing
+  [[ ! -e "$(dist "$1")/bin/ruby.exe" ]] || { echo "WRONG: ruby.exe of $1 is not gone"; exit 1; }
+  w "$1" build //:sum >"$log" 2>&1 || status=$?
+  tail -n 25 "$log"
+  [[ ! -e "$(dist "$1")/bin/ruby.exe" ]] || found="back, so Bazel fetched again"
+  echo "RESULT info: $2: build exit $status, ruby.exe is $found"
+}
+
+ruby=4.0.7
+bazel --version
+forget_ruby
+
+use
+fetch base1
+registered
+echo "=== base, but the first Ruby is not registered any more"
+forget_ruby
+fetch base2
+must_pass intact base1 "$(dist base1)"
+echo "=== base"
+registered
+w base2 shutdown
+fetch base3
+must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact base2 "$(dist base2)"
+must_fail 'Ruby does not run' runs "$(dist base2)"
+build_again base2 "files lost while no server ran"
+for name in base1 base2 base3; do w "$name" shutdown; done
+forget_ruby
+
+use windows-install-isolation
+fetch fix1
+registered
+fetch fix2
+must_pass intact fix1 "$(dist fix1)"
+must_pass sum_is_3 fix1
+must_pass sum_is_3 fix2
+
+echo "=== files deleted by hand"
+rm "$(dist fix1)/bin/ruby.exe"
+build_again fix1 "ruby.exe deleted while the server ran"
+w fix2 shutdown
+rm "$(dist fix2)/bin/ruby.exe"
+build_again fix2 "ruby.exe deleted while no server ran"
+
+echo "=== a Ruby that the user installed"
+forget_ruby
+curl -sSfL -o /tmp/own.exe "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-$ruby-1/rubyinstaller-$ruby-1-x64.exe"
+/tmp/own.exe /currentuser '/dir=D:\own' /tasks=nomodpath,noassocfiles /verysilent
+files D:/own >/tmp/own.files
+must_pass runs D:/own
+fetch fix3
+if intact own D:/own; then found=stays; else found="is uninstalled"; fi
+echo "RESULT info: with the change, a Ruby that the user installed $found"
+for name in fix1 fix2 fix3; do w "$name" shutdown; done
