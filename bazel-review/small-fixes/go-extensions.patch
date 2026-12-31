@@ -1,0 +1,44 @@
+diff --git a/go/BUILD.bazel b/go/BUILD.bazel
+index db6ea0d45e2008d94f1488f703d7433596ece524..99ded189a05ab55689482d7357697f424d1ca21b 100644
+--- a/go/BUILD.bazel
++++ b/go/BUILD.bazel
+@@ -70,6 +70,15 @@ bzl_library(
+     ],
+ )
+ 
++bzl_library(
++    name = "extensions",
++    srcs = ["extensions.bzl"],
++    visibility = ["//visibility:public"],
++    deps = [
++        "//go/private:extensions",
++    ],
++)
++
+ bzl_library(
+     name = "go_binary",
+     srcs = ["go_binary.bzl"],
+diff --git a/go/private/BUILD.bazel b/go/private/BUILD.bazel
+index 24b531b8facb8c78afcd2c38c2cae2bcab256cf2..0b1e6da8223d5cef7b91bf84b5684a1ae297bafc 100644
+--- a/go/private/BUILD.bazel
++++ b/go/private/BUILD.bazel
+@@ -116,6 +116,19 @@ bzl_library(
+     ],  # keep
+ )
+ 
++bzl_library(
++    name = "extensions",
++    srcs = [
++        "extensions.bzl",
++        "go_mod.bzl",
++    ],
++    visibility = ["//go:__subpackages__"],
++    deps = [
++        ":nogo",
++        ":sdk",
++    ],
++)
++
+ bzl_library(
+     name = "sdk",
+     srcs = ["sdk.bzl"],

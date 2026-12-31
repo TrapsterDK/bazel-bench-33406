@@ -1,0 +1,37 @@
+diff --git a/windows/private/extensions/msvc_runtime.bzl b/windows/private/extensions/msvc_runtime.bzl
+index 5610ef60ef4e6446369841f13df66b8ef79ebe61..181e778d28a73fd9cb6e7b90fd3e03c88b930886 100644
+--- a/windows/private/extensions/msvc_runtime.bzl
++++ b/windows/private/extensions/msvc_runtime.bzl
+@@ -135,6 +135,23 @@ def _download_json(module_ctx, url, output, integrity = ""):
+         decoded_struct = decoded,
+     )
+ 
++def _has_only_deleted_files(package_id, architectures):
++    """Whether _keep_exposed_runtime_files deletes everything a package holds.
++
++    Package ids name what a package is for, e.g.
++    `microsoft.vc.14.50.18.0.tools.hostx64.targetarm64.base`: compilers and other
++    host tools, libraries of another architecture, or OneCore libraries.
++    """
++    parts = package_id.lower().split(".")
++    if "onecore" in parts:
++        return True
++    for arch in _ARCH_TO_MSVC_COMPONENT:
++        if "host" + arch in parts:
++            return True
++        if arch not in architectures and (arch in parts or "target" + arch in parts):
++            return True
++    return False
++
+ def _collect_vctools_packages(installer_manifest, architectures):
+     packages_by_id = {}
+     for pkg in installer_manifest.get("packages", []):
+@@ -184,6 +201,8 @@ def _collect_vctools_packages(installer_manifest, architectures):
+         pkg = selected[package_id]
+         if pkg.get("type", "").lower() != "vsix":
+             continue
++        if _has_only_deleted_files(package_id, architectures):
++            continue
+         payloads = pkg.get("payloads", [])
+         if not payloads:
+             fail("package {} has no payloads".format(package_id))

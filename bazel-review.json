@@ -1,1 +1,11 @@
-[{"name": "idle worker memory, worker and spawn runner tests, linux", "repo": "bazelbuild/bazel", "base": "fdd85c86597d252bae5d231324971832508ed6db", "script": "idle-worker-memory-tests", "os": "ubuntu-24.04"}]
+[
+  {"name": "linux_packages lockfile without keys, ubuntu-24.04", "repo": "lukasoyen/bazel_linux_packages", "base": "a92a43a6cad81689e8c1ad441530eac142a24915", "script": "linux-packages-lockfile", "os": "ubuntu-24.04"},
+  {"name": "rules_go extensions bzl_library, ubuntu-24.04", "repo": "bazel-contrib/rules_go", "base": "dcedf932fdc9f6fd42e3d0db13e193bcec2144e6", "script": "go-extensions-library", "os": "ubuntu-24.04"},
+  {"name": "rules_scala analyzer warnings, ubuntu-24.04", "repo": "bazel-contrib/rules_scala", "base": "b8c93730e2c9841fdafe43d67248fa5ada336792", "script": "scala-analyzer-warnings", "os": "ubuntu-24.04"},
+  {"name": "windows_support SDK headers, ubuntu-24.04", "repo": "hermeticbuild/windows_support", "base": "b61e579d805e7c3d320f2fca8f9e1d1e057cd28f", "script": "windows-support-headers", "os": "ubuntu-24.04"},
+  {"name": "windows_support SDK headers, macos-15", "repo": "hermeticbuild/windows_support", "base": "b61e579d805e7c3d320f2fca8f9e1d1e057cd28f", "script": "windows-support-headers", "os": "macos-15"},
+  {"name": "windows_support SDK headers, windows-2022", "repo": "hermeticbuild/windows_support", "base": "b61e579d805e7c3d320f2fca8f9e1d1e057cd28f", "script": "windows-support-headers", "os": "windows-2022"},
+  {"name": "windows_support package selection, ubuntu-24.04", "repo": "hermeticbuild/windows_support", "base": "b61e579d805e7c3d320f2fca8f9e1d1e057cd28f", "script": "windows-support-packages", "os": "ubuntu-24.04"},
+  {"name": "windows_support package selection, windows-2022", "repo": "hermeticbuild/windows_support", "base": "b61e579d805e7c3d320f2fca8f9e1d1e057cd28f", "script": "windows-support-packages", "os": "windows-2022"},
+  {"name": "hermetic-llvm update_osx_sdk package, ubuntu-24.04", "repo": "hermeticbuild/hermetic-llvm", "base": "72eba5e3b1af772695117b6ed048f83cfec28741", "script": "llvm-osx-sdk-package", "os": "ubuntu-24.04"}
+]
