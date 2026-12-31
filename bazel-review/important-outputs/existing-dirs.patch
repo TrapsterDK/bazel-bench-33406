@@ -1,0 +1,15 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/vfs/JavaIoFileSystem.java b/src/main/java/com/google/devtools/build/lib/vfs/JavaIoFileSystem.java
+index d2a0d424d11..fa755a691da 100644
+--- a/src/main/java/com/google/devtools/build/lib/vfs/JavaIoFileSystem.java
++++ b/src/main/java/com/google/devtools/build/lib/vfs/JavaIoFileSystem.java
+@@ -239,6 +239,10 @@ public class JavaIoFileSystem extends DiskBackedFileSystem {
+ 
+   @Override
+   public void createDirectoryAndParents(PathFragment path) throws IOException {
++    // Files.createDirectories throws and catches an exception if the directory exists.
++    if (isDirectory(path, /* followSymlinks= */ true)) {
++      return;
++    }
+     try {
+       java.nio.file.Path nioPath = getNioPath(path);
+       Files.createDirectories(nioPath);

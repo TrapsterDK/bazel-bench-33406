@@ -1,0 +1,248 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandler.java b/src/main/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandler.java
+index 66b428e0bc3..737a2dba776 100644
+--- a/src/main/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandler.java
++++ b/src/main/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandler.java
+@@ -151,18 +151,32 @@ public final class RemoteImportantOutputHandler implements ImportantOutputHandle
+       Iterable<Artifact> importantArtifacts, InputMetadataProvider metadataProvider)
+       throws IOException, InterruptedException {
+     var futures = new ArrayList<ListenableFuture<Void>>();
++    var sourceArtifacts = new ArrayList<Artifact>();
+     var ensuredOutputMetadata = new ArrayList<FileArtifactValue>();
+ 
+     for (var artifact : importantArtifacts) {
+-      downloadArtifact(metadataProvider, artifact, futures, ensuredOutputMetadata);
++      downloadArtifact(
++          metadataProvider, artifact, futures, sourceArtifacts, ensuredOutputMetadata);
+     }
+ 
+     for (var runfileTree : metadataProvider.getRunfilesTrees()) {
+       for (var artifact : runfileTree.getArtifacts().toList()) {
+-        downloadArtifact(metadataProvider, artifact, futures, ensuredOutputMetadata);
++        downloadArtifact(
++            metadataProvider, artifact, futures, sourceArtifacts, ensuredOutputMetadata);
+       }
+     }
+ 
++    if (!sourceArtifacts.isEmpty()) {
++      futures.add(
++          actionInputPrefetcher.prefetchFiles(
++              /* action= */ null,
++              /* spawn= */ null,
++              () -> sourceArtifacts,
++              metadataProvider,
++              ActionInputPrefetcher.Priority.LOW,
++              ActionInputPrefetcher.Reason.OUTPUTS));
++    }
++
+     // TODO: Only wait for failed futures to complete as long as they can all be explained by
+     // lost outputs.
+     try {
+@@ -187,6 +201,7 @@ public final class RemoteImportantOutputHandler implements ImportantOutputHandle
+       InputMetadataProvider metadataProvider,
+       Artifact artifact,
+       List<ListenableFuture<Void>> futures,
++      List<Artifact> sourceArtifacts,
+       List<FileArtifactValue> ensuredOutputMetadata)
+       throws IOException, InterruptedException {
+     if (!RemoteOutputChecker.mayBeRemote(artifact)) {
+@@ -237,16 +252,18 @@ public final class RemoteImportantOutputHandler implements ImportantOutputHandle
+         if (!isSourceDirectory) {
+           ensuredOutputMetadata.add(metadata);
+         }
+-        futures.add(
+-            actionInputPrefetcher.prefetchFiles(
+-                artifact instanceof DerivedArtifact derivedArtifact
+-                    ? getGeneratingAction(derivedArtifact)
+-                    : null,
+-                /* spawn= */ null,
+-                () -> ImmutableList.of(artifact),
+-                metadataProvider,
+-                ActionInputPrefetcher.Priority.LOW,
+-                ActionInputPrefetcher.Reason.OUTPUTS));
++        if (artifact instanceof DerivedArtifact derivedArtifact) {
++          futures.add(
++              actionInputPrefetcher.prefetchFiles(
++                  getGeneratingAction(derivedArtifact),
++                  /* spawn= */ null,
++                  () -> ImmutableList.of(artifact),
++                  metadataProvider,
++                  ActionInputPrefetcher.Priority.LOW,
++                  ActionInputPrefetcher.Reason.OUTPUTS));
++        } else {
++          sourceArtifacts.add(artifact);
++        }
+       }
+     }
+   }
+diff --git a/src/test/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandlerTest.java b/src/test/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandlerTest.java
+new file mode 100644
+index 00000000000..d20da4c444b
+--- /dev/null
++++ b/src/test/java/com/google/devtools/build/lib/remote/RemoteImportantOutputHandlerTest.java
+@@ -0,0 +1,166 @@
++// Copyright 2026 The Bazel Authors. All rights reserved.
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//    http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++package com.google.devtools.build.lib.remote;
++
++import static com.google.common.truth.Truth.assertThat;
++import static com.google.common.util.concurrent.Futures.immediateFailedFuture;
++import static com.google.common.util.concurrent.Futures.immediateVoidFuture;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++
++import com.google.common.collect.ImmutableList;
++import com.google.common.util.concurrent.ListenableFuture;
++import com.google.devtools.build.lib.actions.Action;
++import com.google.devtools.build.lib.actions.ActionAnalysisMetadata;
++import com.google.devtools.build.lib.actions.ActionExecutionMetadata;
++import com.google.devtools.build.lib.actions.ActionInput;
++import com.google.devtools.build.lib.actions.ActionInputPrefetcher;
++import com.google.devtools.build.lib.actions.ActionLookupData;
++import com.google.devtools.build.lib.actions.ActionLookupValue;
++import com.google.devtools.build.lib.actions.Artifact;
++import com.google.devtools.build.lib.actions.Artifact.DerivedArtifact;
++import com.google.devtools.build.lib.actions.Artifact.SourceArtifact;
++import com.google.devtools.build.lib.actions.ArtifactRoot;
++import com.google.devtools.build.lib.actions.ArtifactRoot.RootType;
++import com.google.devtools.build.lib.actions.FileArtifactValue;
++import com.google.devtools.build.lib.actions.InputMetadataProvider;
++import com.google.devtools.build.lib.actions.util.ActionsTestUtil;
++import com.google.devtools.build.lib.actions.util.LabelArtifactOwner;
++import com.google.devtools.build.lib.cmdline.Label;
++import com.google.devtools.build.lib.remote.common.BulkTransferException;
++import com.google.devtools.build.lib.remote.common.CacheNotFoundException;
++import com.google.devtools.build.lib.remote.options.RemoteOutputsMode;
++import com.google.devtools.build.lib.remote.util.DigestUtil;
++import com.google.devtools.build.lib.vfs.DigestHashFunction;
++import com.google.devtools.build.lib.vfs.FileSystem;
++import com.google.devtools.build.lib.vfs.OutputService.RewoundActionSynchronizer;
++import com.google.devtools.build.lib.vfs.PathFragment;
++import com.google.devtools.build.lib.vfs.Root;
++import com.google.devtools.build.lib.vfs.inmemoryfs.InMemoryFileSystem;
++import com.google.devtools.build.skyframe.WalkableGraph;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.function.Supplier;
++import javax.annotation.Nullable;
++import org.junit.Before;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++import org.junit.runners.JUnit4;
++
++/** Tests for {@link RemoteImportantOutputHandler}. */
++@RunWith(JUnit4.class)
++public final class RemoteImportantOutputHandlerTest {
++  private record Prefetch(
++      @Nullable ActionExecutionMetadata action, ImmutableList<ActionInput> inputs) {}
++
++  private final FileSystem fs = new InMemoryFileSystem(DigestHashFunction.SHA256);
++  private final WalkableGraph graph = mock(WalkableGraph.class);
++  private final ActionInputPrefetcher prefetcher = mock(ActionInputPrefetcher.class);
++  private final InputMetadataProvider metadataProvider = mock(InputMetadataProvider.class);
++  private final RemoteImportantOutputHandler handler =
++      new RemoteImportantOutputHandler(
++          graph,
++          new RemoteOutputChecker("build", RemoteOutputsMode.ALL, ImmutableList.of()),
++          prefetcher,
++          mock(RewoundActionSynchronizer.class));
++
++  @Before
++  public void setUp() {
++    when(metadataProvider.getRunfilesTrees()).thenReturn(ImmutableList.of());
++  }
++
++  @Test
++  public void externalSourceFiles_prefetchedTogether() throws Exception {
++    Artifact first = createExternalSourceArtifact("first");
++    Artifact second = createExternalSourceArtifact("second");
++    DerivedArtifact output =
++        (DerivedArtifact)
++            ActionsTestUtil.createArtifact(
++                ArtifactRoot.asDerivedRoot(fs.getPath("/base/exec"), RootType.OUTPUT, "out"),
++                "output");
++    addRemoteMetadata(output, 3);
++    Action action = mock(Action.class);
++    ActionLookupValue owner = mock(ActionLookupValue.class);
++    when(owner.getActions()).thenReturn(ImmutableList.<ActionAnalysisMetadata>of(action));
++    when(graph.getValue(ActionsTestUtil.NULL_ARTIFACT_OWNER)).thenReturn(owner);
++    output.setGeneratingActionKey(ActionLookupData.create(ActionsTestUtil.NULL_ARTIFACT_OWNER, 0));
++    List<Prefetch> prefetches = recordPrefetches(immediateVoidFuture());
++
++    var lostArtifacts =
++        handler.processOutputsAndGetLostArtifacts(
++            ImmutableList.of(first, output, second), metadataProvider);
++
++    assertThat(lostArtifacts.isEmpty()).isTrue();
++    assertThat(prefetches)
++        .containsExactly(
++            new Prefetch(action, ImmutableList.of(output)),
++            new Prefetch(/* action= */ null, ImmutableList.of(first, second)));
++  }
++
++  @Test
++  public void externalSourceFiles_allLostFilesReported() throws Exception {
++    Artifact first = createExternalSourceArtifact("first");
++    Artifact second = createExternalSourceArtifact("second");
++    Artifact present = createExternalSourceArtifact("present");
++    var failure = new BulkTransferException();
++    failure.add(newCacheNotFoundException(first));
++    failure.add(newCacheNotFoundException(second));
++    var unused = recordPrefetches(immediateFailedFuture(failure));
++
++    var lostArtifacts =
++        handler.processOutputsAndGetLostArtifacts(
++            ImmutableList.of(first, present, second), metadataProvider);
++
++    assertThat(lostArtifacts.byDigest().values()).containsExactly(first, second);
++  }
++
++  private List<Prefetch> recordPrefetches(ListenableFuture<Void> result) {
++    var prefetches = new ArrayList<Prefetch>();
++    when(prefetcher.prefetchFiles(any(), any(), any(), any(), any(), any()))
++        .thenAnswer(
++            invocation -> {
++              Supplier<Iterable<? extends ActionInput>> inputs = invocation.getArgument(2);
++              prefetches.add(
++                  new Prefetch(invocation.getArgument(0), ImmutableList.copyOf(inputs.get())));
++              return result;
++            });
++    return prefetches;
++  }
++
++  private Artifact createExternalSourceArtifact(String name) throws Exception {
++    var artifact =
++        new SourceArtifact(
++            ArtifactRoot.asExternalSourceRoot(Root.fromPath(fs.getPath("/base/external/repo"))),
++            PathFragment.create("external/repo").getRelative(name),
++            new LabelArtifactOwner(Label.parseCanonicalUnchecked("@@repo//:" + name)));
++    addRemoteMetadata(artifact, name.hashCode());
++    return artifact;
++  }
++
++  private void addRemoteMetadata(Artifact artifact, int seed) throws Exception {
++    byte[] digest = new byte[32];
++    digest[0] = (byte) seed;
++    when(metadataProvider.getInputMetadata(artifact))
++        .thenReturn(
++            FileArtifactValue.createForRemoteFile(digest, /* size= */ 1, /* locationIndex= */ 1));
++    when(metadataProvider.getInput(artifact.getExecPath())).thenReturn(artifact);
++  }
++
++  private CacheNotFoundException newCacheNotFoundException(Artifact artifact) throws Exception {
++    FileArtifactValue metadata = metadataProvider.getInputMetadata(artifact);
++    return new CacheNotFoundException(
++        DigestUtil.buildDigest(metadata.getDigest(), metadata.getSize()), artifact.getExecPath());
++  }
++}
