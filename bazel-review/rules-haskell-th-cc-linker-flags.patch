@@ -1,15 +1,16 @@
 diff --git a/haskell/private/actions/compile.bzl b/haskell/private/actions/compile.bzl
-index 385f1baa..f5d3ab7d 100644
+index 385f1baa..3d213f64 100644
 --- a/haskell/private/actions/compile.bzl
 +++ b/haskell/private/actions/compile.bzl
-@@ -254,6 +254,13 @@ def _compilation_defaults(
+@@ -254,6 +254,14 @@ def _compilation_defaults(
              "p_o",
          ])
  
-+    # Template Haskell and plugins link the modules that they load into a
-+    # shared library, so leave out the flags that are only for executables.
++    # GHC links the modules that a splice loads into a shared library. That link
++    # must find what the final link finds, but flags such as -static, -no-pie
++    # and -fsanitize=address break it.
 +    args.add_all(
-+        [flag for flag in cc.linker_flags if flag not in ["-static", "-pie"]],
++        [flag for flag in cc.linker_flags if flag.startswith("-L")],
 +        format_each = "-optl%s",
 +    )
 +
@@ -17,116 +18,146 @@ index 385f1baa..f5d3ab7d 100644
  
      # Plugins
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..e82fc646 100644
+index 22ad87f1..56499e79 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -33,3 +33,57 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+@@ -33,3 +33,32 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
          ),
      },
  )
 +
-+# Linker flags that GHC must not get when it compiles, because it links shared
-+# libraries for Template Haskell.
-+_EXECUTABLE_FLAGS = ["-optl-static", "-optl-pie"]
++def _compile_library_directories_test_impl(ctx):
++    env = analysistest.begin(ctx)
 +
-+def _compile_and_linker_flags(env):
-+    args = {}
++    args = []
 +    for action in analysistest.target_actions(env):
 +        output = action.outputs.to_list()[0].basename
-+        if output.startswith("extra_args_"):
-+            mnemonic = output.rpartition("_")[2].removesuffix("Prof")
-+            args[mnemonic] = action.content.split("\n")
++        if output.startswith("extra_args_") and output.endswith(("_HaskellBuildBinary", "_HaskellBuildBinaryProf")):
++            args.extend(action.content.split("\n"))
 +
-+    # The arguments of the link action start with the cc toolchain's linker flags.
-+    linker_flags = []
-+    for arg in args["HaskellLinkBinary"]:
-+        if not arg.startswith("-optl"):
-+            break
-+        linker_flags.append(arg)
-+
-+    return args["HaskellBuildBinary"], linker_flags
-+
-+def _compile_has_cc_linker_flags_test_impl(ctx):
-+    env = analysistest.begin(ctx)
-+    compile_flags, linker_flags = _compile_and_linker_flags(env)
-+
-+    asserts.true(env, len(linker_flags) > 0, "The cc toolchain has no linker flags.")
-+    for flag in linker_flags:
-+        asserts.true(
-+            env,
-+            flag in compile_flags or flag in _EXECUTABLE_FLAGS,
-+            "The compile action lacks {}.".format(flag),
-+        )
++    asserts.equals(
++        env,
++        ["-optl-L/library/directory"],
++        [arg for arg in args if arg in ["-optl" + flag for flag in ctx.attr.linker_flags]],
++    )
 +
 +    return analysistest.end(env)
 +
-+compile_has_cc_linker_flags_test = analysistest.make(
-+    _compile_has_cc_linker_flags_test_impl,
-+)
-+
-+def _compile_lacks_executable_flags_test_impl(ctx):
-+    env = analysistest.begin(ctx)
-+    compile_flags, linker_flags = _compile_and_linker_flags(env)
-+
-+    for flag in _EXECUTABLE_FLAGS:
-+        asserts.true(env, flag in linker_flags, "The link action lacks {}.".format(flag))
-+        asserts.false(env, flag in compile_flags, "The compile action has {}.".format(flag))
-+
-+    return analysistest.end(env)
-+
-+compile_lacks_executable_flags_test = analysistest.make(
-+    _compile_lacks_executable_flags_test_impl,
-+    config_settings = {"//command_line_option:force_pic": True},
++compile_library_directories_test = analysistest.make(
++    _compile_library_directories_test_impl,
++    attrs = {
++        "linker_flags": attr.string_list(
++            doc = "The linker flags of the cc toolchain.",
++        ),
++    },
++    config_settings = {
++        "//command_line_option:extra_toolchains": "//tests/template-haskell-with-cbits:linker-flags-toolchain",
++    },
 +)
 diff --git a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
-index 2c2727f9..9dbfa0e6 100644
+index 2c2727f9..dcd745b0 100644
 --- a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
 +++ b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
-@@ -2,6 +2,11 @@ load(
+@@ -2,6 +2,8 @@ load(
      "@rules_haskell//haskell:defs.bzl",
      "haskell_test",
  )
-+load(
-+    "//tests:analysis_tests.bzl",
-+    "compile_has_cc_linker_flags_test",
-+    "compile_lacks_executable_flags_test",
-+)
++load("//tests:analysis_tests.bzl", "compile_library_directories_test")
++load(":cc_toolchain.bzl", "linker_flags_toolchain")
  
  package(default_testonly = 1)
  
-@@ -20,6 +25,35 @@ haskell_test(
+@@ -20,6 +22,24 @@ haskell_test(
      ],
  )
  
-+compile_has_cc_linker_flags_test(
-+    name = "compile-has-cc-linker-flags",
++LINKER_FLAGS = [
++    "-L/library/directory",
++    "-fsanitize=address",
++    "-no-pie",
++    "-static",
++]
++
++linker_flags_toolchain(
++    name = "linker-flags-toolchain",
++    linker_flags = LINKER_FLAGS,
++)
++
++compile_library_directories_test(
++    name = "compile-library-directories",
++    linker_flags = LINKER_FLAGS,
 +    target_under_test = ":template-haskell-with-cbits",
-+)
-+
-+haskell_test(
-+    name = "fully-static-binary",
-+    srcs = [
-+        "Main.hs",
-+        "TH.hs",
-+    ],
-+    features = ["fully_static_link"],
-+    tags = ["manual"],
-+    deps = [
-+        "//tests/data:ourclibrary",
-+        "//tests/hackage:base",
-+        "//tests/hackage:template-haskell",
-+    ],
-+)
-+
-+compile_lacks_executable_flags_test(
-+    name = "compile-lacks-executable-flags",
-+    tags = [
-+        "dont_test_on_darwin",
-+        "dont_test_on_windows",
-+    ],
-+    target_under_test = ":fully-static-binary",
 +)
 +
  filegroup(
      name = "all_files",
      testonly = True,
+diff --git a/rules_haskell_tests/tests/template-haskell-with-cbits/cc_toolchain.bzl b/rules_haskell_tests/tests/template-haskell-with-cbits/cc_toolchain.bzl
+new file mode 100644
+index 00000000..d6c6c688
+--- /dev/null
++++ b/rules_haskell_tests/tests/template-haskell-with-cbits/cc_toolchain.bzl
+@@ -0,0 +1,63 @@
++load("@rules_cc//cc:action_names.bzl", "CPP_LINK_EXECUTABLE_ACTION_NAME")
++load("@rules_cc//cc:cc_toolchain_config_lib.bzl", "feature", "flag_group", "flag_set", "tool_path")
++load("@rules_cc//cc:defs.bzl", "cc_common", "cc_toolchain")
++
++def _cc_toolchain_config_impl(ctx):
++    return cc_common.create_cc_toolchain_config_info(
++        ctx = ctx,
++        toolchain_identifier = ctx.label.name,
++        target_system_name = "local",
++        target_cpu = "local",
++        target_libc = "local",
++        compiler = "local",
++        tool_paths = [
++            tool_path(name = name, path = "/usr/bin/" + name)
++            for name in ["ar", "cpp", "gcc", "gcov", "ld", "nm", "objdump", "strip"]
++        ],
++        features = [feature(
++            name = "linker_flags",
++            enabled = True,
++            flag_sets = [flag_set(
++                actions = [CPP_LINK_EXECUTABLE_ACTION_NAME],
++                flag_groups = [flag_group(flags = ctx.attr.linker_flags)],
++            )],
++        )],
++    )
++
++_cc_toolchain_config = rule(
++    _cc_toolchain_config_impl,
++    attrs = {"linker_flags": attr.string_list()},
++    provides = [CcToolchainConfigInfo],
++)
++
++def linker_flags_toolchain(name, linker_flags):
++    """Defines a cc toolchain with the given linker flags. It can't build anything.
++
++    Libraries that are not testonly use it too, so it can't be testonly.
++    """
++    _cc_toolchain_config(
++        name = name + "-config",
++        testonly = False,
++        linker_flags = linker_flags,
++    )
++    native.filegroup(
++        name = name + "-files",
++        testonly = False,
++    )
++    cc_toolchain(
++        name = name + "-cc",
++        testonly = False,
++        all_files = name + "-files",
++        compiler_files = name + "-files",
++        dwp_files = name + "-files",
++        linker_files = name + "-files",
++        objcopy_files = name + "-files",
++        strip_files = name + "-files",
++        toolchain_config = name + "-config",
++        visibility = ["//visibility:public"],
++    )
++    native.toolchain(
++        name = name,
++        toolchain = name + "-cc",
++        toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
++    )

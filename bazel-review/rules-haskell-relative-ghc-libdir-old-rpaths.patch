@@ -1,0 +1,37 @@
+diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
+index 61afc1a3..0e15ed74 100644
+--- a/haskell/private/cc_wrapper.py.tpl
++++ b/haskell/private/cc_wrapper.py.tpl
+@@ -628,13 +628,10 @@ def origin_rpath(rpath, output):
+ def origin_rpaths(rpath, output):
+     """Make an rpath into the execroot relative to all values of $ORIGIN.
+ 
+-    $ORIGIN is the directory through which a library is loaded, which need not
+-    be the one of the output. Bazel's symlinks are directly in the solib
+-    directory or in a subdirectory of it, and Cabal links a sublibrary one
+-    directory deeper than it installs it. So this assumes nothing but that the
+-    directory is not deeper than the output or a subdirectory of the solib
+-    directory. In runfiles trees external repositories are next to the main
+-    repository.
++    $ORIGIN is the directory through which a library is loaded: the directory
++    of the output, or the one of Bazel's symlink to it in the solib directory.
++    Both are also in runfiles trees, where external repositories are next to
++    the main repository.
+     """
+     origin = origin_rpath(rpath, output)
+     if origin == rpath:
+@@ -642,11 +639,11 @@ def origin_rpaths(rpath, output):
+     execroot = os.path.abspath(os.environ.get("RULES_HASKELL_EXEC_ROOT", "."))
+     output_dir = os.path.relpath(os.path.dirname(os.path.abspath(output)), execroot)
+     path = os.path.normpath(origin.replace("$ORIGIN", output_dir, 1))
+-    bin_dir, below_bin = output_dir.split("/")[:3], output_dir.split("/")[3:]
++    solib_dir = os.path.join(*output_dir.split("/")[:3], "_solib_" + CPU, "lib")
+     origins = [
+-        os.path.join("$ORIGIN", os.path.relpath(in_layout(path), in_layout("/".join(bin_dir + ["_"] * depth))))
++        os.path.join("$ORIGIN", os.path.relpath(in_layout(path), in_layout(directory)))
+         for in_layout in (os.path.normpath, runfiles_path)
+-        for depth in range(max(len(below_bin), 2), -1, -1)
++        for directory in (output_dir, solib_dir)
+     ]
+     # Paths between two outputs of one repository are the same in runfiles.
+     return list(dict.fromkeys(origins))

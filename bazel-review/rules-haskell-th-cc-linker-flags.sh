@@ -1,5 +1,6 @@
-# Checks that GHC gets the linker flags of the cc toolchain when it links modules for Template
-# Haskell. Without the fix it must not find a library in a directory that only these flags name.
+# Checks that GHC gets the library directories of the cc toolchain when it links modules for
+# Template Haskell. Without the fix it must not find a library that is only there. A splice must
+# also work with a sanitizer in the linker flags, as it does without the fix.
 set -eu
 git apply "$(realpath ../bench/bazel-review/rules-haskell-th-cc-linker-flags.patch)"
 git diff -- haskell > "$RUNNER_TEMP/fix.patch"
@@ -27,6 +28,16 @@ haskell_library(
         "//tests/hackage:template-haskell",
     ],
 )
+
+haskell_library(
+    name = "plain",
+    testonly = True,
+    srcs = ["C.hs", "D.hs"],
+    deps = [
+        "//tests/hackage:base",
+        "//tests/hackage:template-haskell",
+    ],
+)
 BUILD
 cat > "$package/A.hs" <<'HS'
 module A where
@@ -48,31 +59,40 @@ import A
 b :: Int
 b = $(fooExp)
 HS
+cat > "$package/C.hs" <<'HS'
+module C where
+
+import Language.Haskell.TH
+
+answer :: Q Exp
+answer = litE (integerL 42)
+HS
+cat > "$package/D.hs" <<'HS'
+{-# LANGUAGE TemplateHaskell #-}
+
+module D where
+
+import C
+
+d :: Int
+d = $(answer)
+HS
 example="--repo_env=BAZEL_LINKOPTS=-lstdc++:-lm:-L$lib //tests/th_linker_flags:lib"
 
-# Builds splices that load a second module, with flags that are only for executables. GHC's
-# libraries may not link into such an executable at all, so compare with the base.
-executables() {
-  outcome=
-  for target in "//tests/template-haskell-with-cbits:fully-static-binary" \
-    "--force_pic //tests/template-haskell-with-cbits:template-haskell-with-cbits"; do
-    rc=0
-    bazel build $flags $target > "$RUNNER_TEMP/log" 2>&1 || rc=$?
-    if [ "$rc" != 0 ]; then
-      grep -E 'relocation|undefined reference|rror:' "$RUNNER_TEMP/log" | cut -c1-400 | head -8 || true
-      # Tells a failed compile from a failed link of the executable.
-      grep -q 'HaskellBuildBinary .*failed' "$RUNNER_TEMP/log" && rc="$rc in the compile action"
-    fi
-    echo "RESULT build $target $1: exit $rc"
-    outcome="$outcome[$rc]"
-  done
+# Builds a splice that loads a module of the same library, with a sanitizer in the linker flags.
+sanitizer() {
+  rc=0
+  bazel build $flags --repo_env=BAZEL_LINKOPTS=-lstdc++:-lm:-fsanitize=address //tests/th_linker_flags:plain > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+  tail -12 "$RUNNER_TEMP/log" | cut -c1-600
+  # Tells a failed compile from another failure.
+  if grep -q 'HaskellBuildLibrary .*failed' "$RUNNER_TEMP/log"; then rc="$rc in the compile action"; fi
+  result "splice with -fsanitize=address $1" "exit $rc" "exit $2"
 }
-[ -f /usr/lib/x86_64-linux-gnu/libgmp.a ] || { sudo apt-get update -q | tail -1; sudo apt-get install -yq libgmp-dev | tail -1; }
 
 git apply -R "$RUNNER_TEMP/fix.patch"
 cd rules_haskell_tests
 for check in "build $example|cannot find -lfoo" \
-  "test --test_output=errors //tests/template-haskell-with-cbits:compile-has-cc-linker-flags|The compile action lacks"; do
+  "test --test_output=errors //tests/template-haskell-with-cbits:compile-library-directories|Expected.*-optl-L/library/directory"; do
   command=${check%%|*}
   rc=0
   bazel ${command%% *} $flags ${command#* } > "$RUNNER_TEMP/log" 2>&1 || rc=$?
@@ -84,22 +104,19 @@ for check in "build $example|cannot find -lfoo" \
   fi
 done
 
-executables "without the fix"
-base=$outcome
+sanitizer "without the fix" 0
 
 git -C .. apply "$RUNNER_TEMP/fix.patch"
-executables "with the fix"
-result "executable flags with the fix" "$outcome" "$base"
+sanitizer "with the fix" 0
 
-# The same fix without the filter must fail.
-sed -i 's/ if flag not in \["-static", "-pie"\]//' ../haskell/private/actions/compile.bzl
-git -C .. diff --stat -- haskell
-executables "with all flags"
-result "both executable flags break the compile action" "$outcome" "[1 in the compile action][1 in the compile action]"
+# Without the filter for library directories the splice and the new test must fail.
+sed -i 's/ if flag.startswith("-L")\]/]/' ../haskell/private/actions/compile.bzl
+grep -n 'for flag in cc.linker_flags\]' ../haskell/private/actions/compile.bzl
+sanitizer "with all flags" "1 in the compile action"
 rc=0
-bazel test $flags --test_output=errors //tests/template-haskell-with-cbits:compile-lacks-executable-flags > "$RUNNER_TEMP/log" 2>&1 || rc=$?
-grep 'The .* action' "$RUNNER_TEMP/log" | cut -c1-300 || true
-result "compile-lacks-executable-flags with all flags" "exit $rc" "exit 3"
+bazel test $flags --test_output=errors //tests/template-haskell-with-cbits:compile-library-directories > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+grep 'Expected' "$RUNNER_TEMP/log" | cut -c1-300 || true
+result "compile-library-directories with all flags" "exit $rc" "exit 3"
 git -C .. checkout -q -- haskell
 git -C .. apply "$RUNNER_TEMP/fix.patch"
 

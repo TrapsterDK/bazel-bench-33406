@@ -1,4 +1,4 @@
-# Checks on macOS that GHC gets the linker flags of the cc toolchain when it compiles, and that
+# Checks on macOS that GHC gets the library directories of the cc toolchain when it compiles, and that
 # Template Haskell and plugins still work with them.
 set -eu
 git apply "$(realpath ../bench/bazel-review/rules-haskell-th-cc-linker-flags.patch)"
@@ -19,9 +19,9 @@ run() {
 git apply -R "$temp/fix.patch"
 cd rules_haskell_tests
 rc=0
-bazel test $flags --test_output=errors //tests/template-haskell-with-cbits:compile-has-cc-linker-flags > "$temp/log" 2>&1 || rc=$?
+bazel test $flags --test_output=errors //tests/template-haskell-with-cbits:compile-library-directories > "$temp/log" 2>&1 || rc=$?
 tail -20 "$temp/log" | cut -c1-600
-if [ "$rc" = 3 ] && grep -q 'The compile action lacks' "$temp/log"; then
+if [ "$rc" = 3 ] && grep -q 'Expected.*-optl-L/library/directory' "$temp/log"; then
   result "new test without the fix" "expected failure" "expected failure"
 else
   result "new test without the fix" "exit $rc" "expected failure"

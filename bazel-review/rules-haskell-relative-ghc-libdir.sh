@@ -1,9 +1,11 @@
 # Checks that GHC gets its libdir by the path in the execroot. Without the fix the new tests
 # must fail on paths below the output base; with it, all tests of the workspace must pass and
-# each copy of a Cabal library must find the libraries of GHC.
+# each copy of a Cabal library must find the libraries of GHC. Programs in another package must
+# start; with an earlier version of the fix one that does not declare containers may not.
 set -eu
 git apply "$(realpath ../bench/bazel-review/rules-haskell-relative-ghc-libdir.patch)"
 git diff -- haskell > "$RUNNER_TEMP/fix.patch"
+old_rpaths=$(realpath ../bench/bazel-review/rules-haskell-relative-ghc-libdir-old-rpaths.patch)
 case $(uname) in
   Darwin) config=macos-bindist ;;
   *) config=linux-bindist ;;
@@ -30,6 +32,80 @@ haskell_binary(
 BUILD
 printf 'module Main where\n\nimport LibMap\n\nmain :: IO ()\nmain = print emptyMap\n' > \
   rules_haskell_tests/tests/haskell_cabal_ghcversion_file/Dynamic.hs
+
+# Programs that need containers through a haskell_library in another package.
+mkdir rules_haskell_tests/tests/foo rules_haskell_tests/tests/app
+cat > rules_haskell_tests/tests/foo/BUILD.bazel <<'BUILD'
+load("@rules_haskell//haskell:defs.bzl", "haskell_library")
+
+package(
+    default_testonly = 1,
+    default_visibility = ["//visibility:public"],
+)
+
+haskell_library(
+    name = "undeclared",
+    srcs = ["Undeclared.hs"],
+    deps = [
+        "//tests/hackage:base",
+        "//tests/haskell_cabal_ghcversion_file:cpp-lib",
+    ],
+)
+
+haskell_library(
+    name = "declared",
+    srcs = ["Declared.hs"],
+    deps = [
+        "//tests/hackage:base",
+        "//tests/hackage:containers",
+    ],
+)
+BUILD
+cat > rules_haskell_tests/tests/foo/Undeclared.hs <<'HS'
+module Undeclared where
+
+import LibMap
+
+n :: Int
+n = sum emptyMap
+HS
+cat > rules_haskell_tests/tests/foo/Declared.hs <<'HS'
+module Declared where
+
+import qualified Data.Map
+
+n :: Int
+n = Data.Map.size (Data.Map.empty :: Data.Map.Map Int Int)
+HS
+cat > rules_haskell_tests/tests/app/BUILD.bazel <<'BUILD'
+load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
+
+package(default_testonly = 1)
+
+[
+    haskell_binary(
+        name = name,
+        srcs = [name + "/Main.hs"],
+        linkstatic = False,
+        src_strip_prefix = name,
+        deps = [
+            "//tests/foo:" + name,
+            "//tests/hackage:base",
+        ],
+    )
+    for name in [
+        "declared",
+        "undeclared",
+    ]
+]
+BUILD
+for name in Declared Undeclared; do
+  directory=rules_haskell_tests/tests/app/$(echo $name | tr DU du)
+  mkdir "$directory"
+  printf 'module Main where\n\nimport %s\n\nmain :: IO ()\nmain = print n\n' $name > "$directory/Main.hs"
+done
+visibility='package(default_testonly = 1, default_visibility = ["//visibility:public"])'
+sed -i "s|^package(default_testonly = 1)\$|$visibility|" rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
 
 # ldd resolves the symlinks before it expands $ORIGIN, the dynamic loader doesn't.
 cat > "$RUNNER_TEMP/load.py" <<'PY'
@@ -68,6 +144,22 @@ dynamic() {
   libs=$(xargs python3 "$RUNNER_TEMP/load.py" < "$RUNNER_TEMP/libs")
 }
 
+# Starts the two programs. Sets "programs" to their exit codes.
+programs() {
+  programs=
+  for name in declared undeclared; do
+    rc=0
+    bazel run $flags "//tests/app:$name" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+    tail -4 "$RUNNER_TEMP/log" | cut -c1-600
+    if grep -q -E 'cannot open shared object file|Library not loaded' "$RUNNER_TEMP/log"; then
+      rc="$rc, library not found"
+    fi
+    [ "$config" = macos-bindist ] || find -L bazel-bin/tests/foo -maxdepth 1 -name "*$name*.so" -exec readelf -d {} + | grep -E 'RUNPATH|containers' || true
+    programs="$programs[$name: exit $rc]"
+  done
+  echo "RESULT programs $1: $programs"
+}
+
 git apply -R "$RUNNER_TEMP/fix.patch"
 cd rules_haskell_tests
 libdir_check="$package:no-resolved-libdir-path|records b'.*/external/"
@@ -91,14 +183,31 @@ base_rc=$dynamic_rc
 base_libs=$libs
 echo "RESULT dynamic binary without the fix: exit $base_rc"
 echo "RESULT Cabal library without the fix: $base_libs"
+programs "without the fix"
+base_programs=$programs
 
 git -C .. apply "$RUNNER_TEMP/fix.patch"
+if [ "$config" = linux-bindist ]; then
+  # Shows whether the layouts that the earlier version left out matter. Not a condition for the fix.
+  git -C .. apply "$old_rpaths"
+  programs "with the earlier version of the fix"
+  for target in "$package:find-ghc-libraries" //tests/cc_wrapper_origin_rpath/...; do
+    rc=0
+    bazel test $flags --test_output=errors "$target" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+    tail -40 "$RUNNER_TEMP/log" | cut -c1-400
+    result "$target with the earlier version of the fix" "exit $rc" "exit 3"
+  done
+  git -C .. apply -R "$old_rpaths"
+fi
 rc=0
 bazel test $flags --test_output=errors "$package/..." //tests/cc_wrapper_origin_rpath/... || rc=$?
 result "new tests with the fix" "exit $rc" "exit 0"
 dynamic
 result "dynamic binary with the fix" "exit $dynamic_rc" "exit $base_rc"
 result "Cabal library with the fix" "$libs" "$base_libs"
+programs "with the fix"
+result "programs with the fix" "$programs" "$base_programs"
+rm -r tests/foo tests/app
 
 rc=0
 bazel test $flags --keep_going --test_output=errors //... > "$RUNNER_TEMP/log" 2>&1 || rc=$?
