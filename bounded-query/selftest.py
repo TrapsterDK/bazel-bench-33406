@@ -13,6 +13,8 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("bench", os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench.py"))
 bench = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bench)
+# The repeats only matter for real measurements.
+bench.CASES = [case._replace(repeat=min(case.repeat, 2)) for case in bench.CASES]
 
 FAKE = r'''#!/usr/bin/python3 -I
 import os, signal, subprocess, sys
@@ -145,7 +147,7 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("VERDICT NO PR: no clear gain", out)
         # 100M of the query, not 900M from before it.
-        self.assertIn("| cold | peak heap MB | 104.86 (104.86 to 104.86)", out)
+        self.assertIn("| cold | peak heap MB | 104.858 (104.858 to 104.858)", out)
 
     def test_different_errors(self):
         code, out = self.run_with("ok", "other")

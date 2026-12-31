@@ -21,8 +21,8 @@ ERRORS = ("no such package 'missing'", "cycle detected", "no such target '//ok:n
 CASES = [
     Case("cold", "bazel", ["deps(%s, 10)" % REAL_TARGET], "restart", 0, 1000),
     Case("cold, unordered", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=no"], "restart", 0, 1000),
-    Case("warm", "bazel", ["deps(%s, 10)" % REAL_TARGET], "warm", 0, 1000, 5),
-    Case("warm, unordered", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=no"], "warm", 0, 1000, 5),
+    Case("warm", "bazel", ["deps(%s, 10)" % REAL_TARGET], "warm", 0, 1000, 50),
+    Case("warm, unordered", "bazel", ["deps(%s, 10)" % REAL_TARGET, "--order_output=no"], "warm", 0, 1000, 50),
     Case("shallow", "bazel", ["deps(//src/main/java/com/google/devtools/build/lib/cmdline:cmdline, 1)"], "restart", 0, 10),
     Case("40 repos of 0.3 s", "repos", ["deps(//:wide, 1)"], "expunge", 0, 41),
     Case("fresh output base", "bazel", ["deps(%s, 10)" % REAL_TARGET], "expunge", 0, 1000),
@@ -194,7 +194,7 @@ def table(name, samples):
     rows = []
     for metric in METRICS:
         c = compare(samples, metric)
-        cells = ["%.2f (%.2f to %.2f)" % c[side] for side in SIDES]
+        cells = ["%.3f (%.3f to %.3f)" % c[side] for side in SIDES]
         rows.append("| %s | %s | %s | %s | %+.1f%% | %d of %d |" % (name, metric, *cells, c["change"], c["won"], c["pairs"]))
     return "\n".join(rows)
 
@@ -246,7 +246,7 @@ def main(argv):
             started = time.monotonic()
             for side in SIDES:
                 # Fetches the repos and fills the file cache. A warm server also gets its JIT compilation.
-                for _ in range(10 if case.start == "warm" else 1):
+                for _ in range(2 * case.repeat if case.start == "warm" else 1):
                     _, lines, _ = bench.query(side, case)
             one = {side: [] for side in SIDES}
             results = {side: set() for side in SIDES}
