@@ -1,51 +1,5 @@
 [
- {
-  "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-analyzer",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, tests, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-tests",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, minimal, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-minimal",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, reproducibility, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-reproducibility",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, thirdparty-2, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-thirdparty-2",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, thirdparty-3-lts, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-thirdparty-3-lts",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_scala strict deps, thirdparty-3-new, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_scala",
-  "base": "143dea27ac523bed87a75b5d580a63ba460eed1b",
-  "script": "rules-scala-strict-deps-thirdparty-3-new",
-  "os": "ubuntu-24.04"
- }
+ {"name": "hard link limit, typed error on master, ubuntu", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "ubuntu-24.04"},
+ {"name": "hard link limit, typed error on master, windows", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "hardlink-limit-fix", "os": "windows-2022"},
+ {"name": "hard link limit, typed error on the hard link strategy, windows", "repo": "devhusdk/bazel", "base": "53ea36eb7bc90e10803b07692f1e40e7cc2ecada", "script": "hardlink-limit-fix", "os": "windows-2022"}
 ]
