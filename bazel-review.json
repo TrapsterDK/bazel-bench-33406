@@ -1,23 +1,16 @@
 [
- {
-  "name": "rules_py extras without dependency groups, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-project-extras",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py machine paths in native sdists, ubuntu-24.04",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-native-sdist-paths",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_py machine paths in native sdists, macos-15",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-native-sdist-paths",
-  "os": "macos-15"
- }
+  {
+    "name": "rules_cuda component DLLs, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_cuda",
+    "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+    "script": "cuda-component-dlls",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_cuda component DLLs in an app, windows-2022",
+    "repo": "bazel-contrib/rules_cuda",
+    "base": "10c90ec396ec756698b929fb45f8213e9a787a33",
+    "script": "cuda-component-dlls-app",
+    "os": "windows-2022"
+  }
 ]

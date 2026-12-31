@@ -20,7 +20,7 @@ index 8981f65..24a32ca 100644
  cc_import_static_and_versioned_so = _cc_import_static_and_versioned_so
  
 diff --git a/cuda/private/os_helpers.bzl b/cuda/private/os_helpers.bzl
-index 7ba11a1..88af0e0 100644
+index 7ba11a1..439d53d 100644
 --- a/cuda/private/os_helpers.bzl
 +++ b/cuda/private/os_helpers.bzl
 @@ -73,3 +73,24 @@ def cc_import_static_and_versioned_so(name, static_library, shared_library, **kw
@@ -31,8 +31,8 @@ index 7ba11a1..88af0e0 100644
 +def cc_import_dll(name, interface_library, shared_library, **kwargs):
 +    """Creates a cc_import with an import library and its DLL.
 +
-+    Bazel puts the DLL next to the binaries that link it. If no DLL matches, e.g.
-+    because only the import library is installed, the system has to provide it.
++    Bazel puts the DLL next to the binaries that link it. If no DLL matches, the
++    system has to provide it.
 +
 +    Args:
 +        name: Name of the cc_import.
@@ -48,11 +48,24 @@ index 7ba11a1..88af0e0 100644
 +        system_provided = not dlls,
 +        **kwargs
 +    )
+diff --git a/cuda/private/template_helper.bzl b/cuda/private/template_helper.bzl
+index 1e3d851..e7f760d 100644
+--- a/cuda/private/template_helper.bzl
++++ b/cuda/private/template_helper.bzl
+@@ -98,7 +98,7 @@ def _generate_build_impl(repository_ctx, libpath, components, is_cuda_repo, is_d
+     template_content = []
+     if not is_cuda_repo or not is_deliverable:
+         # Only components and local toolkits evaluate version-dependent fragments.
+-        template_content.append('load("//:defs.bzl", "any_or_first", "if_cuda_clang", "if_cuda_toolkit_version_ge", "if_deliverable_cuda_toolkit", "if_local_cuda_toolkit")')
++        template_content.append('load("//:defs.bzl", "any_or_first", "component_dlls", "if_cuda_clang", "if_cuda_toolkit_version_ge", "if_deliverable_cuda_toolkit", "if_local_cuda_toolkit")')
+     for frag in fragments:
+         if type(frag) == type(""):
+             template_content.append(frag)
 diff --git a/cuda/private/templates/BUILD.cublas b/cuda/private/templates/BUILD.cublas
-index 61824ee..302b7f4 100644
+index 61824ee..8c9cd28 100644
 --- a/cuda/private/templates/BUILD.cublas
 +++ b/cuda/private/templates/BUILD.cublas
-@@ -8,25 +8,33 @@ cc_import_versioned_sos(
+@@ -8,25 +8,25 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libcublasLt.so",
  )
  
@@ -65,11 +78,7 @@ index 61824ee..302b7f4 100644
          "%{component_name}/%{libpath}/cublas.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cublas64_*.dll",
-+        "%{component_name}/bin/arm64/cublas64_*.dll",
-+        "%{component_name}/bin/cublas64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "cublas64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
@@ -82,11 +91,7 @@ index 61824ee..302b7f4 100644
          "%{component_name}/%{libpath}/cublasLt.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cublasLt64_*.dll",
-+        "%{component_name}/bin/arm64/cublasLt64_*.dll",
-+        "%{component_name}/bin/cublasLt64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "cublasLt64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
@@ -103,7 +108,7 @@ index 2c8f2b9..8225a26 100644
  package(
      default_visibility = ["//visibility:public"],
 diff --git a/cuda/private/templates/BUILD.cudart b/cuda/private/templates/BUILD.cudart
-index 0448f26..32c234a 100644
+index 0448f26..2d5c10f 100644
 --- a/cuda/private/templates/BUILD.cudart
 +++ b/cuda/private/templates/BUILD.cudart
 @@ -32,14 +32,19 @@ cc_library(
@@ -123,16 +128,16 @@ index 0448f26..32c234a 100644
 +    shared_library = if_cuda_toolkit_version_ge(
 +        (13, 0),
 +        [],
-+        ["%{component_name}/bin/cudart64_*.dll"],
++        component_dlls("%{component_name}", "cudart64_*.dll"),
 +    ),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.cufft b/cuda/private/templates/BUILD.cufft
-index c239a7d..72eaa07 100644
+index c239a7d..6930c54 100644
 --- a/cuda/private/templates/BUILD.cufft
 +++ b/cuda/private/templates/BUILD.cufft
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libcufft.so",
  )
  
@@ -145,15 +150,11 @@ index c239a7d..72eaa07 100644
          "%{component_name}/%{libpath}/cufft.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cufft64_*.dll",
-+        "%{component_name}/bin/arm64/cufft64_*.dll",
-+        "%{component_name}/bin/cufft64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "cufft64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
-@@ -19,14 +23,18 @@ cc_import_versioned_sos(
+@@ -19,14 +19,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libcufftw.so",
  )
  
@@ -166,19 +167,15 @@ index c239a7d..72eaa07 100644
          "%{component_name}/%{libpath}/cufftw.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cufftw64_*.dll",
-+        "%{component_name}/bin/arm64/cufftw64_*.dll",
-+        "%{component_name}/bin/cufftw64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "cufftw64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.curand b/cuda/private/templates/BUILD.curand
-index 79eb7bd..1aaf079 100644
+index 79eb7bd..6678d03 100644
 --- a/cuda/private/templates/BUILD.curand
 +++ b/cuda/private/templates/BUILD.curand
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libcurand.so",
  )
  
@@ -191,19 +188,15 @@ index 79eb7bd..1aaf079 100644
          "%{component_name}/%{libpath}/curand.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/curand64_*.dll",
-+        "%{component_name}/bin/arm64/curand64_*.dll",
-+        "%{component_name}/bin/curand64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "curand64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.cusolver b/cuda/private/templates/BUILD.cusolver
-index cce88c4..ed57d60 100644
+index cce88c4..edcb5fc 100644
 --- a/cuda/private/templates/BUILD.cusolver
 +++ b/cuda/private/templates/BUILD.cusolver
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libcusolver.so",
  )
  
@@ -216,19 +209,15 @@ index cce88c4..ed57d60 100644
          "%{component_name}/%{libpath}/cusolver.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cusolver64_*.dll",
-+        "%{component_name}/bin/arm64/cusolver64_*.dll",
-+        "%{component_name}/bin/cusolver64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "cusolver64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.cusparse b/cuda/private/templates/BUILD.cusparse
-index 69ae7ef..5b41f29 100644
+index 69ae7ef..cb33d63 100644
 --- a/cuda/private/templates/BUILD.cusparse
 +++ b/cuda/private/templates/BUILD.cusparse
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libcusparse.so",
  )
  
@@ -241,19 +230,15 @@ index 69ae7ef..5b41f29 100644
          "%{component_name}/%{libpath}/cusparse.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/cusparse64_*.dll",
-+        "%{component_name}/bin/arm64/cusparse64_*.dll",
-+        "%{component_name}/bin/cusparse64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "cusparse64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.npp b/cuda/private/templates/BUILD.npp
-index 8e187fb..978a2e6 100644
+index 8e187fb..41cca44 100644
 --- a/cuda/private/templates/BUILD.npp
 +++ b/cuda/private/templates/BUILD.npp
-@@ -35,14 +35,18 @@ _NPP_LIBS = {
+@@ -35,14 +35,17 @@ _NPP_LIBS = {
  ]
  
  [
@@ -266,19 +251,18 @@ index 8e187fb..978a2e6 100644
              "%{component_name}/%{libpath}/{}.lib".format(name),
          ),
 -        system_provided = 1,
-+        shared_library = [
-+            "%{component_name}/bin/x64/{}64_*.dll".format(name),
-+            "%{component_name}/bin/arm64/{}64_*.dll".format(name),
-+            "%{component_name}/bin/{}64_*.dll".format(name),
-+        ],
++        shared_library = component_dlls(
++            "%{component_name}",
++            "{}64_*.dll".format(name),
++        ),
          target_compatible_with = ["@platforms//os:windows"],
      )
      for name in _NPP_LIBS.keys()
 diff --git a/cuda/private/templates/BUILD.nvjitlink b/cuda/private/templates/BUILD.nvjitlink
-index 2fd15ea..e4d9b0b 100644
+index 2fd15ea..6faa108 100644
 --- a/cuda/private/templates/BUILD.nvjitlink
 +++ b/cuda/private/templates/BUILD.nvjitlink
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libnvJitLink.so",
  )
  
@@ -291,19 +275,15 @@ index 2fd15ea..e4d9b0b 100644
          "%{component_name}/%{libpath}/nvJitLink.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/nvJitLink_*.dll",
-+        "%{component_name}/bin/arm64/nvJitLink_*.dll",
-+        "%{component_name}/bin/nvJitLink_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "nvJitLink_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.nvjpeg b/cuda/private/templates/BUILD.nvjpeg
-index 6a4a84a..70c95ed 100644
+index 6a4a84a..67cc92d 100644
 --- a/cuda/private/templates/BUILD.nvjpeg
 +++ b/cuda/private/templates/BUILD.nvjpeg
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libnvjpeg.so",
  )
  
@@ -316,19 +296,15 @@ index 6a4a84a..70c95ed 100644
          "%{component_name}/%{libpath}/nvjpeg.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/nvjpeg64_*.dll",
-+        "%{component_name}/bin/arm64/nvjpeg64_*.dll",
-+        "%{component_name}/bin/nvjpeg64_*.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "nvjpeg64_*.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
 diff --git a/cuda/private/templates/BUILD.nvrtc b/cuda/private/templates/BUILD.nvrtc
-index 2353454..1e8c4c6 100644
+index 2353454..7df8812 100644
 --- a/cuda/private/templates/BUILD.nvrtc
 +++ b/cuda/private/templates/BUILD.nvrtc
-@@ -3,14 +3,18 @@ cc_import_versioned_sos(
+@@ -3,14 +3,14 @@ cc_import_versioned_sos(
      shared_library = "%{component_name}/%{libpath}/libnvrtc.so",
  )
  
@@ -341,11 +317,21 @@ index 2353454..1e8c4c6 100644
          "%{component_name}/%{libpath}/nvrtc.lib",
      ),
 -    system_provided = 1,
-+    shared_library = [
-+        "%{component_name}/bin/x64/nvrtc64_*_0.dll",
-+        "%{component_name}/bin/arm64/nvrtc64_*_0.dll",
-+        "%{component_name}/bin/nvrtc64_*_0.dll",
-+    ],
++    shared_library = component_dlls("%{component_name}", "nvrtc64_*_0.dll"),
      target_compatible_with = ["@platforms//os:windows"],
  )
  
+diff --git a/cuda/private/templates/defs.bzl.tpl b/cuda/private/templates/defs.bzl.tpl
+index ba6cf3a..067f95a 100644
+--- a/cuda/private/templates/defs.bzl.tpl
++++ b/cuda/private/templates/defs.bzl.tpl
+@@ -26,3 +26,9 @@ def any_or_first(*paths):
+     if exists:
+         return exists[0]
+     return paths[0]
++
++def component_dlls(component, dll):
++    return if_deliverable_cuda_toolkit([
++        "{}/{}/{}".format(component, directory, dll)
++        for directory in ["bin/x64", "bin/arm64", "bin", "lib"]
++    ])
