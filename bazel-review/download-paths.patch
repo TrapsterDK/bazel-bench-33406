@@ -1,0 +1,234 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java b/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
+index 5c8ee4ce063..27fbebe1b62 100644
+--- a/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
++++ b/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
+@@ -15,6 +15,7 @@ package com.google.devtools.build.lib.remote;
+ 
+ import static com.google.common.base.Preconditions.checkArgument;
+ import static com.google.common.base.Preconditions.checkNotNull;
++import static com.google.common.collect.ImmutableSet.toImmutableSet;
+ import static com.google.common.util.concurrent.Futures.immediateFailedFuture;
+ import static com.google.common.util.concurrent.Futures.immediateVoidFuture;
+ import static com.google.common.util.concurrent.MoreExecutors.directExecutor;
+@@ -87,7 +88,8 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+   private static final GoogleLogger logger = GoogleLogger.forEnclosingClass();
+ 
+   private final Reporter reporter;
+-  private final AsyncTaskCache.NoResult<Path> downloadCache = AsyncTaskCache.NoResult.create();
++  private final AsyncTaskCache.NoResult<PathFragment> downloadCache =
++      AsyncTaskCache.NoResult.create();
+   private final TempPathGenerator tempPathGenerator;
+   private final OutputPermissions outputPermissions;
+   private final ConcurrentArtifactPathTrie rewoundActionOutputs = new ConcurrentArtifactPathTrie();
+@@ -502,7 +504,8 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+       var symlinks = getSymlinks(input, inputPath, metadata, metadataSupplier);
+       // On Windows, the type of symlink depends on the target file and the target may have to
+       // exist, so we plant symlinks in reverse order and only after any download has completed.
+-      var plantSymlinks = concat(Lists.transform(symlinks.reverse(), this::plantSymlink));
++      var plantSymlinks =
++          concat(Lists.transform(symlinks.reverse(), symlink -> plantSymlink(symlink, input)));
+ 
+       if (!canDownloadFile(inputPath, metadata)) {
+         // If the artifact is a declared ("unresolved") symlink, it can't be "downloaded", but the
+@@ -793,7 +796,7 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+                         }));
+ 
+     return downloadCache.execute(
+-        finalPath,
++        downloadKey(finalPath, input.getExecPath()),
+         Completable.defer(
+             () -> {
+               if (shouldDownloadFile(finalPath, metadata)) {
+@@ -898,10 +901,10 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+     }
+   }
+ 
+-  private Completable plantSymlink(Symlink symlink) {
++  private Completable plantSymlink(Symlink symlink, ActionInput input) {
+     Path linkPath = symlink.linkPath().forHostFileSystem();
+     return downloadCache.execute(
+-        linkPath,
++        downloadKey(linkPath, input.getExecPath()),
+         Completable.defer(
+             () -> {
+               if (!symlink.linkPath().asFragment().startsWith(execRoot.asFragment())) {
+@@ -918,27 +921,44 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+         forceRefetch(linkPath));
+   }
+ 
++  /**
++   * Returns the path relative to the exec root if it lies below it, or else the absolute path.
++   * Prefers the given {@code execPath} instance over an equal copy, as the cache retains the key.
++   */
++  private PathFragment downloadKey(Path path, PathFragment execPath) {
++    PathFragment key = path.asFragment();
++    if (key.startsWith(execRoot.asFragment())) {
++      key = key.relativeTo(execRoot.asFragment());
++    }
++    return key.equals(execPath) ? execPath : key;
++  }
++
++  private ImmutableSet<Path> downloadPaths(ImmutableSet<PathFragment> keys) {
++    return keys.stream()
++        .map(key -> execRoot.getRelative(key).forHostFileSystem())
++        .collect(toImmutableSet());
++  }
++
+   /**
+    * Forgets about completed downloads of the given paths so that the next prefetch of each of them
+    * verifies it against the local file system instead of assuming that it is still in place.
+    */
+   public void invalidateDownloads(Iterable<PathFragment> execPaths) {
+     for (PathFragment path : execPaths) {
+-      // Downloads are written to the actual host file system, not any overlays.
+-      downloadCache.invalidate(execRoot.getRelative(path).forHostFileSystem());
++      downloadCache.invalidate(downloadKey(execRoot.getRelative(path), path));
+     }
+   }
+ 
+   public ImmutableSet<Path> downloadedFiles() {
+-    return downloadCache.getFinishedTasks();
++    return downloadPaths(downloadCache.getFinishedTasks());
+   }
+ 
+   public ImmutableSet<Path> downloadsInProgress() {
+-    return downloadCache.getInProgressTasks();
++    return downloadPaths(downloadCache.getInProgressTasks());
+   }
+ 
+   @VisibleForTesting
+-  AsyncTaskCache.NoResult<Path> getDownloadCache() {
++  AsyncTaskCache.NoResult<PathFragment> getDownloadCache() {
+     return downloadCache;
+   }
+ 
+diff --git a/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java b/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
+index 67493317435..344fc23984c 100644
+--- a/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
++++ b/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
+@@ -36,6 +36,7 @@ import static org.mockito.Mockito.when;
+ 
+ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableMap;
++import com.google.common.collect.ImmutableSet;
+ import com.google.common.collect.Iterables;
+ import com.google.common.eventbus.EventBus;
+ import com.google.common.hash.HashCode;
+@@ -44,6 +45,7 @@ import com.google.common.util.concurrent.ListenableFuture;
+ import com.google.common.util.concurrent.SettableFuture;
+ import com.google.devtools.build.lib.actions.ActionExecutionMetadata;
+ import com.google.devtools.build.lib.actions.ActionInput;
++import com.google.devtools.build.lib.actions.ActionInputHelper;
+ import com.google.devtools.build.lib.actions.ActionInputPrefetcher.Priority;
+ import com.google.devtools.build.lib.actions.ActionInputPrefetcher.Reason;
+ import com.google.devtools.build.lib.actions.Artifact;
+@@ -444,6 +446,85 @@ public abstract class ActionInputPrefetcherTestBase {
+     assertThat(prefetcher.downloadsInProgress()).isEmpty();
+   }
+ 
++  @Test
++  public void prefetchFiles_finishedDownloads_retainExecPathsOfInputs() throws Exception {
++    Map<ActionInput, FileArtifactValue> metadata = new HashMap<>();
++    Map<HashCode, byte[]> cas = new HashMap<>();
++    Artifact file = createRemoteArtifact("file", "hello world", metadata, cas);
++    PathFragment resolvedPath = artifactRoot.getRoot().asPath().getChild("target").asFragment();
++    Artifact symlink = createRemoteArtifact("symlink", "fizz buzz", resolvedPath, metadata, cas);
++    TreeFileArtifact child =
++        createRemoteTreeArtifact(
++                "dir",
++                /* localContentMap= */ ImmutableMap.of(),
++                /* remoteContentMap= */ ImmutableMap.of("child", "content"),
++                metadata,
++                cas)
++            .getSecond()
++            .getFirst();
++    AbstractActionInputPrefetcher prefetcher = createPrefetcher(cas);
++
++    wait(
++        prefetcher.prefetchFilesInterruptibly(
++            action,
++            ImmutableList.of(file, symlink, child),
++            metadata::get,
++            Priority.MEDIUM,
++            Reason.INPUTS));
++
++    ImmutableSet<PathFragment> finished = prefetcher.getDownloadCache().getFinishedTasks();
++    assertThat(finished)
++        .containsExactly(
++            file.getExecPath(),
++            symlink.getExecPath(),
++            child.getExecPath(),
++            resolvedPath.relativeTo(execRoot.asFragment()));
++    for (Artifact artifact : ImmutableList.of(file, symlink, child)) {
++      assertThat(finished.stream().anyMatch(path -> path == artifact.getExecPath())).isTrue();
++    }
++  }
++
++  @Test
++  public void prefetchFiles_sameFileThroughSymlinkAndDirectly_inExecRoot() throws Exception {
++    assertSymlinkAndTargetShareDownload(PathFragment.create("root/target"));
++  }
++
++  @Test
++  public void prefetchFiles_sameFileThroughSymlinkAndDirectly_outsideExecRoot() throws Exception {
++    assertSymlinkAndTargetShareDownload(PathFragment.create("/execution/target"));
++  }
++
++  private void assertSymlinkAndTargetShareDownload(PathFragment targetExecPath) throws Exception {
++    Map<ActionInput, FileArtifactValue> metadata = new HashMap<>();
++    Map<HashCode, byte[]> cas = new HashMap<>();
++    Path target = execRoot.getRelative(targetExecPath);
++    Artifact symlink =
++        createRemoteArtifact("symlink", "hello world", target.asFragment(), metadata, cas);
++    ActionInput direct = ActionInputHelper.fromPath(targetExecPath);
++    metadata.put(
++        direct, metadata.get(createRemoteArtifact("same_contents", "hello world", metadata, cas)));
++    AbstractActionInputPrefetcher prefetcher = spy(createPrefetcher(cas));
++
++    for (ActionInput input : ImmutableList.of(symlink, direct)) {
++      wait(
++          prefetcher.prefetchFilesInterruptibly(
++              action, ImmutableList.of(input), metadata::get, Priority.MEDIUM, Reason.INPUTS));
++    }
++
++    verify(prefetcher, times(1))
++        .doDownloadFile(any(), any(), any(), any(), any(), any(), any(), any());
++    assertThat(prefetcher.downloadedFiles()).containsExactly(symlink.getPath(), target);
++
++    target.delete();
++    prefetcher.invalidateDownloads(ImmutableList.of(targetExecPath));
++    assertThat(prefetcher.downloadedFiles()).containsExactly(symlink.getPath());
++    wait(
++        prefetcher.prefetchFilesInterruptibly(
++            action, ImmutableList.of(symlink), metadata::get, Priority.MEDIUM, Reason.INPUTS));
++
++    assertThat(FileSystemUtils.readContent(target, UTF_8)).isEqualTo("hello world");
++  }
++
+   @Test
+   public void prefetchFiles_lostFileRequestedThroughDifferentInputs_failuresNameOwnInput()
+       throws Exception {
+@@ -1089,10 +1170,7 @@ public abstract class ActionInputPrefetcherTestBase {
+     cancelledThread.start();
+     successfulThread.start();
+     while (true) {
+-      if (prefetcher
+-              .getDownloadCache()
+-              .getSubscriberCount(execRoot.getRelative(artifact.getExecPath()))
+-          == 2) {
++      if (prefetcher.getDownloadCache().getSubscriberCount(artifact.getExecPath()) == 2) {
+         break;
+       }
+     }
+diff --git a/src/test/java/com/google/devtools/build/lib/remote/BUILD b/src/test/java/com/google/devtools/build/lib/remote/BUILD
+index b82f7ba870a..849de06e48b 100644
+--- a/src/test/java/com/google/devtools/build/lib/remote/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/remote/BUILD
+@@ -32,6 +32,7 @@ java_library(
+     deps = [
+         "//src/main/java/com/google/devtools/build/lib/actions",
+         "//src/main/java/com/google/devtools/build/lib/actions:action_input",
++        "//src/main/java/com/google/devtools/build/lib/actions:action_input_helper",
+         "//src/main/java/com/google/devtools/build/lib/actions:artifacts",
+         "//src/main/java/com/google/devtools/build/lib/actions:file_metadata",
+         "//src/main/java/com/google/devtools/build/lib/remote:abstract_action_input_prefetcher",

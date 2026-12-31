@@ -1,30 +1,5 @@
 [
- {
-  "name": "rules_js shared package repositories, review, ubuntu-24.04",
-  "repo": "aspect-build/rules_js",
-  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
-  "script": "rules-js-share-repos-review",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_js shared package repositories, review, macos-15",
-  "repo": "aspect-build/rules_js",
-  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
-  "script": "rules-js-share-repos-review",
-  "os": "macos-15"
- },
- {
-  "name": "rules_js shared package repositories, review, windows-2022",
-  "repo": "aspect-build/rules_js",
-  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
-  "script": "rules-js-share-repos-review",
-  "os": "windows-2022"
- },
- {
-  "name": "rules_js shared package repositories, measured, ubuntu-24.04",
-  "repo": "aspect-build/rules_js",
-  "base": "e6e48d5054d793f5ebce6e5ef9a8cac216399a07",
-  "script": "rules-js-share-repos-measure",
-  "os": "ubuntu-24.04"
- }
+ {"name": "download paths, remote cache and minimal download tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "download-paths", "os": "ubuntu-24.04"},
+ {"name": "download paths, RemoteTests, macos", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "download-paths", "os": "macos-15"},
+ {"name": "download paths, RemoteTests, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "download-paths", "os": "windows-2022"}
 ]
