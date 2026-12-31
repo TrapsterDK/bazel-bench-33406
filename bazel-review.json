@@ -1,6 +1,16 @@
 [
- {"name": "prefetch cpu, benchmark, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-bench", "os": "ubuntu-24.04"},
- {"name": "prefetch cpu, tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-tests", "os": "ubuntu-24.04"},
- {"name": "prefetch cpu, tests, windows", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-tests", "os": "windows-2022"},
- {"name": "prefetch cpu, tests, macos", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-tests", "os": "macos-15"}
+  {
+    "name": "bazel 34081 and groups in regexes, builds, linux",
+    "repo": "bazelbuild/bazel",
+    "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
+    "script": "perf-regex-groups",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "bazel 34081 and groups in regexes, tests, linux",
+    "repo": "bazelbuild/bazel",
+    "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
+    "script": "regex-groups-tests",
+    "os": "ubuntu-24.04"
+  }
 ]
