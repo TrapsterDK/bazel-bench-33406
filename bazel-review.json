@@ -1,1 +1,1 @@
-[{"name": "worker tracking outside the exec root, remaining tests, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "tracking-outside-rest", "os": "ubuntu-24.04"}]
+[{"name": "sandbox runner test on base and with the worker tracking change, linux", "repo": "bazelbuild/bazel", "base": "20e2e123ec6ffd4010a6f61876d5a27d3baf8363", "script": "sandbox-runner-base", "os": "ubuntu-24.04"}]
