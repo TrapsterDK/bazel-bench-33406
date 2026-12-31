@@ -1,4 +1,4 @@
 [
- {"name": "server garbage collector settings, intellij-community, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "server-gc-real", "os": "ubuntu-latest"},
- {"name": "server garbage collector settings, synthetic, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "server-gc-synthetic", "os": "ubuntu-latest"}
+ {"name": "contents cache read-only and shared entries, windows", "repo": "TrapsterDK/bazel", "base": "8a05eb3ac6bb794c252a0169b67a06c09a0941f5", "script": "contents-cache-windows-vendor", "os": "windows-2022"},
+ {"name": "contents cache read-only and shared entries, macos", "repo": "TrapsterDK/bazel", "base": "5fdf6fc72cb75266c5c8cf50f9d5ba0ddc8b77d9", "script": "contents-cache-macos-vendor", "os": "macos-15"}
 ]
