@@ -1,4 +1,4 @@
 [
- {"name": "worker staging tests, windows", "repo": "TrapsterDK/bazel", "base": "888d03703324a7f37c0eff63dafba115efb849f3", "script": "worker-staging-tests", "os": "windows-2022"},
- {"name": "worker staging tests, macos", "repo": "TrapsterDK/bazel", "base": "888d03703324a7f37c0eff63dafba115efb849f3", "script": "worker-staging-tests", "os": "macos-15"}
+ {"name": "genquery scope, tests on 72db11e81b8, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "genquery-related-tests", "os": "windows-2022"},
+ {"name": "worker staging tests on 72db11e81b8, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "worker-staging-tests-port", "os": "windows-2022"}
 ]
