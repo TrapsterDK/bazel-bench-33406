@@ -1,29 +1,35 @@
 diff --git a/haskell/private/actions/compile.bzl b/haskell/private/actions/compile.bzl
-index 385f1baa..f54e3c72 100644
+index 385f1baa..f5d3ab7d 100644
 --- a/haskell/private/actions/compile.bzl
 +++ b/haskell/private/actions/compile.bzl
-@@ -254,6 +254,9 @@ def _compilation_defaults(
+@@ -254,6 +254,13 @@ def _compilation_defaults(
              "p_o",
          ])
  
-+    # Template Haskell and plugins link the modules that they load.
-+    args.add_all(cc.linker_flags, format_each = "-optl%s")
++    # Template Haskell and plugins link the modules that they load into a
++    # shared library, so leave out the flags that are only for executables.
++    args.add_all(
++        [flag for flag in cc.linker_flags if flag not in ["-static", "-pie"]],
++        format_each = "-optl%s",
++    )
 +
      args.add_all(compile_flags)
  
      # Plugins
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..2dddad96 100644
+index 22ad87f1..e82fc646 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -33,3 +33,34 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+@@ -33,3 +33,57 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
          ),
      },
  )
 +
-+def _compile_has_cc_linker_flags_test_impl(ctx):
-+    env = analysistest.begin(ctx)
++# Linker flags that GHC must not get when it compiles, because it links shared
++# libraries for Template Haskell.
++_EXECUTABLE_FLAGS = ["-optl-static", "-optl-pie"]
 +
++def _compile_and_linker_flags(env):
 +    args = {}
 +    for action in analysistest.target_actions(env):
 +        output = action.outputs.to_list()[0].basename
@@ -38,11 +44,17 @@ index 22ad87f1..2dddad96 100644
 +            break
 +        linker_flags.append(arg)
 +
++    return args["HaskellBuildBinary"], linker_flags
++
++def _compile_has_cc_linker_flags_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    compile_flags, linker_flags = _compile_and_linker_flags(env)
++
 +    asserts.true(env, len(linker_flags) > 0, "The cc toolchain has no linker flags.")
 +    for flag in linker_flags:
 +        asserts.true(
 +            env,
-+            flag in args["HaskellBuildBinary"],
++            flag in compile_flags or flag in _EXECUTABLE_FLAGS,
 +            "The compile action lacks {}.".format(flag),
 +        )
 +
@@ -51,28 +63,68 @@ index 22ad87f1..2dddad96 100644
 +compile_has_cc_linker_flags_test = analysistest.make(
 +    _compile_has_cc_linker_flags_test_impl,
 +)
++
++def _compile_lacks_executable_flags_test_impl(ctx):
++    env = analysistest.begin(ctx)
++    compile_flags, linker_flags = _compile_and_linker_flags(env)
++
++    for flag in _EXECUTABLE_FLAGS:
++        asserts.true(env, flag in linker_flags, "The link action lacks {}.".format(flag))
++        asserts.false(env, flag in compile_flags, "The compile action has {}.".format(flag))
++
++    return analysistest.end(env)
++
++compile_lacks_executable_flags_test = analysistest.make(
++    _compile_lacks_executable_flags_test_impl,
++    config_settings = {"//command_line_option:force_pic": True},
++)
 diff --git a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
-index 2c2727f9..bf7d9c2c 100644
+index 2c2727f9..9dbfa0e6 100644
 --- a/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
 +++ b/rules_haskell_tests/tests/template-haskell-with-cbits/BUILD.bazel
-@@ -2,6 +2,10 @@ load(
+@@ -2,6 +2,11 @@ load(
      "@rules_haskell//haskell:defs.bzl",
      "haskell_test",
  )
 +load(
 +    "//tests:analysis_tests.bzl",
 +    "compile_has_cc_linker_flags_test",
++    "compile_lacks_executable_flags_test",
 +)
  
  package(default_testonly = 1)
  
-@@ -20,6 +24,11 @@ haskell_test(
+@@ -20,6 +25,35 @@ haskell_test(
      ],
  )
  
 +compile_has_cc_linker_flags_test(
 +    name = "compile-has-cc-linker-flags",
 +    target_under_test = ":template-haskell-with-cbits",
++)
++
++haskell_test(
++    name = "fully-static-binary",
++    srcs = [
++        "Main.hs",
++        "TH.hs",
++    ],
++    features = ["fully_static_link"],
++    tags = ["manual"],
++    deps = [
++        "//tests/data:ourclibrary",
++        "//tests/hackage:base",
++        "//tests/hackage:template-haskell",
++    ],
++)
++
++compile_lacks_executable_flags_test(
++    name = "compile-lacks-executable-flags",
++    tags = [
++        "dont_test_on_darwin",
++        "dont_test_on_windows",
++    ],
++    target_under_test = ":fully-static-binary",
 +)
 +
  filegroup(

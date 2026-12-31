@@ -34,10 +34,23 @@ index 61a3d630..dc73124a 100755
            "--hsc2hs-option=-l" + cc,
          ] +
 diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
-index 9379a215..2b42cf54 100644
+index 9379a215..0e15ed74 100644
 --- a/haskell/private/cc_wrapper.py.tpl
 +++ b/haskell/private/cc_wrapper.py.tpl
-@@ -597,17 +597,28 @@ def link(output, libraries, rpaths, args):
+@@ -579,7 +579,11 @@ def link(output, libraries, rpaths, args):
+         rpaths, darwin_rewrites = darwin_shorten_rpaths(
+                 rpaths, libraries, output)
+     else:
+-        rpaths = [origin_rpath(rpath, output) for rpath in shorten_rpaths(rpaths, libraries, output)]
++        rpaths = [
++            origin
++            for rpath in shorten_rpaths(rpaths, libraries, output)
++            for origin in origin_rpaths(rpath, output)
++        ]
+ 
+     args.extend(rpath_args(rpaths))
+     # See note in cabal_wrapper.py
+@@ -597,17 +601,62 @@ def link(output, libraries, rpaths, args):
  
  
  def origin_rpath(rpath, output):
@@ -68,6 +81,40 @@ index 9379a215..2b42cf54 100644
          return rpath
 -    return os.path.join("$ORIGIN", os.path.relpath(rpath, os.path.dirname(os.path.abspath(output))))
 +    return os.path.join("$ORIGIN", os.path.relpath(path, os.path.dirname(os.path.abspath(output))))
++
++
++def origin_rpaths(rpath, output):
++    """Make an rpath into the execroot relative to all values of $ORIGIN.
++
++    $ORIGIN is the directory through which a library is loaded: the directory
++    of the output, or the one of Bazel's symlink to it in the solib directory.
++    Both are also in runfiles trees, where external repositories are next to
++    the main repository.
++    """
++    origin = origin_rpath(rpath, output)
++    if origin == rpath:
++        return [rpath]
++    execroot = os.path.abspath(os.environ.get("RULES_HASKELL_EXEC_ROOT", "."))
++    output_dir = os.path.relpath(os.path.dirname(os.path.abspath(output)), execroot)
++    path = os.path.normpath(origin.replace("$ORIGIN", output_dir, 1))
++    solib_dir = os.path.join(*output_dir.split("/")[:3], "_solib_" + CPU, "lib")
++    origins = [
++        os.path.join("$ORIGIN", os.path.relpath(in_layout(path), in_layout(directory)))
++        for in_layout in (os.path.normpath, runfiles_path)
++        for directory in (output_dir, solib_dir)
++    ]
++    # Paths between two outputs of one repository are the same in runfiles.
++    return list(dict.fromkeys(origins))
++
++
++def runfiles_path(path):
++    """Map a path in the execroot to the path in a runfiles tree."""
++    parts = path.split("/")
++    if parts[0] == "bazel-out":
++        parts = parts[3:]
++    if parts[:1] == ["external"]:
++        return "/".join(parts[1:])
++    return "/".join(["_main"] + parts)
  
  
  def shorten_rpaths(rpaths, libraries, output):
@@ -123,7 +170,7 @@ index 2e10f828..affada51 100644
  
      # XXX: We should also tether Bazel's CC toolchain to GHC's, so that we can properly mix Bazel-compiled
 diff --git a/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py b/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
-index 82bb4a64..b82a33d2 100644
+index 82bb4a64..7595ddac 100644
 --- a/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
 +++ b/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
 @@ -30,6 +30,7 @@ class OriginRpathTest(unittest.TestCase):
@@ -134,7 +181,7 @@ index 82bb4a64..b82a33d2 100644
          self.linux = load_cc_wrapper("linux")
  
      def test_execroot_rpath_is_relative_to_origin(self):
-@@ -61,7 +62,32 @@ class OriginRpathTest(unittest.TestCase):
+@@ -61,7 +62,49 @@ class OriginRpathTest(unittest.TestCase):
              rpath,
          )
  
@@ -164,22 +211,55 @@ index 82bb4a64..b82a33d2 100644
 +                "$ORIGIN/../../../../external/ghc/lib/x86_64-linux-ghc",
 +            )
 +
++    def test_rpaths_for_solib_and_runfiles(self):
++        output = "bazel-out/k8-fastbuild/bin/pkg/_install/lib/libfoo.so"
++        self.assertEqual(
++            self.linux.origin_rpaths("external/ghc/lib", output),
++            [
++                "$ORIGIN/../../../../../../external/ghc/lib",
++                "$ORIGIN/../../../../../external/ghc/lib",
++                "$ORIGIN/../../../../ghc/lib",
++                "$ORIGIN/../../../ghc/lib",
++            ],
++        )
++        self.assertEqual(
++            self.linux.origin_rpaths("bazel-out/k8-fastbuild/bin/lib", output),
++            ["$ORIGIN/../../../lib", "$ORIGIN/../../lib"],
++        )
++        self.assertEqual(self.linux.origin_rpaths("/usr/lib", output), ["/usr/lib"])
++
 +    def test_origin_rpath_is_kept(self):
          self.assertEqual(
              self.linux.origin_rpath("$ORIGIN/../lib", "bazel-out/k8-fastbuild/bin/libfoo.so"),
              "$ORIGIN/../lib",
 diff --git a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
-index 5397459f..146c63db 100644
+index 5397459f..8ce53f31 100644
 --- a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
 +++ b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel
-@@ -1,5 +1,5 @@
+@@ -1,15 +1,21 @@
  load("@rules_haskell//haskell:cabal.bzl", "haskell_cabal_library")
 -load("@rules_haskell//haskell:defs.bzl", "haskell_toolchain_library")
 +load("@rules_haskell//haskell:defs.bzl", "haskell_library", "haskell_toolchain_library")
  load("@rules_haskell//tests:inline_tests.bzl", "py_inline_test")
++load("//tests/stackage_zlib_runpath:dynamic_libraries.bzl", "dynamic_libraries")
  
  package(default_testonly = 1)
-@@ -65,6 +65,75 @@ if bad:
+ 
+ haskell_toolchain_library(name = "base")
+ 
++haskell_toolchain_library(name = "containers")
++
++# Does not name containers in deps, so that the library needs an rpath into
++# GHC's libdir to find it.
+ haskell_cabal_library(
+     name = "cpp-lib",
+     srcs = [
+         "Lib.hs",
++        "LibMap.hs",
+         "cpp-lib.cabal",
+     ],
+     version = "0.1.0.0",
+@@ -65,6 +71,124 @@ if bad:
      tags = ["dont_test_on_windows"],
  )
  
@@ -252,6 +332,109 @@ index 5397459f..146c63db 100644
 +    ],
 +)
 +
++dynamic_libraries(
++    name = "cpp-lib-dynamic",
++    srcs = [
++        ":containers",
++        ":cpp-lib",
++    ],
++    solib_names = "cpp-lib-solib-names",
++    tags = ["dont_test_on_windows"],
++)
++
++# The library must find GHC's libraries in a runfiles tree, both from its own
++# directory and from its symlink in the solib directory.
++py_inline_test(
++    name = "find-ghc-libraries",
++    args = [
++        "$(rlocationpath :cpp-lib-solib-names)",
++        "$(rlocationpaths :cpp-lib-dynamic)",
++    ],
++    data = [
++        ":cpp-lib-dynamic",
++        ":cpp-lib-solib-names",
++    ],
++    script = """\
++import ctypes
++import os
++import sys
++
++with open(r.Rlocation(sys.argv[1])) as f:
++    solibs = [os.path.join(os.environ["TEST_WORKSPACE"], name) for name in f.read().splitlines()]
++libs = [lib for lib in sys.argv[2:] + solibs if "cpp-lib" in os.path.basename(lib)]
++if len(libs) != 2:
++    print("expected the library and its symlink: {}".format(libs))
++    sys.exit(1)
++
++for lib in libs:
++    try:
++        ctypes.CDLL(r.Rlocation(lib))
++    except OSError as error:
++        # Symbols of GHC's runtime are undefined, because it is not loaded.
++        if "undefined symbol" not in str(error):
++            print("{}: {}".format(lib, error))
++            sys.exit(1)
++""",
++    tags = [
++        "dont_test_on_darwin",
++        "dont_test_on_windows",
++    ],
++)
++
  filegroup(
      name = "all_files",
      testonly = True,
+diff --git a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/LibMap.hs b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/LibMap.hs
+new file mode 100644
+index 00000000..11ebd4e1
+--- /dev/null
++++ b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/LibMap.hs
+@@ -0,0 +1,6 @@
++module LibMap (emptyMap) where
++
++import Data.Map (Map, empty)
++
++emptyMap :: Map Int Int
++emptyMap = empty
+diff --git a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/cpp-lib.cabal b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/cpp-lib.cabal
+index 987efa80..f704a12e 100644
+--- a/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/cpp-lib.cabal
++++ b/rules_haskell_tests/tests/haskell_cabal_ghcversion_file/cpp-lib.cabal
+@@ -4,6 +4,6 @@ version: 0.1.0.0
+ build-type: Simple
+ 
+ library
+-  build-depends: base
++  build-depends: base, containers
+   default-language: Haskell2010
+-  exposed-modules: Lib
++  exposed-modules: Lib, LibMap
+diff --git a/rules_haskell_tests/tests/stackage_zlib_runpath/dynamic_libraries.bzl b/rules_haskell_tests/tests/stackage_zlib_runpath/dynamic_libraries.bzl
+index 769d9d86..1690cd48 100644
+--- a/rules_haskell_tests/tests/stackage_zlib_runpath/dynamic_libraries.bzl
++++ b/rules_haskell_tests/tests/stackage_zlib_runpath/dynamic_libraries.bzl
+@@ -2,6 +2,7 @@ load("@rules_cc//cc:defs.bzl", "CcInfo")
+ 
+ def _dynamic_libraries_impl(ctx):
+     outputs = []
++    solibs = []
+     solib_names = []
+     for target in ctx.attr.srcs:
+         cc_info = target[CcInfo]
+@@ -12,6 +13,7 @@ def _dynamic_libraries_impl(ctx):
+                     continue
+                 outputs.append(library)
+                 if library_to_link.dynamic_library:
++                    solibs.append(library_to_link.dynamic_library)
+                     solib_names.append(library_to_link.dynamic_library.short_path)
+     if ctx.attr.solib_names:
+         ctx.actions.write(
+@@ -20,7 +22,7 @@ def _dynamic_libraries_impl(ctx):
+         )
+     return [DefaultInfo(
+         files = depset(outputs),
+-        runfiles = ctx.runfiles(files = outputs),
++        runfiles = ctx.runfiles(files = outputs + solibs),
+     )]
+ 
+ dynamic_libraries = rule(

@@ -1,28 +1,80 @@
 # Checks that GHC gets its libdir by the path in the execroot. Without the fix the new tests
-# must fail on paths below the output base; with it, all tests of the workspace must pass.
+# must fail on paths below the output base; with it, all tests of the workspace must pass and
+# each copy of a Cabal library must find the libraries of GHC.
 set -eu
 git apply "$(realpath ../bench/bazel-review/rules-haskell-relative-ghc-libdir.patch)"
 git diff -- haskell > "$RUNNER_TEMP/fix.patch"
-flags="--config=linux-bindist --enable_bzlmod --noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
+case $(uname) in
+  Darwin) config=macos-bindist ;;
+  *) config=linux-bindist ;;
+esac
+flags="--config=$config --enable_bzlmod --noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
 package=//tests/haskell_cabal_ghcversion_file
 status=0
 result() { echo "RESULT $1: $2"; [ "$2" = "$3" ] || status=1; }
 
-# Prints what the dynamic linker gets from both libraries.
-runpaths() {
-  bazel build $flags --output_groups=haskell_transitive_deps "$package:cpp-lib" "$package:cpp-haskell-library" 2>&1 | tail -3
-  find -L bazel-bin/tests/haskell_cabal_ghcversion_file -name '*.so' | sort | while read -r so; do
-    echo "$1 $so"
-    readelf -d "$so" | grep -E 'RUNPATH|RPATH' || echo "no RUNPATH"
-    ldd "$so" | grep 'not found' || echo "all libraries found"
-  done
+# Uses containers through the Cabal library, which has it in no deps.
+cat >> rules_haskell_tests/tests/haskell_cabal_ghcversion_file/BUILD.bazel <<'BUILD'
+
+load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
+
+haskell_binary(
+    name = "dynamic",
+    srcs = ["Dynamic.hs"],
+    linkstatic = False,
+    deps = [
+        ":base",
+        ":cpp-lib",
+    ],
+)
+BUILD
+printf 'module Main where\n\nimport LibMap\n\nmain :: IO ()\nmain = print emptyMap\n' > \
+  rules_haskell_tests/tests/haskell_cabal_ghcversion_file/Dynamic.hs
+
+# ldd resolves the symlinks before it expands $ORIGIN, the dynamic loader doesn't.
+cat > "$RUNNER_TEMP/load.py" <<'PY'
+import ctypes
+import sys
+
+missing = False
+for path in sys.argv[1:]:
+    try:
+        ctypes.CDLL(path)
+        text = "loaded"
+    except OSError as error:
+        text = str(error)
+    # Symbols of GHC's runtime are undefined, because it is not loaded.
+    if "cannot open shared object file" in text or "Library not loaded" in text:
+        missing = True
+    print(path, "=>", text[:400], file=sys.stderr)
+print("missing libraries" if missing else "all libraries found" if sys.argv[1:] else "no library")
+PY
+
+# Runs the binary, and loads the library through each path that it has.
+dynamic() {
+  rc=0
+  bazel run $flags "$package:dynamic" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+  tail -8 "$RUNNER_TEMP/log" | cut -c1-600
+  dynamic_rc=$rc
+  find -L bazel-bin/tests/haskell_cabal_ghcversion_file bazel-bin/_solib_* \
+    \( -name 'libHScpp-lib*.so' -o -name 'libHScpp-lib*.dylib' \) | sort -u > "$RUNNER_TEMP/libs"
+  while read -r lib; do
+    if [ "$config" = macos-bindist ]; then
+      otool -l "$lib" | grep -A2 LC_RPATH | grep path || echo "no rpath"
+    else
+      readelf -d "$lib" | grep -E 'RUNPATH|RPATH' || echo "no RUNPATH"
+    fi
+  done < "$RUNNER_TEMP/libs"
+  libs=$(xargs python3 "$RUNNER_TEMP/load.py" < "$RUNNER_TEMP/libs")
 }
 
 git apply -R "$RUNNER_TEMP/fix.patch"
 cd rules_haskell_tests
-for check in \
-  "$package:no-resolved-libdir-path|records b'.*/external/" \
+libdir_check="$package:no-resolved-libdir-path|records b'.*/external/"
+[ "$config" = linux-bindist ] || libdir_check=
+for check in "$libdir_check" \
   "//tests/cc_wrapper_origin_rpath/...|test_resolved_ghc_libdir_is_relative_to_origin"; do
+  [ -n "$check" ] || continue
   target=${check%%|*}
   message=${check#*|}
   rc=0
@@ -34,13 +86,19 @@ for check in \
     result "$target without the fix" "exit $rc" "expected failure"
   fi
 done
-runpaths base
+dynamic
+base_rc=$dynamic_rc
+base_libs=$libs
+echo "RESULT dynamic binary without the fix: exit $base_rc"
+echo "RESULT Cabal library without the fix: $base_libs"
 
 git -C .. apply "$RUNNER_TEMP/fix.patch"
 rc=0
 bazel test $flags --test_output=errors "$package/..." //tests/cc_wrapper_origin_rpath/... || rc=$?
 result "new tests with the fix" "exit $rc" "exit 0"
-runpaths fix
+dynamic
+result "dynamic binary with the fix" "exit $dynamic_rc" "exit $base_rc"
+result "Cabal library with the fix" "$libs" "$base_libs"
 
 rc=0
 bazel test $flags --keep_going --test_output=errors //... > "$RUNNER_TEMP/log" 2>&1 || rc=$?

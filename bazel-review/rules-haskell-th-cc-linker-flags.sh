@@ -50,6 +50,25 @@ b = $(fooExp)
 HS
 example="--repo_env=BAZEL_LINKOPTS=-lstdc++:-lm:-L$lib //tests/th_linker_flags:lib"
 
+# Builds splices that load a second module, with flags that are only for executables. GHC's
+# libraries may not link into such an executable at all, so compare with the base.
+executables() {
+  outcome=
+  for target in "//tests/template-haskell-with-cbits:fully-static-binary" \
+    "--force_pic //tests/template-haskell-with-cbits:template-haskell-with-cbits"; do
+    rc=0
+    bazel build $flags $target > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+    if [ "$rc" != 0 ]; then
+      grep -E 'relocation|undefined reference|rror:' "$RUNNER_TEMP/log" | cut -c1-400 | head -8 || true
+      # Tells a failed compile from a failed link of the executable.
+      grep -q 'HaskellBuildBinary .*failed' "$RUNNER_TEMP/log" && rc="$rc in the compile action"
+    fi
+    echo "RESULT build $target $1: exit $rc"
+    outcome="$outcome[$rc]"
+  done
+}
+[ -f /usr/lib/x86_64-linux-gnu/libgmp.a ] || { sudo apt-get update -q | tail -1; sudo apt-get install -yq libgmp-dev | tail -1; }
+
 git apply -R "$RUNNER_TEMP/fix.patch"
 cd rules_haskell_tests
 for check in "build $example|cannot find -lfoo" \
@@ -65,7 +84,25 @@ for check in "build $example|cannot find -lfoo" \
   fi
 done
 
+executables "without the fix"
+base=$outcome
+
 git -C .. apply "$RUNNER_TEMP/fix.patch"
+executables "with the fix"
+result "executable flags with the fix" "$outcome" "$base"
+
+# The same fix without the filter must fail.
+sed -i 's/ if flag not in \["-static", "-pie"\]//' ../haskell/private/actions/compile.bzl
+git -C .. diff --stat -- haskell
+executables "with all flags"
+result "both executable flags break the compile action" "$outcome" "[1 in the compile action][1 in the compile action]"
+rc=0
+bazel test $flags --test_output=errors //tests/template-haskell-with-cbits:compile-lacks-executable-flags > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+grep 'The .* action' "$RUNNER_TEMP/log" | cut -c1-300 || true
+result "compile-lacks-executable-flags with all flags" "exit $rc" "exit 3"
+git -C .. checkout -q -- haskell
+git -C .. apply "$RUNNER_TEMP/fix.patch"
+
 rc=0
 bazel build $flags $example || rc=$?
 result "build $example with the fix" "exit $rc" "exit 0"
