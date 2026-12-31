@@ -1,7 +1,5 @@
 [
-  {"name": "rules_ruby launcher without a manifest, Ruby 4.0.7, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-mri", "os": "windows-2022"},
-  {"name": "rules_ruby launcher without a manifest, JRuby 10.1.2.0, windows-2022", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-jruby", "os": "windows-2022"},
-  {"name": "rules_ruby launcher without a manifest, Ruby 4.0.7, windows-2025", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-mri", "os": "windows-2025"},
-  {"name": "rules_ruby launcher without a manifest, JRuby 10.1.2.0, windows-2025", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher-jruby", "os": "windows-2025"},
-  {"name": "rules_ruby launcher without a manifest, ubuntu-24.04", "repo": "bazel-contrib/rules_ruby", "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a", "script": "ruby-launcher", "os": "ubuntu-24.04"}
+ {"name": "memory of unacknowledged build events, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "bes-ack-memory", "os": "ubuntu-24.04"},
+ {"name": "memory of unacknowledged build events, macos", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "bes-ack-memory", "os": "macos-15"},
+ {"name": "memory of unacknowledged build events, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "bes-ack-memory", "os": "windows-2022"}
 ]

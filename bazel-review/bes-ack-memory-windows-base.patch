@@ -1,0 +1,1879 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/BUILD b/src/main/java/com/google/devtools/build/lib/buildeventservice/BUILD
+index d43e7891972..14172676f6f 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/BUILD
+@@ -42,13 +42,7 @@ java_library(
+     name = "build_event_service_uploader",
+     srcs = ["BuildEventServiceUploader.java"],
+     deps = [
+-        ":bazel_event_impl",
+-        ":build_enqueued_impl",
+         ":build_event_service_availability_event",
+-        ":build_finished_impl",
+-        ":invocation_finished_impl",
+-        ":invocation_started_impl",
+-        ":stream_finished_impl",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:build_event_service_client",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:command_context",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:lifecycle_event",
+@@ -81,7 +75,6 @@ java_library(
+     deps = [
+         ":build_event_service_options",
+         ":build_event_service_transport",
+-        ":command_context_impl",
+         ":prev_invocation_bes_upload_report_failed_event",
+         "//src/main/java/com/google/devtools/build/lib/analysis:test/test_configuration",
+         "//src/main/java/com/google/devtools/build/lib/authandtls",
+@@ -113,12 +106,14 @@ java_library(
+         "//src/main/java/com/google/devtools/common/options",
+         "//src/main/protobuf:failure_details_java_proto",
+         "//src/main/protobuf:spawn_java_proto",
++        "//third_party/google/protobuf:any_java_proto",
+         "//third_party/java/flogger",
+         "//third_party/java/guava:annotations",
+         "//third_party/java/guava:base",
+         "//third_party/java/guava:collect",
+         "//third_party/java/guava:concurrent",
+         "//third_party/java/jsr305_annotations",
++        "//third_party/java/protobuf",
+         "//third_party/java/protobuf/util:json",
+     ],
+ )
+@@ -138,7 +133,6 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:build_event_service_grpc_client",
+         "//src/main/java/com/google/devtools/build/lib/runtime:blaze_command_cluster",
+         "//src/main/java/com/google/devtools/common/options",
+-        "//third_party/google/protobuf:any_java_proto",
+         "//third_party/java/auth_kit:credentials",
+         "//third_party/java/grpc:auth",
+         "//third_party/java/grpc:core",
+@@ -169,81 +163,3 @@ java_library(
+         "//third_party/java/jsr305_annotations",
+     ],
+ )
+-
+-IMPL_VISIBILITY = [
+-    "//src/main/java/com/google/devtools/build/lib/buildeventservice:__pkg__",
+-    "//src/test/java/com/google/devtools/build/lib/buildeventservice:__pkg__",
+-]
+-
+-java_library(
+-    name = "command_context_impl",
+-    srcs = ["CommandContextImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:command_context",
+-        "//third_party/java/error_prone:annotations",
+-        "//third_party/java/guava:base",
+-        "//third_party/java/guava:collect",
+-        "//third_party/java/jsr305_annotations",
+-    ],
+-)
+-
+-java_library(
+-    name = "build_enqueued_impl",
+-    srcs = ["BuildEnqueuedImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:lifecycle_event",
+-        "//third_party/java/guava:base",
+-    ],
+-)
+-
+-java_library(
+-    name = "invocation_started_impl",
+-    srcs = ["InvocationStartedImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:lifecycle_event",
+-        "//third_party/java/guava:base",
+-    ],
+-)
+-
+-java_library(
+-    name = "invocation_finished_impl",
+-    srcs = ["InvocationFinishedImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:lifecycle_event",
+-        "//third_party/java/guava:base",
+-    ],
+-)
+-
+-java_library(
+-    name = "build_finished_impl",
+-    srcs = ["BuildFinishedImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:lifecycle_event",
+-        "//third_party/java/guava:base",
+-    ],
+-)
+-
+-java_library(
+-    name = "bazel_event_impl",
+-    srcs = ["BazelEventImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:stream_event",
+-        "//third_party/java/guava:base",
+-    ],
+-)
+-
+-java_library(
+-    name = "stream_finished_impl",
+-    srcs = ["StreamFinishedImpl.java"],
+-    visibility = IMPL_VISIBILITY,
+-    deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:stream_event",
+-        "//third_party/java/guava:base",
+-    ],
+-)
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/BazelEventImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/BazelEventImpl.java
+deleted file mode 100644
+index aab5ae7af52..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/BazelEventImpl.java
++++ /dev/null
+@@ -1,58 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.common.base.MoreObjects;
+-import com.google.devtools.build.lib.buildeventservice.client.StreamEvent;
+-import java.time.Instant;
+-import java.util.Arrays;
+-import java.util.Objects;
+-
+-/** Implementation of {@link StreamEvent.BazelEvent}. */
+-@SuppressWarnings("ArrayRecordComponent")
+-public record BazelEventImpl(Instant eventTime, long sequenceNumber, byte[] payload)
+-    implements StreamEvent.BazelEvent {
+-  public BazelEventImpl {
+-    checkNotNull(eventTime, "eventTime");
+-    checkNotNull(payload, "payload");
+-  }
+-
+-  @Override
+-  public boolean equals(Object o) {
+-    if (this == o) {
+-      return true;
+-    }
+-    return o instanceof BazelEventImpl that
+-        && sequenceNumber == that.sequenceNumber
+-        && Objects.equals(eventTime, that.eventTime)
+-        && Arrays.equals(payload, that.payload);
+-  }
+-
+-  @Override
+-  public int hashCode() {
+-    return Objects.hash(eventTime, sequenceNumber, Arrays.hashCode(payload));
+-  }
+-
+-  @Override
+-  public String toString() {
+-    return MoreObjects.toStringHelper(this)
+-        .add("eventTime", eventTime)
+-        .add("sequenceNumber", sequenceNumber)
+-        .add("payload", Arrays.toString(payload))
+-        .toString();
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEnqueuedImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEnqueuedImpl.java
+deleted file mode 100644
+index 7acebf8f3be..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEnqueuedImpl.java
++++ /dev/null
+@@ -1,27 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.devtools.build.lib.buildeventservice.client.LifecycleEvent;
+-import java.time.Instant;
+-
+-/** Implementation of {@link LifecycleEvent.BuildEnqueued}. */
+-public record BuildEnqueuedImpl(Instant eventTime) implements LifecycleEvent.BuildEnqueued {
+-  public BuildEnqueuedImpl {
+-    checkNotNull(eventTime, "eventTime");
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceModule.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceModule.java
+index 0c2f473fd45..b513c1e7708 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceModule.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceModule.java
+@@ -83,6 +83,8 @@ import com.google.devtools.build.lib.vfs.PathFragment;
+ import com.google.devtools.common.options.OptionsBase;
+ import com.google.devtools.common.options.OptionsParsingException;
+ import com.google.devtools.common.options.OptionsParsingResult;
++import com.google.protobuf.Any;
++import com.google.protobuf.ByteString;
+ import com.google.protobuf.util.JsonFormat.TypeRegistry;
+ import java.io.BufferedOutputStream;
+ import java.io.IOException;
+@@ -869,7 +871,7 @@ public abstract class BuildEventServiceModule<OptionsT extends BuildEventService
+     }
+ 
+     CommandContext commandContext =
+-        CommandContextImpl.builder()
++        CommandContext.builder()
+             .setBuildId(buildRequestId)
+             .setInvocationId(invocationId)
+             .setAttemptNumber(cmdEnv.getAttemptNumber())
+@@ -881,6 +883,7 @@ public abstract class BuildEventServiceModule<OptionsT extends BuildEventService
+             .setStreamMetadata(getStreamMetadata(cmdEnv))
+             .setProjectId(besOptions.getInstanceName())
+             .setCheckPrecedingLifecycleEvents(besOptions.getBesCheckPrecedingLifecycleEvents())
++            .setPublishToken(getPublishToken(cmdEnv))
+             .build();
+ 
+     return new BuildEventServiceTransport.Builder()
+@@ -1048,10 +1051,19 @@ public abstract class BuildEventServiceModule<OptionsT extends BuildEventService
+       @Nullable OptionsParsingResult startupOptionsProvider);
+ 
+   /** Returns arbitrary metadata to be sent to the Build Event Service upon stream creation. */
+-  protected List<byte[]> getStreamMetadata(CommandEnvironment cmdEnv) {
++  protected ImmutableList<Any> getStreamMetadata(CommandEnvironment cmdEnv) {
+     return ImmutableList.of();
+   }
+ 
++  /**
++   * Returns the per-build secret publish token used to authenticate Build Event Service publish
++   * RPCs, or {@code null} if no publish token should be attached.
++   */
++  @Nullable
++  protected ByteString getPublishToken(CommandEnvironment cmdEnv) {
++    return null;
++  }
++
+   /** Returns the prefix used when printing the invocation ID in the command line. */
+   protected abstract String getInvocationIdPrefix();
+ 
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceUploader.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceUploader.java
+index 8ad6127fca3..ebf475c760f 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceUploader.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceUploader.java
+@@ -24,7 +24,6 @@ import com.google.common.eventbus.EventBus;
+ import com.google.common.flogger.GoogleLogger;
+ import com.google.common.util.concurrent.FutureCallback;
+ import com.google.common.util.concurrent.Futures;
+-import com.google.common.util.concurrent.JdkFutureAdapters;
+ import com.google.common.util.concurrent.ListenableFuture;
+ import com.google.common.util.concurrent.MoreExecutors;
+ import com.google.common.util.concurrent.SettableFuture;
+@@ -65,7 +64,6 @@ import java.util.Deque;
+ import java.util.concurrent.BlockingDeque;
+ import java.util.concurrent.ExecutionException;
+ import java.util.concurrent.Executors;
+-import java.util.concurrent.Future;
+ import java.util.concurrent.LinkedBlockingDeque;
+ import java.util.concurrent.ScheduledExecutorService;
+ import java.util.concurrent.TimeUnit;
+@@ -345,8 +343,8 @@ public final class BuildEventServiceUploader implements Runnable {
+   public void run() {
+     try {
+       if (publishLifecycleEvents) {
+-        publishLifecycleEvent(new BuildEnqueuedImpl(commandStartTime));
+-        publishLifecycleEvent(new InvocationStartedImpl(eventStreamStartTime));
++        publishLifecycleEvent(new LifecycleEvent.BuildEnqueued(commandStartTime));
++        publishLifecycleEvent(new LifecycleEvent.InvocationStarted(eventStreamStartTime));
+       }
+ 
+       try {
+@@ -358,8 +356,8 @@ public final class BuildEventServiceUploader implements Runnable {
+             invocationStatus = this.invocationStatus;
+           }
+           Instant now = clock.now();
+-          publishLifecycleEvent(new InvocationFinishedImpl(now, invocationStatus));
+-          publishLifecycleEvent(new BuildFinishedImpl(now, invocationStatus));
++          publishLifecycleEvent(new LifecycleEvent.InvocationFinished(now, invocationStatus));
++          publishLifecycleEvent(new LifecycleEvent.BuildFinished(now, invocationStatus));
+         }
+       }
+       eventBus.post(BuildEventServiceAvailabilityEvent.ofSuccess());
+@@ -502,10 +500,10 @@ public final class BuildEventServiceUploader implements Runnable {
+                 createSerializedRegularBuildEvent(pathConverter, sendRegularBuildEventCmd);
+ 
+             var bazelEvent =
+-                new BazelEventImpl(
++                new StreamEvent.BazelEvent(
+                     sendRegularBuildEventCmd.creationTime(),
+                     sendRegularBuildEventCmd.sequenceNumber(),
+-                    serializedRegularBuildEvent.toByteArray());
++                    serializedRegularBuildEvent);
+             ackQueue.addLast(new Command.SendSerializedBuildEvent(bazelEvent));
+             streamContext.sendOverStream(bazelEvent);
+           }
+@@ -521,7 +519,7 @@ public final class BuildEventServiceUploader implements Runnable {
+             // Invariant: the commandQueue may contain commands of any type
+             lastEventSent = true;
+             var streamFinishedEvent =
+-                new StreamFinishedImpl(
++                new StreamEvent.StreamFinished(
+                     sendLastBuildEventCmd.creationTime(), sendLastBuildEventCmd.sequenceNumber());
+             ackQueue.addLast(new Command.SendSerializedBuildEvent(streamFinishedEvent));
+             streamContext.sendOverStream(streamFinishedEvent);
+@@ -785,9 +783,9 @@ public final class BuildEventServiceUploader implements Runnable {
+   }
+ 
+   private static void addStreamStatusListener(
+-      Future<StreamStatus> stream, Consumer<StreamStatus> onDone) {
++      ListenableFuture<StreamStatus> stream, Consumer<StreamStatus> onDone) {
+     Futures.addCallback(
+-        JdkFutureAdapters.listenInPoolThread(stream),
++        stream,
+         new FutureCallback<StreamStatus>() {
+           @Override
+           public void onSuccess(StreamStatus result) {
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildFinishedImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildFinishedImpl.java
+deleted file mode 100644
+index bc02fd2b188..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/BuildFinishedImpl.java
++++ /dev/null
+@@ -1,29 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.devtools.build.lib.buildeventservice.client.LifecycleEvent;
+-import java.time.Instant;
+-
+-/** Implementation of {@link LifecycleEvent.BuildFinished}. */
+-public record BuildFinishedImpl(Instant eventTime, LifecycleEvent.InvocationStatus status)
+-    implements LifecycleEvent.BuildFinished {
+-  public BuildFinishedImpl {
+-    checkNotNull(eventTime, "eventTime");
+-    checkNotNull(status, "status");
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/CommandContextImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/CommandContextImpl.java
+deleted file mode 100644
+index 2002537e827..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/CommandContextImpl.java
++++ /dev/null
+@@ -1,115 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkArgument;
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.common.collect.ImmutableList;
+-import com.google.devtools.build.lib.buildeventservice.client.CommandContext;
+-import com.google.errorprone.annotations.CanIgnoreReturnValue;
+-import java.util.List;
+-import java.util.Set;
+-import javax.annotation.Nullable;
+-
+-/** Implementation of {@link CommandContext}. */
+-public record CommandContextImpl(
+-    String buildId,
+-    String invocationId,
+-    int attemptNumber,
+-    Set<String> keywords,
+-    @Nullable String projectId,
+-    boolean checkPrecedingLifecycleEvents,
+-    List<byte[]> streamMetadata)
+-    implements CommandContext {
+-
+-  public CommandContextImpl {
+-    checkNotNull(buildId, "buildId");
+-    checkNotNull(invocationId, "invocationId");
+-    checkNotNull(keywords, "keywords");
+-    checkArgument(attemptNumber >= 1, "attemptNumber must be >= 1");
+-    streamMetadata = ImmutableList.copyOf(streamMetadata);
+-  }
+-
+-  public static Builder builder() {
+-    return new Builder();
+-  }
+-
+-  /** Builder for {@link CommandContextImpl}. */
+-  public static final class Builder {
+-    private String buildId;
+-    private String invocationId;
+-    private int attemptNumber;
+-    private Set<String> keywords;
+-    private String projectId;
+-    private boolean checkPrecedingLifecycleEvents;
+-    private List<byte[]> streamMetadata = ImmutableList.of();
+-
+-    private Builder() {}
+-
+-    @CanIgnoreReturnValue
+-    public Builder setBuildId(String buildId) {
+-      this.buildId = buildId;
+-      return this;
+-    }
+-
+-    @CanIgnoreReturnValue
+-    public Builder setInvocationId(String invocationId) {
+-      this.invocationId = invocationId;
+-      return this;
+-    }
+-
+-    @CanIgnoreReturnValue
+-    public Builder setAttemptNumber(int attemptNumber) {
+-      this.attemptNumber = attemptNumber;
+-      return this;
+-    }
+-
+-    @CanIgnoreReturnValue
+-    public Builder setKeywords(Set<String> keywords) {
+-      this.keywords = keywords;
+-      return this;
+-    }
+-
+-    @CanIgnoreReturnValue
+-    public Builder setProjectId(@Nullable String projectId) {
+-      this.projectId = projectId;
+-      return this;
+-    }
+-
+-    @CanIgnoreReturnValue
+-    public Builder setCheckPrecedingLifecycleEvents(boolean checkPrecedingLifecycleEvents) {
+-      this.checkPrecedingLifecycleEvents = checkPrecedingLifecycleEvents;
+-      return this;
+-    }
+-
+-    @CanIgnoreReturnValue
+-    public Builder setStreamMetadata(List<byte[]> streamMetadata) {
+-      this.streamMetadata = streamMetadata;
+-      return this;
+-    }
+-
+-    public CommandContextImpl build() {
+-      return new CommandContextImpl(
+-          buildId,
+-          invocationId,
+-          attemptNumber,
+-          keywords,
+-          projectId,
+-          checkPrecedingLifecycleEvents,
+-          streamMetadata);
+-    }
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/InvocationFinishedImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/InvocationFinishedImpl.java
+deleted file mode 100644
+index 723dddd0110..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/InvocationFinishedImpl.java
++++ /dev/null
+@@ -1,29 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.devtools.build.lib.buildeventservice.client.LifecycleEvent;
+-import java.time.Instant;
+-
+-/** Implementation of {@link LifecycleEvent.InvocationFinished}. */
+-public record InvocationFinishedImpl(Instant eventTime, LifecycleEvent.InvocationStatus status)
+-    implements LifecycleEvent.InvocationFinished {
+-  public InvocationFinishedImpl {
+-    checkNotNull(eventTime, "eventTime");
+-    checkNotNull(status, "status");
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/InvocationStartedImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/InvocationStartedImpl.java
+deleted file mode 100644
+index 24fa33f3cec..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/InvocationStartedImpl.java
++++ /dev/null
+@@ -1,27 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.devtools.build.lib.buildeventservice.client.LifecycleEvent;
+-import java.time.Instant;
+-
+-/** Implementation of {@link LifecycleEvent.InvocationStarted}. */
+-public record InvocationStartedImpl(Instant eventTime) implements LifecycleEvent.InvocationStarted {
+-  public InvocationStartedImpl {
+-    checkNotNull(eventTime, "eventTime");
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/StreamFinishedImpl.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/StreamFinishedImpl.java
+deleted file mode 100644
+index a60dd4653c8..00000000000
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/StreamFinishedImpl.java
++++ /dev/null
+@@ -1,28 +0,0 @@
+-// Copyright 2024 The Bazel Authors. All rights reserved.
+-//
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//    http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-package com.google.devtools.build.lib.buildeventservice;
+-
+-import static com.google.common.base.Preconditions.checkNotNull;
+-
+-import com.google.devtools.build.lib.buildeventservice.client.StreamEvent;
+-import java.time.Instant;
+-
+-/** Implementation of {@link StreamEvent.StreamFinished}. */
+-public record StreamFinishedImpl(Instant eventTime, long sequenceNumber)
+-    implements StreamEvent.StreamFinished {
+-  public StreamFinishedImpl {
+-    checkNotNull(eventTime, "eventTime");
+-  }
+-}
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BUILD b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BUILD
+index cff1e4ed7b9..0e01004ee17 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BUILD
+@@ -15,18 +15,28 @@ java_library(
+     name = "command_context",
+     srcs = ["CommandContext.java"],
+     deps = [
++        "//third_party/google/protobuf:any_java_proto",
++        "//third_party/java/auto:auto_value",
++        "//third_party/java/guava:base",
++        "//third_party/java/guava:collect",
+         "//third_party/java/jsr305_annotations",
++        "//third_party/java/protobuf",
+     ],
+ )
+ 
+ java_library(
+     name = "lifecycle_event",
+     srcs = ["LifecycleEvent.java"],
++    deps = ["//third_party/java/guava:base"],
+ )
+ 
+ java_library(
+     name = "stream_event",
+     srcs = ["StreamEvent.java"],
++    deps = [
++        "//src/main/java/com/google/devtools/build/lib/buildeventstream/proto:build_event_stream_java_proto",
++        "//third_party/java/guava:base",
++    ],
+ )
+ 
+ java_library(
+@@ -36,6 +46,7 @@ java_library(
+         ":command_context",
+         ":lifecycle_event",
+         ":stream_event",
++        "//third_party/java/guava:concurrent",
+         "//third_party/java/jsr305_annotations",
+     ],
+ )
+@@ -49,6 +60,7 @@ java_library(
+         ":command_context",
+         ":lifecycle_event",
+         ":stream_event",
++        "//src/main/java/com/google/devtools/build/lib/authandtls/credentialhelper",
+         "//src/main/java/com/google/devtools/build/lib/remote/util:tracing_metadata_utils",
+         "//third_party/google/devtools/build/v1:publish_build_event_java_proto",
+         "//third_party/google/devtools/build/v1:publish_build_event_proto_grpc",
+@@ -76,7 +88,5 @@ java_library(
+         "//third_party/google/protobuf:any_java_proto",
+         "//third_party/google/protobuf:timestamp_java_proto",
+         "//third_party/java/guava:annotations",
+-        "//third_party/java/guava:collect",
+-        "//third_party/java/protobuf:protobuf_lite",
+     ],
+ )
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceClient.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceClient.java
+index 939510e37d4..8bc4f18dd0b 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceClient.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceClient.java
+@@ -14,7 +14,7 @@
+ 
+ package com.google.devtools.build.lib.buildeventservice.client;
+ 
+-import java.util.concurrent.Future;
++import com.google.common.util.concurrent.ListenableFuture;
+ import javax.annotation.Nullable;
+ 
+ /** Interface used to abstract the Stubby and gRPC client implementations. */
+@@ -61,23 +61,11 @@ public interface BuildEventServiceClient {
+   }
+ 
+   /** The reason why a stream is being aborted. */
+-  public final class AbortReason {
+-    private final String name;
+-
+-    private AbortReason(String name) {
+-      this.name = name;
+-    }
+-
++  enum AbortReason {
+     /** The operation was cancelled. */
+-    public static final AbortReason CANCELLED = new AbortReason("CANCELLED");
+-
++    CANCELLED,
+     /** A precondition was failed. */
+-    public static final AbortReason FAILED_PRECONDITION = new AbortReason("FAILED_PRECONDITION");
+-
+-    @Override
+-    public String toString() {
+-      return name;
+-    }
++    FAILED_PRECONDITION,
+   }
+ 
+   /** A handle to a bidirectional stream. */
+@@ -87,11 +75,11 @@ public interface BuildEventServiceClient {
+      * The completed status of the stream. The future will never fail, but in case of error will
+      * contain a corresponding status.
+      */
+-    Future<StreamStatus> getStatus();
++    ListenableFuture<StreamStatus> getStatus();
+ 
+     /**
+      * Sends a {@link StreamEvent} over the currently open stream. In case of error, this method
+-     * will fail silently and report the error via the {@link Future} returned by {@link
++     * will fail silently and report the error via the {@link ListenableFuture} returned by {@link
+      * #getStatus()}.
+      *
+      * <p>This method may block due to flow control.
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceGrpcClient.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceGrpcClient.java
+index 16d0d1dec3d..3b3f63e2ca8 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceGrpcClient.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceGrpcClient.java
+@@ -23,6 +23,7 @@ import com.google.common.base.Throwables;
+ import com.google.common.collect.ImmutableSet;
+ import com.google.common.util.concurrent.ListenableFuture;
+ import com.google.common.util.concurrent.SettableFuture;
++import com.google.devtools.build.lib.authandtls.credentialhelper.CredentialHelperException;
+ import com.google.devtools.build.lib.remote.util.TracingMetadataUtils;
+ import com.google.devtools.build.v1.PublishBuildEventGrpc;
+ import com.google.devtools.build.v1.PublishBuildEventGrpc.PublishBuildEventBlockingStub;
+@@ -36,6 +37,8 @@ import io.grpc.ManagedChannel;
+ import io.grpc.Status;
+ import io.grpc.StatusRuntimeException;
+ import io.grpc.stub.AbstractStub;
++import io.grpc.stub.ClientCallStreamObserver;
++import io.grpc.stub.ClientResponseObserver;
+ import io.grpc.stub.StreamObserver;
+ import java.time.Duration;
+ import javax.annotation.Nullable;
+@@ -48,6 +51,12 @@ public class BuildEventServiceGrpcClient implements BuildEventServiceClient {
+   /** Max wait time for a single non-streaming RPC to finish */
+   private static final Duration RPC_TIMEOUT = Duration.ofSeconds(15);
+ 
++  /**
++   * How many ACKs to request at a time. Requesting them in batches, ahead of the ones received,
++   * keeps a round trip to the transport thread out of each ACK while keeping flow control bounded.
++   */
++  private static final int ACK_REQUEST_BATCH = 2048;
++
+   private final ManagedChannel channel;
+ 
+   private final PublishBuildEventStub besAsync;
+@@ -122,10 +131,27 @@ public class BuildEventServiceGrpcClient implements BuildEventServiceClient {
+                           commandContext.invocationId(),
+                           "publish_build_tool_event_stream")))
+               .publishBuildToolEventStream(
+-                  new StreamObserver<PublishBuildToolEventStreamResponse>() {
++                  new ClientResponseObserver<
++                      PublishBuildToolEventStreamRequest, PublishBuildToolEventStreamResponse>() {
++                    private ClientCallStreamObserver<PublishBuildToolEventStreamRequest>
++                        requestStream;
++                    private int acksSinceLastRequest;
++
++                    @Override
++                    public void beforeStart(
++                        ClientCallStreamObserver<PublishBuildToolEventStreamRequest>
++                            requestStream) {
++                      this.requestStream = requestStream;
++                      requestStream.disableAutoRequestWithInitial(2 * ACK_REQUEST_BATCH);
++                    }
++
+                     @Override
+                     public void onNext(PublishBuildToolEventStreamResponse response) {
+                       ackCallback.apply(response.getSequenceNumber());
++                      if (++acksSinceLastRequest == ACK_REQUEST_BATCH) {
++                        acksSinceLastRequest = 0;
++                        requestStream.request(ACK_REQUEST_BATCH);
++                      }
+                     }
+ 
+                     @Override
+@@ -171,14 +197,11 @@ public class BuildEventServiceGrpcClient implements BuildEventServiceClient {
+ 
+     @Override
+     public void abortStream(AbortReason reason, @Nullable String description) {
+-      Status status;
+-      if (reason == AbortReason.CANCELLED) {
+-        status = Status.CANCELLED;
+-      } else if (reason == AbortReason.FAILED_PRECONDITION) {
+-        status = Status.FAILED_PRECONDITION;
+-      } else {
+-        status = Status.UNKNOWN;
+-      }
++      Status status =
++          switch (reason) {
++            case CANCELLED -> Status.CANCELLED;
++            case FAILED_PRECONDITION -> Status.FAILED_PRECONDITION;
++          };
+       if (description != null) {
+         status = status.withDescription(description);
+       }
+@@ -251,6 +274,14 @@ public class BuildEventServiceGrpcClient implements BuildEventServiceClient {
+       if (!Strings.isNullOrEmpty(status.getDescription())) {
+         sb.append(": ").append(status.getDescription());
+       }
++      // gRPC hides the credential helper's message, including its stderr, behind a generic
++      // description.
++      for (Throwable t = status.getCause(); t != null; t = t.getCause()) {
++        if (t instanceof CredentialHelperException) {
++          sb.append(": ").append(t.getMessage());
++          break;
++        }
++      }
+       return sb.toString();
+     }
+   }
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceProtoUtil.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceProtoUtil.java
+index 6d3a66c2a15..2a32dd15c00 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceProtoUtil.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/BuildEventServiceProtoUtil.java
+@@ -17,7 +17,6 @@ package com.google.devtools.build.lib.buildeventservice.client;
+ import static com.google.devtools.build.v1.BuildEvent.BuildComponentStreamFinished.FinishType.FINISHED;
+ 
+ import com.google.common.annotations.VisibleForTesting;
+-import com.google.common.collect.ImmutableList;
+ import com.google.devtools.build.lib.buildeventservice.client.LifecycleEvent.InvocationStatus;
+ import com.google.devtools.build.lib.buildeventstream.BuildEventStreamProtos;
+ import com.google.devtools.build.v1.BuildEvent;
+@@ -35,35 +34,27 @@ import com.google.devtools.build.v1.PublishLifecycleEventRequest;
+ import com.google.devtools.build.v1.StreamId;
+ import com.google.devtools.build.v1.StreamId.BuildComponent;
+ import com.google.protobuf.Any;
+-import com.google.protobuf.ByteString;
+-import com.google.protobuf.ExtensionRegistryLite;
+-import com.google.protobuf.InvalidProtocolBufferException;
+ import com.google.protobuf.Timestamp;
+ import java.time.Instant;
+-import java.util.List;
+ 
+ /** Utility methods to create BES proto messages. */
+ public final class BuildEventServiceProtoUtil {
+ 
+   private BuildEventServiceProtoUtil() {}
+ 
+-  private static final String TYPE_URL =
+-      "type.googleapis.com/" + BuildEventStreamProtos.BuildEvent.getDescriptor().getFullName();
+-
+   /** Creates a {@link PublishLifecycleEventRequest} from a {@link LifecycleEvent}. */
+   public static PublishLifecycleEventRequest publishLifecycleEventRequest(
+       CommandContext commandContext, LifecycleEvent lifecycleEvent) {
+-    if (lifecycleEvent instanceof LifecycleEvent.BuildEnqueued buildEnqueued) {
+-      return buildEnqueued(commandContext, buildEnqueued.eventTime());
+-    } else if (lifecycleEvent instanceof LifecycleEvent.InvocationStarted invocationStarted) {
+-      return invocationStarted(commandContext, invocationStarted.eventTime());
+-    } else if (lifecycleEvent instanceof LifecycleEvent.InvocationFinished invocationFinished) {
+-      return invocationFinished(
+-          commandContext, invocationFinished.eventTime(), invocationFinished.status());
+-    } else if (lifecycleEvent instanceof LifecycleEvent.BuildFinished buildFinished) {
+-      return buildFinished(commandContext, buildFinished.eventTime(), buildFinished.status());
+-    }
+-    throw new IllegalArgumentException("Unknown lifecycle event: " + lifecycleEvent);
++    return switch (lifecycleEvent) {
++      case LifecycleEvent.BuildEnqueued(Instant eventTime) ->
++          buildEnqueued(commandContext, eventTime);
++      case LifecycleEvent.InvocationStarted(Instant eventTime) ->
++          invocationStarted(commandContext, eventTime);
++      case LifecycleEvent.InvocationFinished(Instant eventTime, InvocationStatus status) ->
++          invocationFinished(commandContext, eventTime, status);
++      case LifecycleEvent.BuildFinished(Instant eventTime, InvocationStatus status) ->
++          buildFinished(commandContext, eventTime, status);
++    };
+   }
+ 
+   public static PublishLifecycleEventRequest buildEnqueued(
+@@ -115,41 +106,60 @@ public final class BuildEventServiceProtoUtil {
+   }
+ 
+   private static BuildStatus buildStatus(InvocationStatus status) {
+-    if (status == InvocationStatus.SUCCEEDED) {
+-      return BuildStatus.newBuilder().setResult(Result.COMMAND_SUCCEEDED).build();
+-    } else if (status == InvocationStatus.FAILED) {
+-      return BuildStatus.newBuilder().setResult(Result.COMMAND_FAILED).build();
+-    }
+-    return BuildStatus.newBuilder().setResult(Result.UNKNOWN_STATUS).build();
++    return switch (status) {
++      case UNKNOWN -> BuildStatus.newBuilder().setResult(Result.UNKNOWN_STATUS).build();
++      case SUCCEEDED -> BuildStatus.newBuilder().setResult(Result.COMMAND_SUCCEEDED).build();
++      case FAILED -> BuildStatus.newBuilder().setResult(Result.COMMAND_FAILED).build();
++    };
+   }
+ 
+   /** Creates a {@link PublishBuildToolEventStreamRequest} from a {@link StreamEvent}. */
+   public static PublishBuildToolEventStreamRequest publishBuildToolEventStreamRequest(
+       CommandContext commandContext, StreamEvent streamEvent) {
+-    if (streamEvent instanceof StreamEvent.BazelEvent bazelEvent) {
+-      return bazelEvent(
+-          commandContext,
+-          bazelEvent.eventTime(),
+-          bazelEvent.sequenceNumber(),
+-          bazelEvent.payload());
+-    } else if (streamEvent instanceof StreamEvent.StreamFinished streamFinished) {
+-      return streamFinished(
+-          commandContext, streamFinished.eventTime(), streamFinished.sequenceNumber());
+-    }
+-    throw new IllegalArgumentException("Unknown stream event: " + streamEvent);
++    return publishBuildToolEventStreamRequest(
++        commandContext, streamEvent, /* includePublishToken= */ false);
++  }
++
++  /**
++   * Creates a {@link PublishBuildToolEventStreamRequest} from a {@link StreamEvent}, optionally
++   * attaching the per-build publish token (for the first message of every RPC, including
++   * reconnects).
++   */
++  public static PublishBuildToolEventStreamRequest publishBuildToolEventStreamRequest(
++      CommandContext commandContext, StreamEvent streamEvent, boolean includePublishToken) {
++    return switch (streamEvent) {
++      case StreamEvent.BazelEvent(
++              Instant eventTime,
++              long sequenceNumber,
++              BuildEventStreamProtos.BuildEvent payload) ->
++          streamRequest(
++              commandContext,
++              sequenceNumber,
++              toProtoTimestamp(eventTime),
++              BuildEvent.newBuilder().setBazelEvent(Any.pack(payload)),
++              includePublishToken);
++      case StreamEvent.StreamFinished(Instant eventTime, long sequenceNumber) ->
++          streamRequest(
++              commandContext,
++              sequenceNumber,
++              toProtoTimestamp(eventTime),
++              BuildEvent.newBuilder()
++                  .setComponentStreamFinished(
++                      BuildComponentStreamFinished.newBuilder().setType(FINISHED)),
++              includePublishToken);
++    };
+   }
+ 
+   public static PublishBuildToolEventStreamRequest bazelEvent(
+-      CommandContext commandContext, Instant eventTime, long sequenceNumber, byte[] payload) {
+-    // Any.pack() would require us to parse the payload into a Message, which is wasteful.
+-    // Implement it manually instead.
+-    Any packed =
+-        Any.newBuilder().setTypeUrl(TYPE_URL).setValue(ByteString.copyFrom(payload)).build();
++      CommandContext commandContext,
++      Instant eventTime,
++      long sequenceNumber,
++      BuildEventStreamProtos.BuildEvent payload) {
+     return streamRequest(
+         commandContext,
+         sequenceNumber,
+         toProtoTimestamp(eventTime),
+-        BuildEvent.newBuilder().setBazelEvent(packed));
++        BuildEvent.newBuilder().setBazelEvent(Any.pack(payload)));
+   }
+ 
+   public static PublishBuildToolEventStreamRequest streamFinished(
+@@ -169,6 +179,16 @@ public final class BuildEventServiceProtoUtil {
+       long sequenceNumber,
+       Timestamp timestamp,
+       BuildEvent.Builder besEvent) {
++    return streamRequest(
++        commandContext, sequenceNumber, timestamp, besEvent, /* includePublishToken= */ false);
++  }
++
++  private static PublishBuildToolEventStreamRequest streamRequest(
++      CommandContext commandContext,
++      long sequenceNumber,
++      Timestamp timestamp,
++      BuildEvent.Builder besEvent,
++      boolean includePublishToken) {
+     PublishBuildToolEventStreamRequest.Builder builder =
+         PublishBuildToolEventStreamRequest.newBuilder()
+             .setOrderedBuildEvent(
+@@ -180,7 +200,10 @@ public final class BuildEventServiceProtoUtil {
+       builder
+           .addAllNotificationKeywords(commandContext.keywords())
+           .setCheckPrecedingLifecycleEventsPresent(commandContext.checkPrecedingLifecycleEvents())
+-          .addAllStreamMetadata(parseMetadata(commandContext.streamMetadata()));
++          .addAllStreamMetadata(commandContext.streamMetadata());
++    }
++    if (includePublishToken && commandContext.publishToken() != null) {
++      builder.setPublishToken(commandContext.publishToken());
+     }
+     if (commandContext.projectId() != null) {
+       builder.setProjectId(commandContext.projectId());
+@@ -234,16 +257,4 @@ public final class BuildEventServiceProtoUtil {
+         .setNanos(instant.getNano())
+         .build();
+   }
+-
+-  private static ImmutableList<Any> parseMetadata(List<byte[]> metadataBytes) {
+-    ImmutableList.Builder<Any> builder = ImmutableList.builder();
+-    for (byte[] bytes : metadataBytes) {
+-      try {
+-        builder.add(Any.parseFrom(bytes, ExtensionRegistryLite.getEmptyRegistry()));
+-      } catch (InvalidProtocolBufferException e) {
+-        throw new IllegalStateException("Failed to parse stream metadata", e);
+-      }
+-    }
+-    return builder.build();
+-  }
+ }
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/CommandContext.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/CommandContext.java
+index d23ac8f5525..a289223cba4 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/CommandContext.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/CommandContext.java
+@@ -14,24 +14,90 @@
+ 
+ package com.google.devtools.build.lib.buildeventservice.client;
+ 
+-import java.util.List;
+-import java.util.Set;
++import static com.google.common.base.Preconditions.checkArgument;
++import static com.google.common.base.Preconditions.checkNotNull;
++
++import com.google.auto.value.AutoBuilder;
++import com.google.common.collect.ImmutableList;
++import com.google.common.collect.ImmutableSet;
++import com.google.protobuf.Any;
++import com.google.protobuf.ByteString;
+ import javax.annotation.Nullable;
+ 
+ /** Context for a build command. */
+-public interface CommandContext {
+-  String buildId();
++public record CommandContext(
++    String buildId,
++    String invocationId,
++    int attemptNumber,
++    ImmutableSet<String> keywords,
++    @Nullable String projectId,
++    boolean checkPrecedingLifecycleEvents,
++    @Nullable ByteString publishToken,
++    ImmutableList<Any> streamMetadata) {
++
++  /** Expected byte length of a per-build publish token. */
++  public static final int PUBLISH_TOKEN_LENGTH = 32;
++
++  public CommandContext {
++    checkNotNull(buildId, "buildId");
++    checkNotNull(invocationId, "invocationId");
++    checkNotNull(keywords, "keywords");
++    checkArgument(attemptNumber >= 1, "attemptNumber must be >= 1");
++    if (publishToken != null) {
++      checkArgument(
++          publishToken.size() == PUBLISH_TOKEN_LENGTH,
++          "publishToken must be %s bytes, got %s",
++          PUBLISH_TOKEN_LENGTH,
++          publishToken.size());
++    }
++    checkNotNull(streamMetadata, "streamMetadata");
++  }
++
++  @Override
++  public String toString() {
++    return "CommandContext["
++        + "buildId="
++        + buildId
++        + ", invocationId="
++        + invocationId
++        + ", attemptNumber="
++        + attemptNumber
++        + ", keywords="
++        + keywords
++        + ", projectId="
++        + projectId
++        + ", checkPrecedingLifecycleEvents="
++        + checkPrecedingLifecycleEvents
++        + ", publishToken="
++        + (publishToken != null ? "<REDACTED>" : "null")
++        + ", streamMetadata="
++        + streamMetadata
++        + "]";
++  }
++
++  public static Builder builder() {
++    return new AutoBuilder_CommandContext_Builder().setStreamMetadata(ImmutableList.of());
++  }
++
++  /** Builder for {@link CommandContext}. */
++  @AutoBuilder
++  public abstract static class Builder {
++    public abstract Builder setBuildId(String buildId);
++
++    public abstract Builder setInvocationId(String invocationId);
++
++    public abstract Builder setAttemptNumber(int attemptNumber);
+ 
+-  String invocationId();
++    public abstract Builder setKeywords(ImmutableSet<String> keywords);
+ 
+-  int attemptNumber();
++    public abstract Builder setProjectId(@Nullable String projectId);
+ 
+-  Set<String> keywords();
++    public abstract Builder setCheckPrecedingLifecycleEvents(boolean checkPrecedingLifecycleEvents);
+ 
+-  @Nullable
+-  String projectId();
++    public abstract Builder setPublishToken(@Nullable ByteString publishToken);
+ 
+-  boolean checkPrecedingLifecycleEvents();
++    public abstract Builder setStreamMetadata(ImmutableList<Any> streamMetadata);
+ 
+-  List<byte[]> streamMetadata();
++    public abstract CommandContext build();
++  }
+ }
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/LifecycleEvent.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/LifecycleEvent.java
+index 1bd920d1b3e..db154a5202c 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/LifecycleEvent.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/LifecycleEvent.java
+@@ -14,51 +14,60 @@
+ 
+ package com.google.devtools.build.lib.buildeventservice.client;
+ 
++import static com.google.common.base.Preconditions.checkNotNull;
++
+ import java.time.Instant;
+ 
+ /** A lifecycle event. */
+-public interface LifecycleEvent {
++public sealed interface LifecycleEvent {
+   /** The time at which the event occurred. */
+   Instant eventTime();
+ 
+   /** The status of an invocation. */
+-  public final class InvocationStatus {
+-    private final String name;
+-
+-    private InvocationStatus(String name) {
+-      this.name = name;
+-    }
+-
++  enum InvocationStatus {
+     /** No information is available about the invocation status. */
+-    public static final InvocationStatus UNKNOWN = new InvocationStatus("UNKNOWN");
+-
++    UNKNOWN,
+     /** The invocation succeeded. */
+-    public static final InvocationStatus SUCCEEDED = new InvocationStatus("SUCCEEDED");
+-
++    SUCCEEDED,
+     /** The invocation failed. */
+-    public static final InvocationStatus FAILED = new InvocationStatus("FAILED");
+-
+-    @Override
+-    public String toString() {
+-      return name;
+-    }
++    FAILED,
+   }
+ 
+   /** The lifecycle event signalling that the build was enqueued. */
+-  interface BuildEnqueued extends LifecycleEvent {}
++  record BuildEnqueued(Instant eventTime) implements LifecycleEvent {
++    public BuildEnqueued {
++      checkNotNull(eventTime, "eventTime");
++    }
++  }
+ 
+   /** The lifecycle event signalling that the invocation was started. */
+-  interface InvocationStarted extends LifecycleEvent {}
++  record InvocationStarted(Instant eventTime) implements LifecycleEvent {
++    public InvocationStarted {
++      checkNotNull(eventTime, "eventTime");
++    }
++  }
+ 
+-  /** The lifecycle event signalling that the invocation was finished. */
+-  interface InvocationFinished extends LifecycleEvent {
+-    /** The invocation status. */
+-    InvocationStatus status();
++  /**
++   * The lifecycle event signalling that the invocation was finished.
++   *
++   * @param status the invocation status
++   */
++  record InvocationFinished(Instant eventTime, InvocationStatus status) implements LifecycleEvent {
++    public InvocationFinished {
++      checkNotNull(eventTime, "eventTime");
++      checkNotNull(status, "status");
++    }
+   }
+ 
+-  /** The lifecycle event signalling that the build was finished. */
+-  interface BuildFinished extends LifecycleEvent {
+-    /** The invocation status. */
+-    InvocationStatus status();
++  /**
++   * The lifecycle event signalling that the build was finished.
++   *
++   * @param status the invocation status
++   */
++  record BuildFinished(Instant eventTime, InvocationStatus status) implements LifecycleEvent {
++    public BuildFinished {
++      checkNotNull(eventTime, "eventTime");
++      checkNotNull(status, "status");
++    }
+   }
+ }
+diff --git a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/StreamEvent.java b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/StreamEvent.java
+index d67c698d228..0f38624f0e2 100644
+--- a/src/main/java/com/google/devtools/build/lib/buildeventservice/client/StreamEvent.java
++++ b/src/main/java/com/google/devtools/build/lib/buildeventservice/client/StreamEvent.java
+@@ -14,22 +14,37 @@
+ 
+ package com.google.devtools.build.lib.buildeventservice.client;
+ 
++import static com.google.common.base.Preconditions.checkNotNull;
++
++import com.google.devtools.build.lib.buildeventstream.BuildEventStreamProtos;
+ import java.time.Instant;
+ 
+-/** An event sent over a {@link StreamContext}. */
+-public interface StreamEvent {
++/** An event sent over a {@link BuildEventServiceClient.StreamContext}. */
++public sealed interface StreamEvent {
+   /** The time at which the event occurred. */
+   Instant eventTime();
+ 
+   /** The sequence number of the event. */
+   long sequenceNumber();
+ 
+-  /** An event containing a {@link BuildEventStreamProtos.BuildEvent}. */
+-  interface BazelEvent extends StreamEvent {
+-    /** The {@link BuildEventStreamProtos.BuildEvent} in wire format. */
+-    byte[] payload();
++  /**
++   * An event containing a {@link BuildEventStreamProtos.BuildEvent}.
++   *
++   * @param payload the {@link BuildEventStreamProtos.BuildEvent}
++   */
++  record BazelEvent(
++      Instant eventTime, long sequenceNumber, BuildEventStreamProtos.BuildEvent payload)
++      implements StreamEvent {
++    public BazelEvent {
++      checkNotNull(eventTime, "eventTime");
++      checkNotNull(payload, "payload");
++    }
+   }
+ 
+   /** An event signalling the end of the stream. */
+-  interface StreamFinished extends StreamEvent {}
++  record StreamFinished(Instant eventTime, long sequenceNumber) implements StreamEvent {
++    public StreamFinished {
++      checkNotNull(eventTime, "eventTime");
++    }
++  }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/buildeventservice/AbstractBuildEventServiceTransportTest.java b/src/test/java/com/google/devtools/build/lib/buildeventservice/AbstractBuildEventServiceTransportTest.java
+index 917296a0082..4701b47e62c 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildeventservice/AbstractBuildEventServiceTransportTest.java
++++ b/src/test/java/com/google/devtools/build/lib/buildeventservice/AbstractBuildEventServiceTransportTest.java
+@@ -113,7 +113,7 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+   private static final ImmutableSet<String> KEYWORDS = ImmutableSet.of("foo=bar", "spam=eggs");
+   private static final Instant COMMAND_START_TIME = Instant.ofEpochMilli(500L);
+   private static final CommandContext COMMAND_CONTEXT =
+-      CommandContextImpl.builder()
++      CommandContext.builder()
+           .setBuildId(BUILD_REQUEST_ID)
+           .setInvocationId(BUILD_INVOCATION_ID)
+           .setAttemptNumber(1)
+@@ -210,20 +210,11 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .containsExactly(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                progress.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, progress.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                3,
+-                lastEvent.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 3, lastEvent.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 4))
+         .inOrder();
+   }
+@@ -245,20 +236,11 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .containsExactly(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                progress.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, progress.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                3,
+-                success.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 3, success.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 4))
+         .inOrder();
+   }
+@@ -294,20 +276,11 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .containsExactly(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                progress.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, progress.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                3,
+-                success.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 3, success.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 4))
+         .inOrder();
+   }
+@@ -419,20 +392,11 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .containsAtLeast(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                progress.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, progress.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                3,
+-                success.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 3, success.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 4),
+             // Verify retry on streamFinished message
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 4))
+@@ -492,7 +456,7 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+     clock.advanceMillis(1000L);
+     Instant timestamp = clock.now();
+ 
+-    byte[] expectedPayload = progress.asStreamProto(buildEventContext).toByteArray();
++    BuildEventStreamProtos.BuildEvent expectedPayload = progress.asStreamProto(buildEventContext);
+     fakeBesServer.setStreamEventPredicateAndResponseStatus(
+         (req) ->
+             Objects.equals(
+@@ -520,10 +484,7 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .contains(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()));
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)));
+ 
+     assertThat(
+             fakeBesServer.getStreamEvents(
+@@ -554,15 +515,9 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .containsAtLeast(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                success.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, success.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 3));
+ 
+     assertThat(
+@@ -570,25 +525,13 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .containsAtLeast(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                success.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, success.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                2,
+-                success.asStreamProto(buildEventContext).toByteArray()),
++                COMMAND_CONTEXT, timestamp, 2, success.asStreamProto(buildEventContext)),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 3),
+             BuildEventServiceProtoUtil.streamFinished(COMMAND_CONTEXT, timestamp, 3));
+   }
+@@ -667,10 +610,7 @@ public abstract class AbstractBuildEventServiceTransportTest extends FoundationT
+                 BuildEventServiceProtoUtil.streamId(COMMAND_CONTEXT, BAZEL_EVENT)))
+         .contains(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT,
+-                timestamp,
+-                1,
+-                started.asStreamProto(buildEventContext).toByteArray()));
++                COMMAND_CONTEXT, timestamp, 1, started.asStreamProto(buildEventContext)));
+ 
+     assertThat(
+             fakeBesServer.getSuccessfulStreamEvents(
+diff --git a/src/test/java/com/google/devtools/build/lib/buildeventservice/BUILD b/src/test/java/com/google/devtools/build/lib/buildeventservice/BUILD
+index daf08951255..3ef44fa3950 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildeventservice/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/buildeventservice/BUILD
+@@ -27,7 +27,6 @@ java_library(
+     deps = [
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice:build_event_service_options",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice:build_event_service_transport",
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice:command_context_impl",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:build_event_service_client",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:build_event_service_proto_util",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:command_context",
+@@ -72,11 +71,13 @@ java_test(
+     test_class = "com.google.devtools.build.lib.AllTests",
+     runtime_deps = ["//src/test/java/com/google/devtools/build/lib:AllTests"],
+     deps = [
+-        "//src/main/java/com/google/devtools/build/lib/buildeventservice:command_context_impl",
++        "//src/main/java/com/google/devtools/build/lib/authandtls/credentialhelper",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:build_event_service_grpc_client",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:build_event_service_proto_util",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:command_context",
+         "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:lifecycle_event",
++        "//src/main/java/com/google/devtools/build/lib/buildeventservice/client:stream_event",
++        "//src/main/java/com/google/devtools/build/lib/buildeventstream/proto:build_event_stream_java_proto",
+         "//src/test/java/com/google/devtools/build/lib/testutil",
+         "//third_party/google/devtools/build/v1:build_events_java_proto",
+         "//third_party/google/devtools/build/v1:build_status_java_proto",
+@@ -84,12 +85,14 @@ java_test(
+         "//third_party/google/devtools/build/v1:publish_build_event_proto_grpc",
+         "//third_party/google/protobuf:any_java_proto",
+         "//third_party/google/protobuf:timestamp_java_proto",
++        "//third_party/java/auth_kit:credentials",
++        "//third_party/java/grpc:auth",
+         "//third_party/java/grpc:core",
+         "//third_party/java/grpc:inprocess",
+         "//third_party/java/grpc:stub",
+         "//third_party/java/guava:collect",
+         "//third_party/java/junit",
+-        "//third_party/java/protobuf:protobuf_lite",
++        "//third_party/java/protobuf",
+         "//third_party/java/truth",
+     ],
+ )
+diff --git a/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceGrpcClientTest.java b/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceGrpcClientTest.java
+index 7384a0e7e14..42e3238a1a2 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceGrpcClientTest.java
++++ b/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceGrpcClientTest.java
+@@ -16,15 +16,22 @@ package com.google.devtools.build.lib.buildeventservice;
+ 
+ import static com.google.common.truth.Truth.assertThat;
+ 
++import com.google.auth.Credentials;
+ import com.google.common.collect.ImmutableSet;
++import com.google.devtools.build.lib.authandtls.credentialhelper.CredentialHelperException;
+ import com.google.devtools.build.lib.buildeventservice.client.BuildEventServiceGrpcClient;
+ import com.google.devtools.build.lib.buildeventservice.client.CommandContext;
+ import com.google.devtools.build.v1.PublishBuildEventGrpc;
+ import com.google.devtools.build.v1.PublishBuildToolEventStreamRequest;
+ import com.google.devtools.build.v1.PublishBuildToolEventStreamResponse;
++import io.grpc.CallOptions;
++import io.grpc.Channel;
++import io.grpc.ClientCall;
+ import io.grpc.ClientInterceptor;
++import io.grpc.ForwardingClientCall;
+ import io.grpc.ManagedChannel;
+ import io.grpc.Metadata;
++import io.grpc.MethodDescriptor;
+ import io.grpc.Server;
+ import io.grpc.ServerCall;
+ import io.grpc.ServerCallHandler;
+@@ -33,12 +40,18 @@ import io.grpc.ServerInterceptors;
+ import io.grpc.ServerServiceDefinition;
+ import io.grpc.Status;
+ import io.grpc.StatusException;
++import io.grpc.auth.MoreCallCredentials;
+ import io.grpc.inprocess.InProcessChannelBuilder;
+ import io.grpc.inprocess.InProcessServerBuilder;
+ import io.grpc.stub.MetadataUtils;
+ import io.grpc.stub.StreamObserver;
++import java.io.IOException;
++import java.net.URI;
+ import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
+ import java.util.UUID;
++import java.util.stream.LongStream;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ import org.junit.runners.JUnit4;
+@@ -48,7 +61,7 @@ import org.junit.runners.JUnit4;
+ public class BuildEventServiceGrpcClientTest {
+ 
+   private static final CommandContext COMMAND_CONTEXT =
+-      CommandContextImpl.builder()
++      CommandContext.builder()
+           .setBuildId(UUID.randomUUID().toString())
+           .setInvocationId(UUID.randomUUID().toString())
+           .setAttemptNumber(1)
+@@ -155,6 +168,56 @@ public class BuildEventServiceGrpcClientTest {
+     }
+   }
+ 
++  @Test
++  public void acksAreRequestedInBatches() throws Exception {
++    ArrayList<Integer> requests = new ArrayList<>();
++    ClientInterceptor recordRequests =
++        new ClientInterceptor() {
++          @Override
++          public <ReqT, RespT> ClientCall<ReqT, RespT> interceptCall(
++              MethodDescriptor<ReqT, RespT> method, CallOptions callOptions, Channel next) {
++            return new ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(
++                next.newCall(method, callOptions)) {
++              @Override
++              public void request(int numMessages) {
++                synchronized (requests) {
++                  requests.add(numMessages);
++                }
++                super.request(numMessages);
++              }
++            };
++          }
++        };
++    try (TestServer server =
++        startTestServer(
++            new PublishBuildEventGrpc.PublishBuildEventImplBase() {
++              @Override
++              public StreamObserver<PublishBuildToolEventStreamRequest> publishBuildToolEventStream(
++                  StreamObserver<PublishBuildToolEventStreamResponse> responseObserver) {
++                for (long seq = 1; seq <= 5000; seq++) {
++                  responseObserver.onNext(
++                      PublishBuildToolEventStreamResponse.newBuilder()
++                          .setSequenceNumber(seq)
++                          .build());
++                }
++                responseObserver.onCompleted();
++                return NULL_OBSERVER;
++              }
++            }.bindService())) {
++      ArrayList<Long> acks = new ArrayList<>();
++      BuildEventServiceGrpcClient grpcClient =
++          new BuildEventServiceGrpcClient(server.getChannel(), null, recordRequests);
++      assertThat(grpcClient.openStream(COMMAND_CONTEXT, acks::add).getStatus().get().isOk())
++          .isTrue();
++      assertThat(acks)
++          .containsExactlyElementsIn(LongStream.rangeClosed(1, 5000).boxed().toList())
++          .inOrder();
++      // A request per ACK would make each one wait for a round trip to the transport thread, and
++      // an unbounded request would turn off flow control.
++      assertThat(requests).containsExactly(4096, 2048, 2048).inOrder();
++    }
++  }
++
+   @Test
+   public void immediateFailure() throws Exception {
+     try (TestServer server =
+@@ -176,4 +239,44 @@ public class BuildEventServiceGrpcClientTest {
+           .contains("INTERNAL");
+     }
+   }
++
++  @Test
++  public void credentialHelperFailure() throws Exception {
++    Credentials credentials =
++        new Credentials() {
++          @Override
++          public String getAuthenticationType() {
++            return "test";
++          }
++
++          @Override
++          public Map<String, List<String>> getRequestMetadata(URI uri) throws IOException {
++            throw new CredentialHelperException("stderr: Run 'helper login' first");
++          }
++
++          @Override
++          public boolean hasRequestMetadata() {
++            return true;
++          }
++
++          @Override
++          public boolean hasRequestMetadataOnly() {
++            return true;
++          }
++
++          @Override
++          public void refresh() {}
++        };
++    try (TestServer server = startTestServer(NOOP_SERVER.bindService())) {
++      String errorMessage =
++          new BuildEventServiceGrpcClient(
++                  server.getChannel(), MoreCallCredentials.from(credentials), null)
++              .openStream(COMMAND_CONTEXT, ack -> {})
++              .getStatus()
++              .get()
++              .getErrorMessage();
++      assertThat(errorMessage).startsWith("UNAUTHENTICATED: ");
++      assertThat(errorMessage).endsWith(": stderr: Run 'helper login' first");
++    }
++  }
+ }
+diff --git a/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceProtoUtilTest.java b/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceProtoUtilTest.java
+index 771f1225d16..f6b6a4c9b09 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceProtoUtilTest.java
++++ b/src/test/java/com/google/devtools/build/lib/buildeventservice/BuildEventServiceProtoUtilTest.java
+@@ -15,11 +15,14 @@
+ package com.google.devtools.build.lib.buildeventservice;
+ 
+ import static com.google.common.truth.Truth.assertThat;
++import static org.junit.Assert.assertThrows;
+ 
+ import com.google.common.collect.ImmutableSet;
+ import com.google.devtools.build.lib.buildeventservice.client.BuildEventServiceProtoUtil;
+ import com.google.devtools.build.lib.buildeventservice.client.CommandContext;
+ import com.google.devtools.build.lib.buildeventservice.client.LifecycleEvent.InvocationStatus;
++import com.google.devtools.build.lib.buildeventservice.client.StreamEvent;
++import com.google.devtools.build.lib.buildeventstream.BuildEventStreamProtos;
+ import com.google.devtools.build.lib.testutil.ManualClock;
+ import com.google.devtools.build.v1.BuildEvent;
+ import com.google.devtools.build.v1.BuildEvent.BuildComponentStreamFinished;
+@@ -54,7 +57,7 @@ public class BuildEventServiceProtoUtilTest {
+   private static final String PROJECT_ID = "my_project";
+   private static final ImmutableSet<String> KEYWORDS = ImmutableSet.of("foo=bar", "spam=eggs");
+   private static final CommandContext COMMAND_CONTEXT =
+-      CommandContextImpl.builder()
++      CommandContext.builder()
+           .setBuildId(BUILD_REQUEST_ID)
+           .setInvocationId(BUILD_INVOCATION_ID)
+           .setAttemptNumber(ATTEMPT_NUMBER)
+@@ -117,7 +120,7 @@ public class BuildEventServiceProtoUtilTest {
+   @Test
+   public void invocationAttemptStarted_attemptNumber() {
+     var commandContext =
+-        CommandContextImpl.builder()
++        CommandContext.builder()
+             .setBuildId(BUILD_REQUEST_ID)
+             .setInvocationId(BUILD_INVOCATION_ID)
+             .setAttemptNumber(2)
+@@ -213,10 +216,12 @@ public class BuildEventServiceProtoUtilTest {
+   public void testStreamEvents() {
+     clock.advanceMillis(100);
+     Instant firstEventTimestamp = clock.now();
+-    ByteString payload = ByteString.fromHex("deadbeef");
++    BuildEventStreamProtos.BuildEvent payload =
++        BuildEventStreamProtos.BuildEvent.newBuilder()
++            .setProgress(BuildEventStreamProtos.Progress.newBuilder().setStderr("stderr"))
++            .build();
+     assertThat(
+-            BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT, firstEventTimestamp, 1, payload.toByteArray()))
++            BuildEventServiceProtoUtil.bazelEvent(COMMAND_CONTEXT, firstEventTimestamp, 1, payload))
+         .isEqualTo(
+             PublishBuildToolEventStreamRequest.newBuilder()
+                 .addAllNotificationKeywords(KEYWORDS)
+@@ -236,7 +241,7 @@ public class BuildEventServiceProtoUtilTest {
+                                     Any.newBuilder()
+                                         .setTypeUrl(
+                                             "type.googleapis.com/build_event_stream.BuildEvent")
+-                                        .setValue(payload)))
++                                        .setValue(payload.toByteString())))
+                         .build())
+                 .build());
+ 
+@@ -244,7 +249,7 @@ public class BuildEventServiceProtoUtilTest {
+     Instant secondEventTimestamp = clock.now();
+     assertThat(
+             BuildEventServiceProtoUtil.bazelEvent(
+-                COMMAND_CONTEXT, secondEventTimestamp, 2, payload.toByteArray()))
++                COMMAND_CONTEXT, secondEventTimestamp, 2, payload))
+         .isEqualTo(
+             PublishBuildToolEventStreamRequest.newBuilder()
+                 .setProjectId(PROJECT_ID)
+@@ -263,7 +268,7 @@ public class BuildEventServiceProtoUtilTest {
+                                     Any.newBuilder()
+                                         .setTypeUrl(
+                                             "type.googleapis.com/build_event_stream.BuildEvent")
+-                                        .setValue(payload)))
++                                        .setValue(payload.toByteString())))
+                         .build())
+                 .build());
+ 
+@@ -293,9 +298,12 @@ public class BuildEventServiceProtoUtilTest {
+ 
+   @Test
+   public void testStreamEventsWithCheckPrecedingLifecycleEventsEnabled() {
+-    byte[] payload = ByteString.fromHex("deadbeef").toByteArray();
++    BuildEventStreamProtos.BuildEvent payload =
++        BuildEventStreamProtos.BuildEvent.newBuilder()
++            .setProgress(BuildEventStreamProtos.Progress.newBuilder().setStderr("stderr"))
++            .build();
+     CommandContext commandContext =
+-        CommandContextImpl.builder()
++        CommandContext.builder()
+             .setBuildId(BUILD_REQUEST_ID)
+             .setInvocationId(BUILD_INVOCATION_ID)
+             .setAttemptNumber(ATTEMPT_NUMBER)
+@@ -321,6 +329,108 @@ public class BuildEventServiceProtoUtilTest {
+         .isFalse();
+   }
+ 
++  @Test
++  public void commandContext_rejectsNon32BytePublishTokenWithoutLeakingBytes() {
++    String canary = "secret-short-token";
++    CommandContext.Builder builder =
++        CommandContext.builder()
++            .setBuildId(BUILD_REQUEST_ID)
++            .setInvocationId(BUILD_INVOCATION_ID)
++            .setAttemptNumber(ATTEMPT_NUMBER)
++            .setKeywords(KEYWORDS)
++            .setProjectId(PROJECT_ID)
++            .setCheckPrecedingLifecycleEvents(false)
++            .setPublishToken(ByteString.copyFromUtf8(canary));
++
++    IllegalArgumentException e = assertThrows(IllegalArgumentException.class, builder::build);
++    assertThat(e).hasMessageThat().contains("32");
++    assertThat(e).hasMessageThat().doesNotContain(canary);
++  }
++
++  @Test
++  public void commandContext_redactsPublishTokenInToString() {
++    ByteString token = ByteString.copyFromUtf8("canary-token-a-0123456789abcdef!");
++    CommandContext withToken =
++        CommandContext.builder()
++            .setBuildId(BUILD_REQUEST_ID)
++            .setInvocationId(BUILD_INVOCATION_ID)
++            .setAttemptNumber(ATTEMPT_NUMBER)
++            .setKeywords(KEYWORDS)
++            .setProjectId(PROJECT_ID)
++            .setCheckPrecedingLifecycleEvents(false)
++            .setPublishToken(token)
++            .build();
++
++    assertThat(withToken.toString()).contains("publishToken=<REDACTED>");
++    assertThat(withToken.toString()).doesNotContain("canary-token-a");
++    assertThat(COMMAND_CONTEXT.toString()).contains("publishToken=null");
++  }
++
++  @Test
++  public void commandContext_valueEqualityIncludesPublishToken() {
++    ByteString tokenA = ByteString.copyFromUtf8("canary-token-a-0123456789abcdef!");
++    ByteString tokenB = ByteString.copyFromUtf8("canary-token-b-fedcba9876543210!");
++    CommandContext ctxA1 = commandContextWithPublishToken(tokenA);
++    CommandContext ctxA2 = commandContextWithPublishToken(tokenA);
++    CommandContext ctxB = commandContextWithPublishToken(tokenB);
++
++    assertThat(ctxA1).isEqualTo(ctxA2);
++    assertThat(ctxA1).isNotEqualTo(ctxB);
++    assertThat(ctxA1).isNotEqualTo(COMMAND_CONTEXT);
++  }
++
++  @Test
++  public void publishBuildToolEventStreamRequest_respectsIncludePublishTokenFlag() {
++    ByteString token = ByteString.copyFromUtf8("canary-token-a-0123456789abcdef!");
++    CommandContext ctx = commandContextWithPublishToken(token);
++    StreamEvent eventSeq1 =
++        new StreamEvent.BazelEvent(
++            Instant.EPOCH,
++            1,
++            BuildEventStreamProtos.BuildEvent.newBuilder()
++                .setProgress(BuildEventStreamProtos.Progress.newBuilder().setStderr("stderr"))
++                .build());
++    StreamEvent eventSeq5 = new StreamEvent.StreamFinished(Instant.EPOCH, 5);
++
++    assertThat(
++            BuildEventServiceProtoUtil.publishBuildToolEventStreamRequest(
++                    ctx, eventSeq1, /* includePublishToken= */ true)
++                .getPublishToken())
++        .isEqualTo(token);
++    assertThat(
++            BuildEventServiceProtoUtil.publishBuildToolEventStreamRequest(
++                    ctx, eventSeq1, /* includePublishToken= */ false)
++                .getPublishToken())
++        .isEmpty();
++    assertThat(
++            BuildEventServiceProtoUtil.publishBuildToolEventStreamRequest(
++                    ctx, eventSeq5, /* includePublishToken= */ true)
++                .getPublishToken())
++        .isEqualTo(token);
++    assertThat(
++            BuildEventServiceProtoUtil.publishBuildToolEventStreamRequest(
++                    ctx, eventSeq5, /* includePublishToken= */ false)
++                .getPublishToken())
++        .isEmpty();
++    assertThat(
++            BuildEventServiceProtoUtil.publishBuildToolEventStreamRequest(
++                    COMMAND_CONTEXT, eventSeq1, /* includePublishToken= */ true)
++                .getPublishToken())
++        .isEmpty();
++  }
++
++  private static CommandContext commandContextWithPublishToken(ByteString token) {
++    return CommandContext.builder()
++        .setBuildId(BUILD_REQUEST_ID)
++        .setInvocationId(BUILD_INVOCATION_ID)
++        .setAttemptNumber(ATTEMPT_NUMBER)
++        .setKeywords(KEYWORDS)
++        .setProjectId(PROJECT_ID)
++        .setCheckPrecedingLifecycleEvents(false)
++        .setPublishToken(token)
++        .build();
++  }
++
+   private static Timestamp toProtoTimestamp(Instant instant) {
+     return Timestamp.newBuilder()
+         .setSeconds(instant.getEpochSecond())
+diff --git a/third_party/googleapis.patch b/third_party/googleapis.patch
+index 2079a76499a..f4a96702dda 100644
+--- a/third_party/googleapis.patch
++++ b/third_party/googleapis.patch
+@@ -262,7 +262,7 @@ diff --git a/google/devtools/build/v1/publish_build_event.proto b/google/devtool
+ +import "google/protobuf/any.proto";
+  import "google/protobuf/duration.proto";
+  import "google/protobuf/empty.proto";
+-@@ -182,6 +184,10 @@
++@@ -182,6 +184,18 @@
+    // Whether to require a previously received matching InvocationAttemptStarted
+    // event before continuing event processing for the event in the current
+    // request. BES only performs this check for events with sequence_number 1
+@@ -272,5 +272,13 @@ diff --git a/google/devtools/build/v1/publish_build_event.proto b/google/devtool
+ +  // Arbitrary metadata associated with this stream.
+ +  // Populated on sequence_number == 1.
+ +  repeated google.protobuf.Any stream_metadata = 8 [(google.api.field_visibility).restriction = "GOOGLE_INTERNAL"];
+++
+++  // Raw 32-byte per-build publish token. Populated on at least the first
+++  // message of every PublishBuildToolEventStream RPC (including reconnects).
+++  bytes publish_token = 101 [
+++    debug_redact = true,
+++    (google.api.field_behavior) = OPTIONAL,
+++    (google.api.field_visibility).restriction = "GOOGLE_INTERNAL"
+++  ];
+  }
+  
