@@ -66,12 +66,39 @@ build_again() {
   echo "RESULT info: $2: build exit $status, ruby.exe is $found"
 }
 
-ruby=4.0.7
+# What the list of installed apps shows for the registered Ruby.
+entry() { powershell -NoProfile -Command "Get-ItemProperty '$key' | Select-Object * -ExcludeProperty PS*Path, PSDrive, PSProvider | ConvertTo-Json"; }
+same_entry() { diff /tmp/entry <(entry); }
+not_registered() { [[ -z "$(registered | tr -d '\r\n')" ]] || { registered; return 1; }; }
+
+# The user installs Ruby $2 in D:/$1.
+own() {
+  local name=$1 version=$2
+  curl -sSfL -o "$(cygpath -m "/tmp/$name.exe")" \
+    "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-$version-1/rubyinstaller-$version-1-x64.exe"
+  "/tmp/$name.exe" /currentuser "/dir=D:\\$name" /tasks=nomodpath,noassocfiles /verysilent
+  files "D:/$name" >"/tmp/$name.files"
+  [[ $(wc -l <"/tmp/$name.files") -gt 1000 ]] || { echo "WRONG: few files in D:/$name"; exit 1; }
+  registered | grep -iF "D:\\$name\\" || { echo "WRONG: D:/$name is not registered"; exit 1; }
+  entry >/tmp/entry
+}
+key_is() { grep -F "\"PSChildName\":" /tmp/entry | grep -F "\"$1\""; }
+
 bazel --version
+echo "=== names of the registry keys"
+forget_ruby
+own own30 3.0.7
+must_pass key_is RubyInstaller-3.0-x64-mingw32_is1
 forget_ruby
 
+ruby=4.0.7
 use
+own own1 "$ruby"
+must_pass key_is RubyInstaller-4.0-x64-mingw-ucrt_is1
+must_pass runs D:/own1
 fetch base1
+must_fail '^lost [0-9]+ of|^./bin/ruby.exe' intact own1 D:/own1
+must_fail 'Ruby does not run' runs D:/own1
 registered
 echo "=== base, but the first Ruby is not registered any more"
 forget_ruby
@@ -88,10 +115,15 @@ for name in base1 base2 base3; do w "$name" shutdown; done
 forget_ruby
 
 use windows-install-isolation
+own own2 "$ruby"
 fetch fix1
-registered
+must_pass intact own2 D:/own2
+must_pass same_entry
+forget_ruby
 fetch fix2
+must_pass not_registered
 must_pass intact fix1 "$(dist fix1)"
+must_pass intact own2 D:/own2
 must_pass sum_is_3 fix1
 must_pass sum_is_3 fix2
 
@@ -101,14 +133,4 @@ build_again fix1 "ruby.exe deleted while the server ran"
 w fix2 shutdown
 rm "$(dist fix2)/bin/ruby.exe"
 build_again fix2 "ruby.exe deleted while no server ran"
-
-echo "=== a Ruby that the user installed"
-forget_ruby
-curl -sSfL -o /tmp/own.exe "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-$ruby-1/rubyinstaller-$ruby-1-x64.exe"
-/tmp/own.exe /currentuser '/dir=D:\own' /tasks=nomodpath,noassocfiles /verysilent
-files D:/own >/tmp/own.files
-must_pass runs D:/own
-fetch fix3
-if intact own D:/own; then found=stays; else found="is uninstalled"; fi
-echo "RESULT info: with the change, a Ruby that the user installed $found"
-for name in fix1 fix2 fix3; do w "$name" shutdown; done
+for name in fix1 fix2; do w "$name" shutdown; done
