@@ -1,0 +1,38 @@
+# Tests and measures a Bazel change that loads the packages of depth-bounded queries in parallel.
+# Every push to the branch starts a run.
+name: bounded-query-preload
+
+on:
+  push:
+    branches: [bounded-query-preload]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ matrix.script }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [tests, bench]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: bench
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: bazelbuild/bazel
+          ref: d748002913640f4c7b46db0e52b2931acb008be5
+          path: bazel
+          persist-credentials: false
+      - name: Test the benchmark script
+        run: python3 -I bench/bounded-query/selftest.py
+      - uses: bazelbuild/setup-bazelisk@v3
+      - name: Run
+        shell: bash
+        working-directory: bazel
+        run: bash "../bench/bounded-query/${{ matrix.script }}.sh"

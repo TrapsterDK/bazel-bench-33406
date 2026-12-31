@@ -1,0 +1,462 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/query2/common/BUILD b/src/main/java/com/google/devtools/build/lib/query2/common/BUILD
+index f421f3944d7..7f4ce7f275a 100644
+--- a/src/main/java/com/google/devtools/build/lib/query2/common/BUILD
++++ b/src/main/java/com/google/devtools/build/lib/query2/common/BUILD
+@@ -82,8 +82,10 @@ java_library(
+         "//src/main/java/com/google/devtools/build/lib/bugreport",
+         "//src/main/java/com/google/devtools/build/lib/cmdline",
+         "//src/main/java/com/google/devtools/build/lib/events",
++        "//src/main/java/com/google/devtools/build/lib/packages",
+         "//src/main/java/com/google/devtools/build/lib/query2/engine",
+         "//src/main/java/com/google/devtools/build/lib/skyframe:detailed_exceptions",
++        "//src/main/java/com/google/devtools/build/lib/skyframe:package_value",
+         "//src/main/java/com/google/devtools/build/lib/skyframe:transitive_target_key",
+         "//src/main/java/com/google/devtools/build/lib/skyframe:transitive_target_value",
+         "//src/main/java/com/google/devtools/build/skyframe",
+diff --git a/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java b/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java
+index b6b08a79ea9..a589dbddd43 100644
+--- a/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java
++++ b/src/main/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloader.java
+@@ -18,21 +18,30 @@ import com.google.common.base.Preconditions;
+ import com.google.common.collect.ImmutableList;
+ import com.google.devtools.build.lib.bugreport.BugReporter;
+ import com.google.devtools.build.lib.cmdline.Label;
++import com.google.devtools.build.lib.cmdline.PackageIdentifier;
+ import com.google.devtools.build.lib.events.ExtendedEventHandler;
++import com.google.devtools.build.lib.packages.DependencyFilter;
++import com.google.devtools.build.lib.packages.LabelVisitationUtils;
++import com.google.devtools.build.lib.packages.Target;
+ import com.google.devtools.build.lib.query2.engine.QueryException;
+ import com.google.devtools.build.lib.query2.engine.QueryExpression;
+ import com.google.devtools.build.lib.server.FailureDetails;
+ import com.google.devtools.build.lib.skyframe.DetailedException;
++import com.google.devtools.build.lib.skyframe.PackageValue;
+ import com.google.devtools.build.lib.skyframe.TransitiveTargetKey;
+ import com.google.devtools.build.lib.skyframe.TransitiveTargetValue;
++import com.google.devtools.build.skyframe.CyclesReporter;
+ import com.google.devtools.build.skyframe.ErrorInfo;
+ import com.google.devtools.build.skyframe.EvaluationContext;
+ import com.google.devtools.build.skyframe.EvaluationResult;
+ import com.google.devtools.build.skyframe.MemoizingEvaluator;
++import com.google.devtools.build.skyframe.NodeEntry;
+ import com.google.devtools.build.skyframe.SkyKey;
+ import com.google.devtools.build.skyframe.SkyValue;
+ import java.util.ArrayList;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Set;
+ import java.util.function.Supplier;
+ import javax.annotation.Nullable;
+ 
+@@ -44,14 +53,17 @@ import javax.annotation.Nullable;
+ public class QueryTransitivePackagePreloader {
+   private final Supplier<MemoizingEvaluator> memoizingEvaluatorSupplier;
+   private final Supplier<EvaluationContext.Builder> evaluationContextBuilderSupplier;
++  private final Supplier<CyclesReporter> cyclesReporterSupplier;
+   private final BugReporter bugReporter;
+ 
+   public QueryTransitivePackagePreloader(
+       Supplier<MemoizingEvaluator> memoizingEvaluatorSupplier,
+       Supplier<EvaluationContext.Builder> evaluationContextBuilderSupplier,
++      Supplier<CyclesReporter> cyclesReporterSupplier,
+       BugReporter bugReporter) {
+     this.memoizingEvaluatorSupplier = memoizingEvaluatorSupplier;
+     this.evaluationContextBuilderSupplier = evaluationContextBuilderSupplier;
++    this.cyclesReporterSupplier = cyclesReporterSupplier;
+     this.bugReporter = bugReporter;
+   }
+ 
+@@ -169,7 +181,111 @@ public class QueryTransitivePackagePreloader {
+       // keep-going must have completed every in-flight node if there was no catastrophe.
+       return;
+     }
++    deleteIncompleteNodes(evaluationContext);
++  }
++
++  /**
++   * Loads the packages of all targets that are at most {@code maxDepth} edges away from {@code
++   * targets}, all packages of the same depth in parallel. Leaves out dependencies that come from
++   * aspects. Packages with errors don't fail the preloading, only later requests for them.
++   */
++  public void preloadTargetsUpToDepth(
++      ExtendedEventHandler eventHandler,
++      Iterable<Target> targets,
++      int maxDepth,
++      DependencyFilter edgeFilter,
++      int parallelThreads)
++      throws InterruptedException {
++    MemoizingEvaluator evaluator = memoizingEvaluatorSupplier.get();
++    Set<Label> seenLabels = new HashSet<>();
++    Set<PackageIdentifier> seenPackages = new HashSet<>();
++    List<Target> level = new ArrayList<>();
++    for (Target target : targets) {
++      seenLabels.add(target.getLabel());
++      level.add(target);
++    }
++
++    for (int depth = 1; depth <= maxDepth && !level.isEmpty(); depth++) {
++      List<Label> deps = new ArrayList<>();
++      for (Target target : level) {
++        LabelVisitationUtils.visitTarget(
++            target,
++            edgeFilter,
++            (from, attribute, to) -> {
++              if (seenLabels.add(to)) {
++                deps.add(to);
++              }
++            });
++      }
++
++      List<PackageIdentifier> packagesToLoad = new ArrayList<>();
++      for (Label dep : deps) {
++        PackageIdentifier packageId = dep.getPackageIdentifier();
++        if (seenPackages.add(packageId) && !isDone(evaluator, packageId)) {
++          packagesToLoad.add(packageId);
++        }
++      }
++      if (!packagesToLoad.isEmpty()
++          && !loadPackages(evaluator, eventHandler, packagesToLoad, parallelThreads)) {
++        return;
++      }
++
++      level.clear();
++      if (depth < maxDepth) {
++        for (Label dep : deps) {
++          var packageValue = (PackageValue) evaluator.getExistingValue(dep.getPackageIdentifier());
++          Target target =
++              packageValue == null
++                  ? null
++                  : packageValue.getPackage().getTargetOrNull(dep.getName());
++          if (target != null) {
++            level.add(target);
++          }
++        }
++      }
++    }
++  }
++
++  private static boolean isDone(MemoizingEvaluator evaluator, SkyKey key)
++      throws InterruptedException {
++    NodeEntry entry = evaluator.getExistingEntryAtCurrentlyEvaluatingVersion(key);
++    return entry != null && entry.isDone();
++  }
++
++  /** Returns false if the evaluation was aborted by a catastrophe. */
++  private boolean loadPackages(
++      MemoizingEvaluator evaluator,
++      ExtendedEventHandler eventHandler,
++      List<PackageIdentifier> packageIds,
++      int parallelThreads)
++      throws InterruptedException {
++    EvaluationContext evaluationContext =
++        evaluationContextBuilderSupplier
++            .get()
++            // Bounded queries report all errors in range, even with --nokeep_going.
++            .setKeepGoing(true)
++            .setParallelism(parallelThreads)
++            .setEventHandler(eventHandler)
++            .build();
++    EvaluationResult<PackageValue> result = evaluator.evaluate(packageIds, evaluationContext);
++    if (result.getCatastrophe() != null) {
++      deleteIncompleteNodes(evaluationContext);
++      return false;
++    }
++    // Once a package is in the graph, requesting it no longer reports the cycle it depends on.
++    result
++        .errorMap()
++        .forEach(
++            (key, error) -> {
++              if (!error.getCycleInfo().isEmpty()) {
++                cyclesReporterSupplier.get().reportCycles(error.getCycleInfo(), key, eventHandler);
++              }
++            });
++    return true;
++  }
+ 
++  private void deleteIncompleteNodes(EvaluationContext evaluationContext)
++      throws InterruptedException {
+     // At the beginning of every Skyframe evaluation, the evaluator first deletes nodes that were
+     // incomplete in the previous evaluation. The query may do later Skyframe evaluations (possibly
+     // because this pre-evaluation failed!), so we prevent the first such evaluation from doing
+diff --git a/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java b/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java
+index 2ccc7f03a20..6f0617b5592 100644
+--- a/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java
++++ b/src/main/java/com/google/devtools/build/lib/query2/query/BlazeQueryEnvironment.java
+@@ -75,7 +75,6 @@ import javax.annotation.Nullable;
+  * only once!
+  */
+ public class BlazeQueryEnvironment extends AbstractBlazeQueryEnvironment<Target> {
+-  private static final int MAX_DEPTH_FULL_SCAN_LIMIT = 20;
+   private final Map<String, Collection<Target>> resolvedTargetPatterns = new HashMap<>();
+   private final TargetPatternPreloader targetPatternPreloader;
+   private final TargetPattern.Parser targetParser;
+@@ -126,7 +125,8 @@ public class BlazeQueryEnvironment extends AbstractBlazeQueryEnvironment<Target>
+     this.cachingPackageLocator = cachingPackageLocator;
+     this.errorObserver = new ErrorPrintingTargetEdgeErrorObserver(this.eventHandler);
+     this.loadingPhaseThreads = loadingPhaseThreads;
+-    this.labelVisitor = new LabelVisitor(targetProvider, dependencyFilter);
++    this.labelVisitor =
++        new LabelVisitor(queryTransitivePackagePreloader, targetProvider, dependencyFilter);
+   }
+ 
+   @Override
+@@ -409,7 +409,7 @@ public class BlazeQueryEnvironment extends AbstractBlazeQueryEnvironment<Target>
+   private void preloadTransitiveClosure(
+       ThreadSafeMutableSet<Target> targets, OptionalInt maxDepth, QueryExpression callerForError)
+       throws InterruptedException, QueryException {
+-    if (QueryEnvironment.shouldVisit(maxDepth, MAX_DEPTH_FULL_SCAN_LIMIT)
++    if (QueryEnvironment.shouldVisit(maxDepth, LabelVisitor.MAX_DEPTH_FULL_SCAN_LIMIT)
+         && queryTransitivePackagePreloader != null) {
+       // Only do the full visitation if "maxDepth" is large enough. Otherwise, the benefits of
+       // preloading will be outweighed by the cost of doing more work than necessary.
+diff --git a/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java b/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java
+index 5c4d13428e8..356a3e05f19 100644
+--- a/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java
++++ b/src/main/java/com/google/devtools/build/lib/query2/query/GraphlessBlazeQueryEnvironment.java
+@@ -79,7 +79,6 @@ import javax.annotation.Nullable;
+  */
+ public class GraphlessBlazeQueryEnvironment extends AbstractBlazeQueryEnvironment<Target>
+     implements CustomFunctionQueryEnvironment<Target> {
+-  private static final int MAX_DEPTH_FULL_SCAN_LIMIT = 20;
+   private final Map<String, Collection<Target>> resolvedTargetPatterns = new HashMap<>();
+   private final TargetPatternPreloader targetPatternPreloader;
+   private final TargetPattern.Parser mainRepoTargetParser;
+@@ -129,7 +128,8 @@ public class GraphlessBlazeQueryEnvironment extends AbstractBlazeQueryEnvironmen
+     this.cachingPackageLocator = cachingPackageLocator;
+     this.errorObserver = new ErrorPrintingTargetEdgeErrorObserver(this.eventHandler);
+     this.loadingPhaseThreads = loadingPhaseThreads;
+-    this.labelVisitor = new LabelVisitor(targetProvider, dependencyFilter);
++    this.labelVisitor =
++        new LabelVisitor(queryTransitivePackagePreloader, targetProvider, dependencyFilter);
+   }
+ 
+   @Override
+@@ -248,7 +248,7 @@ public class GraphlessBlazeQueryEnvironment extends AbstractBlazeQueryEnvironmen
+     }
+     Set<Target> result = Sets.newConcurrentHashSet();
+     try (SilentCloseable closeable = Profiler.instance().profile("syncUncached")) {
+-      new LabelVisitor(targetProvider, dependencyFilter)
++      new LabelVisitor(queryTransitivePackagePreloader, targetProvider, dependencyFilter)
+           .syncUncached(
+               eventHandler,
+               from,
+@@ -450,7 +450,7 @@ public class GraphlessBlazeQueryEnvironment extends AbstractBlazeQueryEnvironmen
+   private void preloadTransitiveClosure(
+       Iterable<Target> targets, OptionalInt maxDepth, QueryExpression callerForError)
+       throws InterruptedException, QueryException {
+-    if (QueryEnvironment.shouldVisit(maxDepth, MAX_DEPTH_FULL_SCAN_LIMIT)
++    if (QueryEnvironment.shouldVisit(maxDepth, LabelVisitor.MAX_DEPTH_FULL_SCAN_LIMIT)
+         && queryTransitivePackagePreloader != null) {
+       // Only do the full visitation if "maxDepth" is large enough. Otherwise, the benefits of
+       // preloading will be outweighed by the cost of doing more work than necessary.
+diff --git a/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java b/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java
+index 0f6ca1bcf4f..ace8bd9e107 100644
+--- a/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java
++++ b/src/main/java/com/google/devtools/build/lib/query2/query/LabelVisitor.java
+@@ -36,6 +36,7 @@ import com.google.devtools.build.lib.packages.Rule;
+ import com.google.devtools.build.lib.packages.Target;
+ import com.google.devtools.build.lib.pkgcache.TargetEdgeObserver;
+ import com.google.devtools.build.lib.pkgcache.TargetProvider;
++import com.google.devtools.build.lib.query2.common.QueryTransitivePackagePreloader;
+ import com.google.devtools.build.lib.query2.engine.QueryEnvironment;
+ import java.util.OptionalInt;
+ import java.util.Set;
+@@ -43,6 +44,7 @@ import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.ConcurrentMap;
+ import java.util.concurrent.ExecutorService;
+ import java.util.concurrent.Executors;
++import javax.annotation.Nullable;
+ 
+ /**
+  * Visit the transitive closure of a label. Primarily used to "fault in" packages to the
+@@ -69,6 +71,9 @@ import java.util.concurrent.Executors;
+  * methods have completed.
+  */
+ final class LabelVisitor {
++  /** From this depth on, callers preload the full transitive closure instead of each level. */
++  static final int MAX_DEPTH_FULL_SCAN_LIMIT = 20;
++
+   private static final VisitationAttributes NONE =
+       new VisitationAttributes(ImmutableSet.of(), OptionalInt.of(0));
+ 
+@@ -142,6 +147,7 @@ final class LabelVisitor {
+    * terminates or that the label parsing terminates if the package that is
+    * being loaded was specified on the command line.
+    */
++  @Nullable private final QueryTransitivePackagePreloader packagePreloader;
+   private final TargetProvider targetProvider;
+   private final DependencyFilter edgeFilter;
+   private final ConcurrentMap<Label, Integer> visitedTargets = new ConcurrentHashMap<>();
+@@ -154,10 +160,15 @@ final class LabelVisitor {
+   /**
+    * Construct a LabelVisitor.
+    *
++   * @param packagePreloader loads packages in parallel before a bounded visitation, if present
+    * @param targetProvider how to resolve labels to targets
+    * @param edgeFilter which edges may be traversed
+    */
+-  public LabelVisitor(TargetProvider targetProvider, DependencyFilter edgeFilter) {
++  public LabelVisitor(
++      @Nullable QueryTransitivePackagePreloader packagePreloader,
++      TargetProvider targetProvider,
++      DependencyFilter edgeFilter) {
++    this.packagePreloader = packagePreloader;
+     this.targetProvider = targetProvider;
+     this.lastVisitation = NONE;
+     this.edgeFilter = edgeFilter;
+@@ -207,6 +218,12 @@ final class LabelVisitor {
+       throws InterruptedException {
+     visitedTargets.clear();
+ 
++    if (packagePreloader != null
++        && !QueryEnvironment.shouldVisit(maxDepth, MAX_DEPTH_FULL_SCAN_LIMIT)) {
++      packagePreloader.preloadTargetsUpToDepth(
++          eventHandler, targetsToVisit, maxDepth.getAsInt(), edgeFilter, parallelThreads);
++    }
++
+     Visitor visitor = new Visitor(eventHandler, keepGoing, parallelThreads, maxDepth, observer);
+ 
+     Throwable uncaught = null;
+diff --git a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
+index 57b01686807..ac5a65388a6 100644
+--- a/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
++++ b/src/main/java/com/google/devtools/build/lib/skyframe/SkyframeExecutor.java
+@@ -765,7 +765,10 @@ public abstract class SkyframeExecutor implements WalkableGraphFactory {
+     this.workspaceStatusActionFactory = workspaceStatusActionFactory;
+     this.queryTransitivePackagePreloader =
+         new QueryTransitivePackagePreloader(
+-            () -> memoizingEvaluator, this::newEvaluationContextBuilder, bugReporter);
++            () -> memoizingEvaluator,
++            this::newEvaluationContextBuilder,
++            () -> cyclesReporter,
++            bugReporter);
+     this.packageManager =
+         new SkyframePackageManager(
+             new SkyframePackageLoader(),
+diff --git a/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java b/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java
+index dc0cfb2f369..a85385345ef 100644
+--- a/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java
++++ b/src/test/java/com/google/devtools/build/lib/buildtool/QueryIntegrationTest.java
+@@ -1214,6 +1214,101 @@ public class QueryIntegrationTest extends BuildIntegrationTestCase {
+     assertDoesNotContainEvent("deppackage");
+   }
+ 
++  @Test
++  public void depthBoundedDeps_loadsPackagesOfSameDepthInParallel(
++      @TestParameter boolean orderResults) throws Exception {
++    write("foo/BUILD", "filegroup(name = 'foo', srcs = ['//a', '//b'])");
++    Path a = write("a/BUILD", "filegroup(name = 'a')").getParentDirectory();
++    Path b = write("b/BUILD", "filegroup(name = 'b')").getParentDirectory();
++    CountDownLatch aRequested = new CountDownLatch(1);
++    CountDownLatch bRequested = new CountDownLatch(1);
++    fs.watchedPaths.put(
++        a.asFragment(),
++        () -> {
++          aRequested.countDown();
++          TrackingAwaiter.INSTANCE.awaitLatchAndTrackExceptions(bRequested, "b not requested");
++        });
++    fs.watchedPaths.put(
++        b.asFragment(),
++        () -> {
++          bRequested.countDown();
++          TrackingAwaiter.INSTANCE.awaitLatchAndTrackExceptions(aRequested, "a not requested");
++        });
++
++    QueryOutput result =
++        getQueryResult("deps(//foo, 1)", orderOutput(orderResults), "--loading_phase_threads=4");
++
++    TrackingAwaiter.INSTANCE.assertNoErrors();
++    assertSuccessfulExitCode(result);
++    assertQueryOutputContains(result, "//foo:foo", "//a:a", "//b:b");
++  }
++
++  @Test
++  public void depthBoundedDeps_doesNotLoadPackagesPastBound(@TestParameter boolean orderResults)
++      throws Exception {
++    write("foo/BUILD", "filegroup(name = 'foo', srcs = ['//a'])");
++    write("a/BUILD", "filegroup(name = 'a', srcs = ['//b'])");
++    write("b/BUILD", "filegroup(name = 'b', srcs = ['//c'])");
++    Path c = write("c/BUILD", "filegroup(name = 'c')").getParentDirectory();
++    AtomicInteger requests = new AtomicInteger();
++    fs.watchedPaths.put(c.asFragment(), requests::incrementAndGet);
++
++    QueryOutput result = getQueryResult("deps(//foo, 2)", orderOutput(orderResults));
++
++    assertSuccessfulExitCode(result);
++    assertQueryOutputContains(result, "//foo:foo", "//a:a", "//b:b");
++    assertQueryOutputDoesNotContain(result, "//c");
++    assertThat(requests.get()).isEqualTo(0);
++  }
++
++  @Test
++  public void depthBoundedDeps_reportsAllErrors(
++      @TestParameter boolean orderResults, @TestParameter boolean keepGoing) throws Exception {
++    write(
++        "foo/BUILD",
++        "filegroup(name = 'foo', srcs = ['//missing1', '//missing2', '//cycle', '//good'])");
++    write("cycle/BUILD", "load('//cycle:a.bzl', 'a')", "filegroup(name = 'cycle')");
++    write("cycle/a.bzl", "load('//cycle:b.bzl', 'b')", "a = b");
++    write("cycle/b.bzl", "load('//cycle:a.bzl', 'a')", "b = a");
++    write("good/BUILD", "filegroup(name = 'good')");
++
++    QueryOutput result =
++        getQueryResult(
++            "deps(//foo, 1)",
++            orderOutput(orderResults),
++            keepGoing ? "--keep_going" : "--nokeep_going");
++
++    assertExitCode(
++        result, keepGoing ? ExitCode.PARTIAL_ANALYSIS_FAILURE : ExitCode.ANALYSIS_FAILURE);
++    assertContainsEvent("no such package 'missing1'");
++    assertContainsEvent("no such package 'missing2'");
++    assertThat(
++            Iterables.filter(
++                events.errors(),
++                event -> event.getMessage().contains("cycle detected in extension files")))
++        .hasSize(1);
++    if (keepGoing) {
++      assertQueryOutputContains(result, "//foo:foo", "//good:good");
++    }
++  }
++
++  @Test
++  public void samePkgDirectRdeps_doesNotLoadOtherPackages() throws Exception {
++    write("foo/BUILD", "filegroup(name = 'foo', srcs = ['//a'])");
++    Path a = write("a/BUILD", "filegroup(name = 'a')").getParentDirectory();
++    AtomicInteger requests = new AtomicInteger();
++    fs.watchedPaths.put(a.asFragment(), requests::incrementAndGet);
++
++    QueryOutput result = getQueryResult("same_pkg_direct_rdeps(//foo)", orderOutput(false));
++
++    assertSuccessfulExitCode(result);
++    assertThat(requests.get()).isEqualTo(0);
++  }
++
++  private static String orderOutput(boolean orderResults) {
++    return orderResults ? "--order_output=auto" : "--order_output=no";
++  }
++
+   // Regression test for b/454393488.
+   @Test
+   public void crossPackageWithValidOutputFile() throws Exception {
+diff --git a/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java b/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java
+index 4de61df02c9..8d6e41232f7 100644
+--- a/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java
++++ b/src/test/java/com/google/devtools/build/lib/query2/common/QueryTransitivePackagePreloaderTest.java
+@@ -34,6 +34,7 @@ import com.google.devtools.build.lib.skyframe.DetailedException;
+ import com.google.devtools.build.lib.skyframe.TransitiveTargetKey;
+ import com.google.devtools.build.lib.util.DetailedExitCode;
+ import com.google.devtools.build.skyframe.CycleInfo;
++import com.google.devtools.build.skyframe.CyclesReporter;
+ import com.google.devtools.build.skyframe.ErrorInfo;
+ import com.google.devtools.build.skyframe.EvaluationContext;
+ import com.google.devtools.build.skyframe.EvaluationResult;
+@@ -83,7 +84,7 @@ public class QueryTransitivePackagePreloaderTest {
+ 
+   private final QueryTransitivePackagePreloader underTest =
+       new QueryTransitivePackagePreloader(
+-          () -> memoizingEvaluator, () -> contextBuilder, bugReporter);
++          () -> memoizingEvaluator, () -> contextBuilder, CyclesReporter::new, bugReporter);
+   private AutoCloseable closeable;
+ 
+   @Before
