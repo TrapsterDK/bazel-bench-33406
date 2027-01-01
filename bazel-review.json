@@ -1,51 +1,16 @@
 [
- {
-  "name": "regex groups, micro benchmark with many literals and generated patterns, linux",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-micro",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "regex groups, callers, ubuntu-24.04",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-callers",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "regex groups, callers, macos-15",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-callers",
-  "os": "macos-15"
- },
- {
-  "name": "regex groups, callers, windows-2022",
-  "repo": "bazelbuild/bazel",
-  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
-  "script": "regex-groups-callers",
-  "os": "windows-2022"
- },
- {
-  "name": "regex groups, builds without the bytes, linux",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-integration",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "regex groups, fuzz test, linux",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-fuzz",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "regex groups, whole builds, linux",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "perf-regex-groups",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_ruby 496 runpath test, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-runpath-macos",
+    "os": "macos-15"
+  },
+  {
+    "name": "rules_ruby 496 runpath test, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-runpath-macos",
+    "os": "ubuntu-24.04"
+  }
 ]

@@ -1,0 +1,21 @@
+diff --git a/examples/gem/spec/runpath_test.rb b/examples/gem/spec/runpath_test.rb
+index 500e3eba..6d152884 100644
+--- a/examples/gem/spec/runpath_test.rb
++++ b/examples/gem/spec/runpath_test.rb
+@@ -10,10 +10,14 @@ require 'tmpdir'
+ 
+ script = File.expand_path(ARGV.fetch(0))
+ 
+-# Ruby has no RPATHFLAG on macOS, so this sets one.
++# Ruby has no RPATHFLAG on macOS, so this sets one. Both flags become one format string, and `%s`,
++# the LIBPATHFLAG there, cannot be mixed with `%1$-s`.
+ EXTCONF = <<~'RUBY'
+   require 'mkmf'
+-  RPATHFLAG.replace(' -Wl,-rpath,%1$-s') if RPATHFLAG.empty?
++  if RPATHFLAG.empty?
++    LIBPATHFLAG.replace(' -L%1$-s')
++    RPATHFLAG.replace(' -Wl,-rpath,%1$-s')
++  end
+   dir_config('foo')
+   dir_config('ruby-copy')
+   abort 'foo was not found' unless have_library('foo', 'foo')
