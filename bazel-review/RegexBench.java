@@ -38,7 +38,27 @@ public class RegexBench {
       new Kind("wildcard-names-x100", ".*(?:" + each(100, "Mnemonic%d") + ")", RegexBench::path),
       new Kind("wildcard-short-bin-x500", ".*/bin/(?:" + each(500, "services/team%d/.*") + ")", RegexBench::path),
       new Kind("file-names-x3", ".*/(coverage\\.dat|test\\.xml|report\\.json)", RegexBench::path),
-      new Kind("issue-32287-test-outputs", ".*(((synced_folder_failure|model_configuration_markers|personal_api_keys)_browser_test|run_admin_panel_e2e)/test.outputs(/.*)?|build/vulnerability/repository_report[.](grype[.]json|summary(/.*)?))", i -> path(i).replaceAll("shard_.*", "test_" + i + "/test.outputs/outputs.zip")));
+      new Kind("issue-32287-test-outputs", ".*(((synced_folder_failure|model_configuration_markers|personal_api_keys)_browser_test|run_admin_panel_e2e)/test.outputs(/.*)?|build/vulnerability/repository_report[.](grype[.]json|summary(/.*)?))", i -> path(i).replaceAll("shard_.*", "test_" + i + "/test.outputs/outputs.zip")),
+      new Kind("extensions-x4", ".*\\.(pb|xml|dat|json)", RegexBench::path),
+      new Kind("bin-dirs-x10", ".*/bin/(?:" + each(10, "pkg%d/gen") + ")/.*", RegexBench::path),
+      new Kind("names-x26", ".*/(?:" + IntStream.range(0, 26).mapToObj(i -> (char) ('a' + i) + "_name").collect(Collectors.joining("|")) + ")/.*", RegexBench::path),
+      new Kind("extensions-x50", ".*[.](" + each(50, "ext%d") + ")", RegexBench::path),
+      new Kind("mixed-x10", "(.*\\.dat|" + each(10, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("mixed-x30", "(.*\\.dat|" + each(30, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("mixed-x60", "(.*\\.dat|" + each(60, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("bin-dirs-x30", ".*/bin/(?:" + each(30, "pkg%d/gen") + ")/.*", RegexBench::path),
+      new Kind("bin-dirs-x60", ".*/bin/(?:" + each(60, "pkg%d/gen") + ")/.*", RegexBench::path));
+
+  /** Patterns with a given number of literals, for which the regex engine is fast. */
+  static Kind sweep(String name, int count) {
+    String regex = switch (name) {
+      case "mixed" -> "(.*\\.data|" + each(count - 1, "services/team%d/.*") + ")";
+      case "bin-dirs" -> ".*/bin/(?:" + each(count, "package%d/gen") + ")/.*";
+      case "extensions" -> ".*\\.(" + each(count, "ext%d") + ")";
+      default -> throw new IllegalArgumentException(name);
+    };
+    return new Kind(name + "-n" + count, regex, RegexBench::path);
+  }
 
   /**
    * Regexes with other syntax, as a Bazel server has used before. Without them, a side whose
@@ -56,7 +76,7 @@ public class RegexBench {
         matcher.reset().find();
       }
     }
-    Kind kind = KINDS.get(Integer.parseInt(args[0]));
+    Kind kind = args.length == 1 ? KINDS.get(Integer.parseInt(args[0])) : sweep(args[0], Integer.parseInt(args[1]));
     String[] strings = IntStream.range(0, 100_000).mapToObj(kind.string).toArray(String[]::new);
     Collections.shuffle(Arrays.asList(strings), new Random(1));
     Predicate<String> matcher =
