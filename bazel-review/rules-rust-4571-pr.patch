@@ -1,0 +1,77 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+index d2146e2b5..0cf6d64a2 100644
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -15,8 +15,8 @@ bazel_dep(name = "platforms", version = "1.1.0")
+ 
+ # `apple_support` must come before `rules_cc` so its Xcode C++ toolchain is
+ # registered first and wins on macOS.
+-bazel_dep(name = "apple_support", version = "1.24.1")
+-bazel_dep(name = "rules_cc", version = "0.2.9")
++bazel_dep(name = "apple_support", version = "2.9.1")
++bazel_dep(name = "rules_cc", version = "0.2.28")
+ bazel_dep(name = "package_metadata", version = "0.0.15")
+ bazel_dep(name = "rules_shell", version = "0.6.1")
+ 
+diff --git a/docs/BUILD.bazel b/docs/BUILD.bazel
+index d2291274d..f59f36446 100644
+--- a/docs/BUILD.bazel
++++ b/docs/BUILD.bazel
+@@ -319,7 +319,11 @@ bzl_library(
+     ],
+     deps = [
+         "@com_google_protobuf//bazel:cc_proto_library_bzl",
+-        "@rules_cc//cc/common",
++        "@rules_cc//cc/common:cc_common",
++        "@rules_cc//cc/common:cc_helper",
++        "@rules_cc//cc/common:cc_info",
++        "@rules_cc//cc/common:cc_shared_library_hint_info",
++        "@rules_cc//cc/common:debug_package_info",
+         "@rules_cc//cc/toolchains:toolchain_rules",
+         "@rules_rust_bindgen//:bzl_lib",
+     ],
+diff --git a/rust/private/BUILD.bazel b/rust/private/BUILD.bazel
+index 2fa91fb52..407e32637 100644
+--- a/rust/private/BUILD.bazel
++++ b/rust/private/BUILD.bazel
+@@ -21,8 +21,12 @@ bzl_library(
+     name = "rules_cc_bzl_lib",
+     srcs = ["@rules_cc//cc:bzl_srcs"],
+     deps = [
+-        "@rules_cc//cc/common",
+-        "@rules_cc//cc/common:cc_debug_helper_bzl",
++        "@rules_cc//cc/common:cc_common",
++        "@rules_cc//cc/common:cc_debug_helper",
++        "@rules_cc//cc/common:cc_helper",
++        "@rules_cc//cc/common:cc_info",
++        "@rules_cc//cc/common:cc_shared_library_hint_info",
++        "@rules_cc//cc/common:debug_package_info",
+     ],
+ )
+ 
+diff --git a/rust/private/rustc.bzl b/rust/private/rustc.bzl
+index 771320174..4ff60f92e 100644
+--- a/rust/private/rustc.bzl
++++ b/rust/private/rustc.bzl
+@@ -14,6 +14,7 @@
+ 
+ """Functionality for constructing actions that invoke the Rust compiler"""
+ 
++load("@bazel_features//:features.bzl", "bazel_features")
+ load("@bazel_skylib//lib:paths.bzl", "paths")
+ load("@bazel_skylib//rules:common_settings.bzl", "BuildSettingInfo")
+ load(
+@@ -2945,7 +2946,12 @@ def _establish_debug_package_info(
+         feature_configuration,
+         ctx.fragments.cpp,
+     )
+-    debug_package_kwargs = {"dwo_files": dwo_files} if dwo_files != None else {}
++
++    # Only the Starlark DebugPackageInfo from rules_cc has `dwo_files`. Before
++    # Bazel 9 `@rules_cc//cc/common:debug_package_info.bzl` is the native
++    # provider, which rejects it, even when a newer rules_cc returns a depset
++    # from create_debug_packager_actions.
++    debug_package_kwargs = {"dwo_files": dwo_files} if dwo_files != None and bazel_features.cc.cc_common_is_in_rules_cc else {}
+ 
+     return [
+         DebugPackageInfo(
