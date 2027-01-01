@@ -1,30 +1,4 @@
 [
-  {
-    "name": "gazelle 2608 WORKSPACE repositories, ubuntu-24.04",
-    "repo": "bazel-contrib/bazel-gazelle",
-    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-    "script": "gazelle-2608-workspace",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "gazelle 2608 tests, ubuntu-24.04",
-    "repo": "bazel-contrib/bazel-gazelle",
-    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-    "script": "gazelle-2608-tests",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "gazelle 2608 tests, macos-15",
-    "repo": "bazel-contrib/bazel-gazelle",
-    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-    "script": "gazelle-2608-tests",
-    "os": "macos-15"
-  },
-  {
-    "name": "gazelle 2608 tests, windows-2022",
-    "repo": "bazel-contrib/bazel-gazelle",
-    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-    "script": "gazelle-2608-tests",
-    "os": "windows-2022"
-  }
+ {"name": "rules_haskell cost of the ghc-pkg inputs in 12 pairs, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-cost", "os": "ubuntu-24.04"},
+ {"name": "rules_haskell cost of the ghc-pkg inputs in 12 pairs, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-cost", "os": "macos-15"}
 ]
