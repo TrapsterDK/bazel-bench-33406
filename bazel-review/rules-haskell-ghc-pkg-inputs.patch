@@ -1,5 +1,21 @@
+diff --git a/haskell/ghc_bindist.bzl b/haskell/ghc_bindist.bzl
+index 52943a62..9a8b78c9 100644
+--- a/haskell/ghc_bindist.bzl
++++ b/haskell/ghc_bindist.bzl
+@@ -269,8 +269,9 @@ rm -f
+             ))
+             execute_or_fail_loudly(ctx, [paths.join(".", unpack_dir, "patch_bins")])
+ 
+-    # As the patches may touch the package DB we regenerate the cache.
+-    if len(ctx.attr.patches) > 0:
++    # As the patches may touch the package DB, and we edit it on Windows, we
++    # regenerate the cache.
++    if len(ctx.attr.patches) > 0 or os == "windows":
+         execute_or_fail_loudly(ctx, ["./bin/ghc-pkg", "recache"])
+ 
+     libdir = "lib"
 diff --git a/haskell/toolchain.bzl b/haskell/toolchain.bzl
-index 2e10f828..10e69a66 100644
+index 2e10f828..9e691047 100644
 --- a/haskell/toolchain.bzl
 +++ b/haskell/toolchain.bzl
 @@ -166,7 +166,6 @@ default_tools_config = struct(
@@ -10,13 +26,13 @@ index 2e10f828..10e69a66 100644
  
      # for cross compiling we will pass ghc a cross compiling cc_toolchain,
      # and not one targeting the exec platform.
-@@ -405,11 +404,21 @@ def _haskell_toolchain_impl(ctx):
+@@ -405,11 +404,20 @@ def _haskell_toolchain_impl(ctx):
  
      # Get the versions of every prebuilt package.
      ghc_pkg = tools_struct_args["ghc_pkg"]
 +
-+    # ghc-pkg only needs these files of the libdir to register a package. The
-+    # rest is thousands of files, and every library has such an action.
++    # ghc-pkg only needs these files of the libdir. The rest is thousands of
++    # files, and every library has an action that runs it.
 +    tools_for_ghc_pkg = ctx.files.tools if ctx.attr.asterius_binaries else [
 +        file
 +        for file in libdir
@@ -28,12 +44,11 @@ index 2e10f828..10e69a66 100644
          inputs = [ghc_pkg],
          outputs = [pkgdb_file],
 -        tools = ctx.files.tools if ctx.attr.asterius_binaries else [],
-+        # The .conf files can be newer than package.cache, see ghc_bindist.bzl.
-+        tools = tools_for_ghc_pkg + [file for file in libdir if file.extension == "conf"],
++        tools = tools_for_ghc_pkg,
          mnemonic = "HaskellPackageDatabaseDump",
          command = "{ghc_pkg} dump --global > {output}".format(
              ghc_pkg = ghc_pkg.path,
-@@ -435,14 +444,14 @@ def _haskell_toolchain_impl(ctx):
+@@ -435,14 +443,14 @@ def _haskell_toolchain_impl(ctx):
              exec_cc_toolchain = ctx.attr._exec_cc_toolchain[cc_common.CcToolchainInfo],
              posix_toolchain = ctx.attr._exec_posix_toolchain[platform_common.ToolchainInfo],
              node_toolchain = ctx.attr._exec_nodejs_toolchain[platform_common.ToolchainInfo],
