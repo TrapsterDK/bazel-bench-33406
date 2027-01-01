@@ -1,9 +1,9 @@
 [
  {
-  "name": "rules_haskell darwin tool names with apple_support 2.14.0, macos-15",
+  "name": "rules_haskell darwin tool names, LLVM only, targets in a package, macos-15",
   "repo": "tweag/rules_haskell",
   "base": "4a7c826a71e62169504426aece2486c47363430b",
-  "script": "rules-haskell-darwin-tool-names",
+  "script": "rules-haskell-darwin-tool-names-llvm",
   "os": "macos-15"
  }
 ]
