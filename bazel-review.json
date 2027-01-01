@@ -1,16 +1,37 @@
 [
-  {
-    "name": "rules_ruby 496 runpath test, macos-15",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-runpath-macos",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_ruby 496 runpath test, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-runpath-macos",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "rules_haskell otool names of LLVM and Xcode, macos-15",
+  "repo": "tweag/rules_haskell",
+  "base": "4a7c826a71e62169504426aece2486c47363430b",
+  "script": "rules-haskell-darwin-tool-names",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_flutter runner constraint, macos-15",
+  "repo": "aran/rules_flutter",
+  "base": "e99212772fe6a17f3a2fcd7cd5c7f87871d77dc2",
+  "script": "rules-flutter-runner-compat",
+  "os": "macos-15"
+ },
+ {
+  "name": "rules_py machine paths in native sdists, macos-15",
+  "repo": "aspect-build/rules_py",
+  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
+  "script": "rules-py-native-sdist-paths",
+  "os": "macos-15"
+ },
+ {
+  "name": "apple_support layering check with another Xcode, macos-26",
+  "repo": "bazelbuild/apple_support",
+  "base": "ead99fb965b92f870d9b5186cfc9f0f33e80d55c",
+  "script": "apple-host-actions-compile",
+  "os": "macos-26"
+ },
+ {
+  "name": "rules_jest coverage dir, macos-15",
+  "repo": "aspect-build/rules_jest",
+  "base": "2cc7843ed2de946acdce01a08261dfc3992c7dc3",
+  "script": "jest-coverage-dir",
+  "os": "macos-15"
+ }
 ]
