@@ -1,5 +1,5 @@
 diff --git a/internal/go_repository.bzl b/internal/go_repository.bzl
-index 70ee715..debac77 100644
+index 70ee715..93e1820 100644
 --- a/internal/go_repository.bzl
 +++ b/internal/go_repository.bzl
 @@ -310,6 +310,7 @@ def _go_repository_impl(ctx):
@@ -26,8 +26,8 @@ index 70ee715..debac77 100644
 +    package_info_bzl = "@rules_license//rules:package_info.bzl"
 +    package_metadata_bzl = "@package_metadata//rules:package_metadata.bzl"
 +
-+    # Only Bzlmod puts "+" or "~" in repository names. Repositories declared in WORKSPACE keep
-+    # apparent names, since Bazel doesn't refetch them when a canonical name changes.
++    # Under Bzlmod, the name always has a "+" or "~". Without one, the repository is declared in
++    # WORKSPACE. Bazel doesn't refetch it when a canonical name changes, so keep apparent names.
 +    if "+" in repo_name or "~" in repo_name:
 +        package_info_bzl = Label(package_info_bzl)
 +        package_metadata_bzl = Label(package_metadata_bzl)
@@ -50,7 +50,7 @@ index 70ee715..debac77 100644
          package_url = repr(package_url),
          package_version = repr(package_version),
 diff --git a/internal/go_repository_test.go b/internal/go_repository_test.go
-index 00039b9..b9bd90a 100644
+index 00039b9..119d5ce 100644
 --- a/internal/go_repository_test.go
 +++ b/internal/go_repository_test.go
 @@ -405,6 +405,37 @@ func TestUnrelatedRepositoryDoesNotRefetch(t *testing.T) {
@@ -77,7 +77,7 @@ index 00039b9..b9bd90a 100644
 +			if err := os.WriteFile("MODULE.bazel", []byte(tc.moduleFile), 0o666); err != nil {
 +				t.Fatal(err)
 +			}
-+			out, err := bazel_testing.BazelOutput("query", "--enable_workspace", "--enable_bzlmod", "buildfiles(@errors_go_mod//_gazelle_generated:all)")
++			out, err := bazel_testing.BazelOutput("query", "--enable_workspace", "--enable_bzlmod", "--consistent_labels", "buildfiles(@errors_go_mod//_gazelle_generated:all)")
 +			if err != nil {
 +				t.Fatal(err)
 +			}

@@ -71,8 +71,8 @@ cp "$top/fix/internal/go_repository_test.go" "$top/pr/internal/"
 cd "$top/pr"
 code=0
 bazel test $opts --noenable_bzlmod --enable_workspace --test_output=all --test_arg=-test.v --test_filter="^$name\$" //internal:bazel_test > "$top/t.log" 2>&1 || code=$?
-[ $code = 3 ] && grep -q -- "--- FAIL: $name/module" "$top/t.log" || { tail -n 80 "$top/t.log"; fail "$name does not fail on the PR, exit code $code"; }
-echo "RESULT pr: $name fails"
+[ $code = 3 ] && grep -q -- "--- FAIL: $name/module" "$top/t.log" && grep -q -- "--- PASS: $name/workspace" "$top/t.log" || { tail -n 80 "$top/t.log"; fail "$name does not fail on the PR, exit code $code"; }
+echo "RESULT pr: $name/module fails, $name/workspace passes"
 bazel shutdown
 cd "$top/fix"
 bazel test $opts --noenable_bzlmod --enable_workspace --test_output=all --test_arg=-test.v //internal:bazel_test > "$top/t.log" 2>&1 || { tail -n 120 "$top/t.log"; fail "bazel_test fails with the fix"; }
