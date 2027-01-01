@@ -1,37 +1,6 @@
 [
-  {
-    "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-analyzer",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, tests, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-tests",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-2, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-thirdparty-2",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-3-lts, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-thirdparty-3-lts",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "rules_scala strict deps, thirdparty-3-new, ubuntu-24.04",
-    "repo": "bazel-contrib/rules_scala",
-    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
-    "script": "rules-scala-strict-deps-thirdparty-3-new",
-    "os": "ubuntu-24.04"
-  }
+ {"name": "prefetch cpu, benchmark, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-bench", "os": "ubuntu-24.04"},
+ {"name": "prefetch cpu, tests, linux", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-tests", "os": "ubuntu-24.04"},
+ {"name": "prefetch cpu, tests, windows", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-tests", "os": "windows-2022"},
+ {"name": "prefetch cpu, tests, macos", "repo": "bazelbuild/bazel", "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e", "script": "prefetch-cpu-tests", "os": "macos-15"}
 ]
