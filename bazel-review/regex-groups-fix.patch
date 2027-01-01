@@ -1,5 +1,5 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
-index 46d7c8420bb..bb6812ecb2f 100644
+index 46d7c8420bb..b3580167a89 100644
 --- a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 +++ b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 @@ -19,6 +19,7 @@ import static com.google.devtools.build.lib.util.StringEncoding.unicodeToInterna
@@ -10,7 +10,7 @@ index 46d7c8420bb..bb6812ecb2f 100644
  import java.util.function.Predicate;
  import java.util.regex.Matcher;
  import java.util.regex.Pattern;
-@@ -46,6 +47,16 @@ public final class RegexUtil {
+@@ -46,6 +47,19 @@ public final class RegexUtil {
    // to the end of the line and would thus swallow a "\\z" appended to the pattern.
    private static final Pattern MAY_ENABLE_COMMENTS = Pattern.compile("\\(\\?[a-zA-Z-]*x");
  
@@ -22,24 +22,31 @@ index 46d7c8420bb..bb6812ecb2f 100644
 +              + "|\\\\\\p{Punct}|[^\\\\\\[(])",
 +          Pattern.DOTALL);
 +
++  // Matches the start of a regex that begins with ".*" or ".+", possibly within groups.
++  private static final Pattern WILDCARD_PREFIX = Pattern.compile("(?:\\^|\\((?:\\?:)?)*+\\.[*+]");
++
 +  private static final ImmutableSet<String> NO_REQUIRED_LITERALS = ImmutableSet.of("");
 +
    /**
     * Returns a {@link Predicate} that matches the input string (in internal encoding according to
     * {@link com.google.devtools.build.lib.util.StringEncoding}) against the regex pattern with the
-@@ -76,7 +87,10 @@ public final class RegexUtil {
+@@ -76,7 +90,14 @@ public final class RegexUtil {
        // engine's optimization pass exploited below - it only applies when the first node is a
        // literal, not a group.
        // Unmatched \Q...\E sequences can have the same effect.
 -      return s -> regexPattern.matcher(internalToUnicode(s)).matches();
-+      //
-+      // Most strings usually don't match, so rule them out with a substring search if possible.
++      if (!WILDCARD_PREFIX.matcher(pattern).lookingAt()) {
++        // The regex engine usually rules out a string at its first characters.
++        return s -> regexPattern.matcher(internalToUnicode(s)).matches();
++      }
++      // The regex engine has to go through the whole string to rule it out. Most strings usually
++      // don't match, so rule them out with a substring search if possible.
 +      ImmutableList<String> literals = requiredLiterals(regexPattern).asList();
 +      return s -> containsAny(s, literals) && regexPattern.matcher(internalToUnicode(s)).matches();
      }
      // If the pattern matches a literal string, optimize to an equals call.
      if (LITERAL_PATTERN_WITH_DOT_UNESCAPED.matcher(pattern).matches()) {
-@@ -122,5 +136,78 @@ public final class RegexUtil {
+@@ -122,5 +143,78 @@ public final class RegexUtil {
      return s -> compiled.matcher(internalToUnicode(s)).find();
    }
  

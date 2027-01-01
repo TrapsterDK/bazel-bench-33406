@@ -1,0 +1,56 @@
+import com.google.devtools.build.lib.util.regex.RegexUtil;
+import java.lang.management.ManagementFactory;
+import java.util.*;
+import java.util.function.*;
+import java.util.regex.Pattern;
+import java.util.stream.*;
+
+/** Prints the CPU time per string for one kind of pattern, which no string matches. */
+public class RegexBench {
+  record Kind(String name, String regex, IntFunction<String> string) {}
+
+  /** 40% of the paths are below testlogs. */
+  static String path(int i) {
+    String dir = "/services/area" + i % 10 + "/component" + i % 200 + "/src/main/library/";
+    return i % 5 < 2
+        ? "bazel-out/k8-fastbuild/testlogs" + dir + "shard_" + i + "_of_100000/attempt_1.log"
+        : "bazel-out/k8-fastbuild/bin" + dir + "_objs/module_" + i + ".pic.o";
+  }
+
+  static String each(int count, String format) {
+    return IntStream.range(0, count).mapToObj(format::formatted).collect(Collectors.joining("|"));
+  }
+
+  static final List<Kind> KINDS = List.of(
+      new Kind("issue-32287", ".*(((synced_folder_failure|model_configuration_markers|personal_api_keys)_browser_test|run_admin_panel_e2e)/test.outputs(/.*)?|build/vulnerability/repository_report[.](grype[.]json|summary(/.*)?))", RegexBench::path),
+      new Kind("testlogs", ".*/testlogs/.*/(coverage\\.dat|test\\.[^/]*(/.*)?|test_attempts/.*)", RegexBench::path),
+      new Kind("suffixes", ".*-real-[^/]*(\\.pb|-request\\.json|-skips\\.txt)", RegexBench::path),
+      new Kind("teams-x20", "(?:" + each(20, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("bin-teams-x20", "bazel-out/[^/]*/bin/(?:" + each(20, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("mnemonics-x100", "(" + each(100, "Mnemonic%d") + ")", i -> "Javac" + i % 50),
+      new Kind("mnemonics-x100-on-paths", "(" + each(100, "Mnemonic%d") + ")", RegexBench::path),
+      new Kind("wildcard-in-group", "(.*/team[0-9]+/.*|.*\\.dat)", RegexBench::path));
+
+  public static void main(String[] args) {
+    Kind kind = KINDS.get(Integer.parseInt(args[0]));
+    String[] strings = IntStream.range(0, 100_000).mapToObj(kind.string).toArray(String[]::new);
+    Collections.shuffle(Arrays.asList(strings), new Random(1));
+    Predicate<String> matcher =
+        RegexUtil.asOptimizedMatchingPredicate(Pattern.compile(kind.regex, Pattern.DOTALL));
+    var threads = ManagementFactory.getThreadMXBean();
+    double[] ns = new double[9];
+    for (int i = -6; i < ns.length; i++) {
+      long start = threads.getCurrentThreadCpuTime();
+      for (String s : strings) {
+        if (matcher.test(s)) {
+          throw new AssertionError(s);
+        }
+      }
+      if (i >= 0) {
+        ns[i] = (threads.getCurrentThreadCpuTime() - start) / (double) strings.length;
+      }
+    }
+    Arrays.sort(ns);
+    System.out.printf("%s %.1f%n", kind.name, ns[4]);
+  }
+}
