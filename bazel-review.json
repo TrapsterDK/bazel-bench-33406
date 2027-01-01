@@ -1,5 +1,9 @@
 [
- {"name": "rules_haskell C flags when linking, drop-list, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "ubuntu-24.04"},
- {"name": "rules_haskell C flags when linking, drop-list, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "macos-15"},
- {"name": "rules_haskell C flags when linking, drop-list, windows", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "windows-2022"}
+ {
+  "name": "regex groups, patterns that could get slower, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
+  "script": "regex-groups-slower",
+  "os": "ubuntu-24.04"
+ }
 ]
