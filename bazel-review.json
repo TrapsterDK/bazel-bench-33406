@@ -1,6 +1,6 @@
 [
  {
-  "name": "regex groups, micro benchmark and generated patterns, linux",
+  "name": "regex groups, micro benchmark with many literals and generated patterns, linux",
   "repo": "bazelbuild/bazel",
   "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
   "script": "regex-groups-micro",

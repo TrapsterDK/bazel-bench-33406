@@ -37,7 +37,8 @@ public class RegexBench {
       new Kind("wildcard-teams-x100", ".*/(?:" + each(100, "team%d") + ")/.*", RegexBench::path),
       new Kind("wildcard-names-x100", ".*(?:" + each(100, "Mnemonic%d") + ")", RegexBench::path),
       new Kind("wildcard-short-bin-x500", ".*/bin/(?:" + each(500, "services/team%d/.*") + ")", RegexBench::path),
-      new Kind("file-names-x3", ".*/(coverage\\.dat|test\\.xml|report\\.json)", RegexBench::path));
+      new Kind("file-names-x3", ".*/(coverage\\.dat|test\\.xml|report\\.json)", RegexBench::path),
+      new Kind("issue-32287-test-outputs", ".*(((synced_folder_failure|model_configuration_markers|personal_api_keys)_browser_test|run_admin_panel_e2e)/test.outputs(/.*)?|build/vulnerability/repository_report[.](grype[.]json|summary(/.*)?))", i -> path(i).replaceAll("shard_.*", "test_" + i + "/test.outputs/outputs.zip")));
 
   /**
    * Regexes with other syntax, as a Bazel server has used before. Without them, a side whose

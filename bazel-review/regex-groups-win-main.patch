@@ -10,7 +10,7 @@ index 18ed28d301b..30b6f11716a 100644
      ],
  )
 diff --git a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
-index 623c8b78404..54d87e4cf90 100644
+index 623c8b78404..77ffb4d4339 100644
 --- a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 +++ b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 @@ -13,9 +13,13 @@
@@ -91,7 +91,7 @@ index 623c8b78404..54d87e4cf90 100644
      }
      // If the pattern matches a literal string, optimize to an equals call.
      if (LITERAL_PATTERN_WITH_DOT_UNESCAPED.matcher(pattern).matches()) {
-@@ -97,5 +139,99 @@ public final class RegexUtil {
+@@ -97,5 +139,101 @@ public final class RegexUtil {
      return s -> compiled.matcher(internalToUnicode(s)).find();
    }
  
@@ -179,14 +179,16 @@ index 623c8b78404..54d87e4cf90 100644
 +
 +  /**
 +   * Prefers long literals, which fewer strings contain, but also few of them, since each one is
-+   * searched for separately.
++   * searched for separately. The length counts more, as a string with a literal costs far more than
++   * a search.
 +   */
 +  private static ImmutableSet<String> better(ImmutableSet<String> a, ImmutableSet<String> b) {
-+    return minLength(b) * a.size() > minLength(a) * b.size() ? b : a;
++    return score(b) > score(a) ? b : a;
 +  }
 +
-+  private static int minLength(ImmutableSet<String> strings) {
-+    return strings.stream().mapToInt(String::length).min().getAsInt();
++  private static double score(ImmutableSet<String> literals) {
++    double minLength = literals.stream().mapToInt(String::length).min().getAsInt();
++    return minLength * minLength / literals.size();
 +  }
 +
    private RegexUtil() {}
