@@ -1,14 +1,13 @@
-# Checks that the C file which GHC compiles when it links a binary gets the C flags of the toolchain.
-# On Linux and macOS a wrapper refuses to compile a C file without -DFROM_TOOLCHAIN, a flag that the
-# Bazel C++ toolchain has. There it also links the same binary twice with each kind of C flags: both must be
-# equal and have no path of GHC's temporary directory, where a program with coverage writes .gcda files.
-# Only dbg differs, with and without the fix. On Linux it also links with the flags of hermetic-llvm, which turn
-# the default header directories off and name them again with -Xclang.
+# Checks that the C file which GHC compiles when it links a binary gets the C flags of the toolchain that name headers.
+# On Linux and macOS a wrapper refuses to compile a C file without an -isystem flag of the toolchain. There it also
+# links the same binary twice with each kind of C flags: both must be equal and have no path of GHC's temporary
+# directory, where a program with coverage writes .gcda files. Only dbg differs, with and without the fix.
+# Links that work without the fix must still work: strict warnings, ThinLTO with CFI and -fno-pie with dynamic linking.
 set -eu
 wrapper_patch=$(realpath ../bench/bazel-review/rules-haskell-coverage-wrapper-bash-3.patch)
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-link-compiler-flags
-new_test=//tests/binary-simple:link-compiler-flags-test
+new_test=//tests/link-compiler-flags:link-compiler-flags-test
 mkdir tests/link_twice
 cat > tests/link_twice/BUILD.bazel <<'BUILD'
 load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
@@ -120,36 +119,46 @@ cfi_test() {
   must_pass "ThinLTO with CFI, $1" test $flags $cfi --test_output=errors //tests/link_cfi:cfi
 }
 
-# The flags that link.bzl adds, for a C and an assembler file, with unused arguments as errors. GHC gives -optc to both,
-# and the rules already pass -Wno-unused-command-line-argument.
-accepts() {
-  local undo
-  undo=$(sed -n 's/^_MAIN_FILE_FLAGS = //p' ../haskell/private/actions/link.bzl | grep -oE -- '-[^"]+' || true)
-  [ "$(wc -l <<< "$undo")" -ge 3 ] || { result "flags that link.bzl adds" "not found" "found"; return; }
-  printf 'int main(void) { return 0; }\n' > "$temp/a.c"
-  "$2" --version | head -1
-  if "$2" -Werror $undo -c "$temp/a.c" -o "$temp/a.o" && "$2" -S "$temp/a.c" -o "$temp/a.s" &&
-    "$2" -Werror $undo -Wno-unused-command-line-argument -c "$temp/a.s" -o "$temp/a.o"; then
-    result "$1 accepts the added flags" yes yes
-  else
-    result "$1 accepts the added flags" no yes
-  fi
+# A dynamically linked binary with a toolchain that always has -fno-pie -fno-PIC. GHC must still compile its C file with -fPIC.
+mkdir tests/link_dynamic
+cat > tests/link_dynamic/BUILD.bazel <<'BUILD'
+load("@rules_haskell//haskell:defs.bzl", "haskell_test")
+
+haskell_test(
+    name = "dynamic",
+    srcs = ["Main.hs"],
+    linkstatic = False,
+    deps = ["//tests/hackage:base"],
+)
+BUILD
+cp tests/link_twice/Main.hs tests/link_dynamic/Main.hs
+no_pic="--repo_env=BAZEL_COPTS=-fno-pie:-fno-PIC"
+dynamic_test() {
+  must_pass "dynamic binary, $1" test $flags --test_output=errors //tests/link_dynamic:dynamic
+  [ "$config" = linux-bindist ] || return 0
+  must_pass "dynamic binary with -fno-pie -fno-PIC, $1" test $flags $no_pic --test_output=errors //tests/link_dynamic:dynamic
 }
 
-must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
+# Replaces the flags for the C file until the next call of restore.
+link_bzl=../haskell/private/actions/link.bzl
+replace_flags() {
+  cp $link_bzl "$temp/link.bzl"
+  sed "s/_main_file_flags(cc.compiler_flags)/$1/" "$temp/link.bzl" > $link_bzl
+  result "changed lines" "$(diff "$temp/link.bzl" $link_bzl | grep -c '^>')" 1
+}
+restore() { cp "$temp/link.bzl" $link_bzl; }
+
+must_fail "new test without the fix" 'Expected.*-optc--sysroot=/a.*but got' test $flags --test_output=errors $new_test
 if [ "$config" = windows-bindist ]; then
   with_fix
   must_pass "binary with the fix" test $flags --test_output=errors //tests/binary-simple:binary-simple
-  ghc_clang=$(find "$(bazel $startup info $flags output_base 2> /dev/null | tr -d '\r')/external" -maxdepth 5 -path '*mingw/bin/clang.exe' 2> /dev/null | head -1)
-  result "clang of GHC" "$([ -n "$ghc_clang" ] && echo found || echo missing)" found
-  [ -z "$ghc_clang" ] || accepts "clang of GHC" "$ghc_clang"
-  if command -v gcc > /dev/null; then accepts "gcc of MinGW" gcc; fi
 else
   result "two links without the fix" "$(links)" "$good"
   must_pass "binary with the normal compiler, without the fix" build $flags //tests/binary-simple:binary-simple
   warnings_build must_pass "without the fix"
   hermetic_test "without the fix"
   cfi_test "without the fix"
+  dynamic_test "without the fix"
   cat > "$temp/strict-cc" <<CC
 #!/bin/bash
 args=()
@@ -161,30 +170,33 @@ for arg; do
   fi
 done
 all=" \${args[*]//\"/} "
-if [[ \$all == *" -c "* && \$all =~ \.c\ && \$all != *" -DFROM_TOOLCHAIN "* ]]; then
+if [[ \$all == *" -c "* && \$all =~ \.c\ && \$all != *" -isystem$temp/toolchain-headers "* ]]; then
   echo "strict-cc: C file compiled without the flags of the toolchain" >&2
   exit 1
 fi
 exec $(command -v gcc) "\$@"
 CC
   chmod +x "$temp/strict-cc"
-  strict="--repo_env=CC=$temp/strict-cc --repo_env=BAZEL_CONLYOPTS=-DFROM_TOOLCHAIN"
+  mkdir "$temp/toolchain-headers"
+  strict="--repo_env=CC=$temp/strict-cc --repo_env=BAZEL_CONLYOPTS=-isystem$temp/toolchain-headers"
   must_fail "binary with the strict compiler, without the fix" 'strict-cc: C file' build $flags $strict //tests/binary-simple:binary-simple
   if grep -q 'HaskellLinkBinary.*failed' "$temp/log"; then where=HaskellLinkBinary; else where="another action"; fi
   result "action that failed" "$where" HaskellLinkBinary
   with_fix
-  [ "$config" != linux-bindist ] || accepts gcc gcc
-  accepts clang clang
   must_pass "binary with the strict compiler, with the fix" test $flags $strict --test_output=errors //tests/binary-simple:binary-simple
   warnings_build must_pass "with the fix"
   hermetic_test "with the fix"
   cfi_test "with the fix"
+  dynamic_test "with the fix"
   if [ "$config" = linux-bindist ]; then
     grep -hE '^"?-optc' "$(bazel info $flags $cfi bazel-bin 2> /dev/null)"/tests/link_cfi/extra_args_*_HaskellLinkBinary | sed 's/^/cfi link flag /' || true
-    # This must show that the case depends on the flags for CFI.
-    sed -i.bak 's/"-g0"\]/"-g0", "-fno-sanitize=all"]/' ../haskell/private/actions/link.bzl
-    must_fail "ThinLTO with CFI, with -fno-sanitize=all" 'inconsistent LTO Unit splitting' build $flags $cfi //tests/link_cfi:cfi
-    mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
+    # These must show that the two cases depend on the flags of this file.
+    replace_flags '["-flto=thin"]'
+    must_fail "ThinLTO with CFI, without the flag for CFI" 'inconsistent LTO Unit splitting' build $flags $cfi //tests/link_cfi:cfi
+    restore
+    replace_flags 'cc.compiler_flags'
+    must_fail "dynamic binary with -fno-pie -fno-PIC, with all flags" 'relocation .*-fPIC|recompile with -fPIC' build $flags $no_pic //tests/link_dynamic:dynamic
+    restore
   fi
   if [ "$config" = linux-bindist ]; then
     grep -hE '^"?-optc' "$(bazel info $flags $hermetic bazel-bin 2> /dev/null)"/tests/binary-simple/extra_args_*_HaskellLinkBinary | sed 's/^/link flag /' || true
@@ -195,19 +207,11 @@ CC
   result "two links with the fix" "$(links)" "$good"
   grep -c fsanitize=address "$(bazel info $flags --features=asan bazel-bin 2> /dev/null)"/tests/link_twice/extra_args_* | sed 's|.*/|asan flags in |' || true
   # All flags: this must find the difference.
-  sed -i.bak 's/cc.default_compiler_flags + _MAIN_FILE_FLAGS/cc.compiler_flags/' ../haskell/private/actions/link.bzl
-  result "changed lines" "$(diff ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl | grep -c '^>')" 1
+  replace_flags 'cc.compiler_flags'
   result "two links with all flags" "$(links | sed 's/different[^;]*/different/g')" "$bad"
   warnings_build must_fail "with all flags" '-Werror|ISO C|C[89]9|C90'
-  must_fail "new test with all flags" 'Expected.*but got.*-optc-g' test $flags --test_output=errors $new_test
-  mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
-
-  # With the requested features the test must find the flag of AddressSanitizer.
-  cp ../haskell/cc.bzl "$temp/cc.bzl"
-  sed -i.bak 's/unsupported_features = ctx.disabled_features + \["coverage"\],/requested_features = ctx.features, &/' ../haskell/cc.bzl
-  rm ../haskell/cc.bzl.bak
-  must_fail "new test with the requested features" 'Expected.*but got.*-optc-fsanitize=address' test $flags --test_output=errors $new_test
-  cp "$temp/cc.bzl" ../haskell/cc.bzl
+  must_fail "new test with all flags" 'Expected.*but got.*-optc-Werror' test $flags --test_output=errors $new_test
+  restore
 
   # The wrapper of the rules needs #2587 for Bash 3.2 on macOS.
   git -C .. apply "$wrapper_patch"
@@ -215,7 +219,7 @@ CC
   result "text and html reports" "$(grep -c 'expressions used' "$temp/log" || true) and $(grep -c 'COVERAGE REPORT BELOW' "$temp/log" || true)" "3 and 3"
   git -C .. apply -R "$wrapper_patch"
 fi
-rm -r tests/link_twice tests/link_cfi
+rm -r tests/link_twice tests/link_cfi tests/link_dynamic
 must_pass "new tests with the fix" test $flags --test_output=errors $new_test
-all_tests //tests/unit-tests/... //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
+all_tests //tests/link-compiler-flags/... //tests/unit-tests/... //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
 finish

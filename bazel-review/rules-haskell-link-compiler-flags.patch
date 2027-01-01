@@ -1,140 +1,171 @@
-diff --git a/haskell/cc.bzl b/haskell/cc.bzl
-index 9469d115..a9b8f915 100644
---- a/haskell/cc.bzl
-+++ b/haskell/cc.bzl
-@@ -30,6 +30,7 @@ CcInteropInfo = provider(
-         "hdrs": "CC headers",
-         "cpp_flags": "Preprocessor flags",
-         "compiler_flags": "Flags for compilation",
-+        "default_compiler_flags": "Flags for compilation without those of requested features and coverage",
-         "linker_flags": "Flags to forward to the linker",
-         "include_args": "Extra include dirs",
-         "cc_libraries_info": "HaskellCcLibrariesInfo",
-@@ -102,6 +103,18 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
-         action_name = C_COMPILE_ACTION_NAME,
-         variables = compile_variables,
-     )
-+
-+    # Sanitizers and coverage can store the path of the compiled file, which is
-+    # a temporary one for the C file that GHC generates.
-+    default_compiler_flags = cc_common.get_memory_inefficient_command_line(
-+        feature_configuration = cc_common.configure_features(
-+            ctx = real_ctx,
-+            cc_toolchain = cc_toolchain,
-+            unsupported_features = ctx.disabled_features + ["coverage"],
-+        ),
-+        action_name = C_COMPILE_ACTION_NAME,
-+        variables = compile_variables,
-+    )
-     link_variables = cc_common.create_link_variables(
-         feature_configuration = feature_configuration,
-         cc_toolchain = cc_toolchain,
-@@ -179,6 +192,7 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
-         cpp_flags = cpp_flags,
-         include_args = include_args,
-         compiler_flags = compiler_flags,
-+        default_compiler_flags = default_compiler_flags,
-         # XXX this might not be the right set of flags for all situations,
-         # but this will anyways all be replaced (once implemented) by
-         # https://github.com/bazelbuild/bazel/issues/4571.
 diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
-index cbb4b5e5..906a0e66 100644
+index cbb4b5e5..e4413a2f 100644
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
-@@ -107,6 +107,11 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
+@@ -107,6 +107,50 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
      )
      return linker_flags_file
  
-+# GHC compiles a C file for the main function when it links a binary. Its headers
-+# do not compile with all warnings as errors or as C89, and debug information
-+# would store its temporary path, so these undo such flags of the C toolchain.
-+_MAIN_FILE_FLAGS = ["-w", "-std=gnu11", "-g0"]
++# Options with a value, in the same or in the next argument, that select the
++# headers of the C library.
++_HEADER_OPTIONS = (
++    "--sysroot",
++    "-I",
++    "-idirafter",
++    "-internal-externc-isystem",
++    "-internal-isystem",
++    "-isysroot",
++    "-isystem",
++    "-isystem-after",
++    "-resource-dir",
++    "-target",
++)
++
++def _main_file_flags(compiler_flags):
++    """Returns the flags for the C file that GHC generates for the main function.
++
++    These are only the flags that it needs to find the headers of the C library.
++    Others can break the link or store the temporary path of the file in the
++    binary, like -Werror, -fno-pie, -g or those of sanitizers and coverage.
++    """
++    flags = []
++    skip = 0
++    for i, flag in enumerate(compiler_flags):
++        if skip:
++            skip -= 1
++            continue
++        size = 0
++        if flag in _HEADER_OPTIONS:
++            size = 2
++        elif flag.startswith(_HEADER_OPTIONS + ("--gcc-install-dir=", "--gcc-toolchain=", "--target=")):
++            size = 1
++        elif flag == "-Xclang" and compiler_flags[i + 1] in _HEADER_OPTIONS:
++            # -Xclang -internal-isystem -Xclang <directory>
++            size = 4
++        elif flag == "-mllvm" or (flag.startswith("-X") and "=" not in flag):
++            # The next argument is an option of another tool.
++            skip = 1
++        if size:
++            flags.extend(compiler_flags[i:i + size])
++            skip = size - 1
++    return flags
 +
  def link_binary(
          hs,
          cc,
-@@ -131,6 +136,7 @@ def link_binary(
+@@ -131,6 +175,7 @@ def link_binary(
  
      args = hs.actions.args()
      args.add_all(cc.linker_flags, format_each = "-optl%s")
-+    args.add_all(cc.default_compiler_flags + _MAIN_FILE_FLAGS, format_each = "-optc%s")
++    args.add_all(_main_file_flags(cc.compiler_flags), format_each = "-optc%s")
      if with_profiling:
          args.add("-prof")
  
-diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..b097b585 100644
---- a/rules_haskell_tests/tests/analysis_tests.bzl
-+++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -2,6 +2,48 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
- load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
- load("@rules_cc//cc:defs.bzl", "CcInfo")
- 
+diff --git a/rules_haskell_tests/tests/link-compiler-flags/BUILD.bazel b/rules_haskell_tests/tests/link-compiler-flags/BUILD.bazel
+new file mode 100644
+index 00000000..c5ea888b
+--- /dev/null
++++ b/rules_haskell_tests/tests/link-compiler-flags/BUILD.bazel
+@@ -0,0 +1,29 @@
++load("@rules_cc//cc:defs.bzl", "cc_toolchain")
++load(":defs.bzl", "cc_toolchain_config", "link_compiler_flags_test")
++
++link_compiler_flags_test(
++    name = "link-compiler-flags-test",
++    target_under_test = "//tests/binary-simple",
++)
++
++# Only analyzed, so the tools of this toolchain do not exist.
++toolchain(
++    name = "toolchain",
++    toolchain = ":cc",
++    toolchain_type = "@bazel_tools//tools/cpp:toolchain_type",
++)
++
++cc_toolchain(
++    name = "cc",
++    all_files = ":empty",
++    compiler_files = ":empty",
++    dwp_files = ":empty",
++    linker_files = ":empty",
++    objcopy_files = ":empty",
++    strip_files = ":empty",
++    toolchain_config = ":cc-config",
++)
++
++cc_toolchain_config(name = "cc-config")
++
++filegroup(name = "empty")
+diff --git a/rules_haskell_tests/tests/link-compiler-flags/defs.bzl b/rules_haskell_tests/tests/link-compiler-flags/defs.bzl
+new file mode 100644
+index 00000000..d472f6f8
+--- /dev/null
++++ b/rules_haskell_tests/tests/link-compiler-flags/defs.bzl
+@@ -0,0 +1,67 @@
++load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
++load("@rules_cc//cc:action_names.bzl", "ACTION_NAMES")
++load("@rules_cc//cc:cc_toolchain_config_lib.bzl", "feature", "flag_group", "flag_set", "tool_path")
++load("@rules_cc//cc:defs.bzl", "cc_common")
++
++# C compiler flags of the test toolchain, and if the C file for the main function gets them.
++_C_FLAGS = [
++    (["-Werror", "-std=c89", "-DX", "-g", "-fno-pie", "--coverage"], False),
++    (["--sysroot=/a", "--sysroot", "/b", "--target=c", "-target", "d"], True),
++    (["-nostdinc", "-Xassembler", "-I/wrong", "-mllvm", "-I/wrong"], False),
++    (["-isystem/e", "-isystem", "/f", "-I/g", "-idirafter", "/h"], True),
++    (["-Xclang", "-fcoverage-mapping", "-Xclang=-debug"], False),
++    (["-Xclang", "-internal-externc-isystem", "-Xclang", "/i"], True),
++    (["-fsanitize=address"], False),
++]
++
++def _cc_toolchain_config_impl(ctx):
++    return cc_common.create_cc_toolchain_config_info(
++        ctx = ctx,
++        toolchain_identifier = "link-compiler-flags",
++        host_system_name = "local",
++        target_system_name = "local",
++        target_cpu = "local",
++        target_libc = "local",
++        compiler = "gcc",
++        abi_version = "local",
++        abi_libc_version = "local",
++        tool_paths = [
++            tool_path(name = name, path = "missing/" + name)
++            for name in ["ar", "cpp", "gcc", "gcov", "ld", "nm", "objdump", "strip"]
++        ],
++        features = [feature(
++            name = "c_flags",
++            enabled = True,
++            flag_sets = [flag_set(
++                actions = [ACTION_NAMES.c_compile],
++                flag_groups = [flag_group(flags = flags) for flags, _ in _C_FLAGS],
++            )],
++        )],
++    )
++
++cc_toolchain_config = rule(
++    implementation = _cc_toolchain_config_impl,
++    provides = [CcToolchainConfigInfo],
++)
++
 +def _link_compiler_flags_test_impl(ctx):
 +    env = analysistest.begin(ctx)
 +
-+    c_flags = {}
-+    for action in analysistest.target_actions(env):
-+        output = action.outputs.to_list()[0].basename
-+        if output.startswith("extra_args_"):
-+            c_flags["link" if output.endswith("_HaskellLinkBinary") else "compile"] = [
-+                flag
-+                for flag in action.content.splitlines()
-+                if flag.startswith("-optc")
-+            ]
-+
-+    # The C++ toolchains of Bazel have at least one of these on each system.
-+    missing = [
++    linked = [
 +        flag
-+        for flag in c_flags["compile"]
-+        if flag.startswith(("-optc-D", "-optc-no-canonical-prefixes")) and flag not in c_flags["link"]
++        for action in analysistest.target_actions(env)
++        if action.outputs.to_list()[0].basename == "extra_args_binary-simple__HaskellLinkBinary"
++        for flag in action.content.splitlines()
++        if flag.startswith("-optc") and flag != "-optc-Wno-unused-command-line-argument"
 +    ]
-+    asserts.equals(env, [], missing)
-+
-+    # These would store the path of a temporary file in the binary.
-+    harmful = [
-+        flag
-+        for flag in c_flags["link"]
-+        if flag in ["-optc--coverage", "-optc-fprofile-arcs", "-optc-fprofile-instr-generate", "-optc-fcoverage-mapping", "-optc-fsanitize=address"]
-+    ]
-+    asserts.equals(env, [], harmful)
-+    debug = [flag for flag in c_flags["link"] if flag.startswith("-optc-g")]
-+    asserts.equals(env, ["-optc-g0"], debug[-1:])
++    expected = ["-optc" + flag for flags, needed in _C_FLAGS if needed for flag in flags]
++    asserts.equals(env, expected, linked)
 +
 +    return analysistest.end(env)
 +
 +link_compiler_flags_test = analysistest.make(
 +    _link_compiler_flags_test_impl,
 +    config_settings = {
-+        "//command_line_option:collect_code_coverage": True,
-+        "//command_line_option:compilation_mode": "dbg",
-+        "//command_line_option:features": ["asan"],
++        "//command_line_option:extra_toolchains": ["//tests/link-compiler-flags:toolchain"],
 +    },
 +)
-+
- def _dynamic_libraries_in_runfiles_test_impl(ctx):
-     env = analysistest.begin(ctx)
- 
-diff --git a/rules_haskell_tests/tests/binary-simple/BUILD.bazel b/rules_haskell_tests/tests/binary-simple/BUILD.bazel
-index 3a142a96..c5a6a019 100644
---- a/rules_haskell_tests/tests/binary-simple/BUILD.bazel
-+++ b/rules_haskell_tests/tests/binary-simple/BUILD.bazel
-@@ -2,6 +2,7 @@ load(
-     "@rules_haskell//haskell:defs.bzl",
-     "haskell_test",
- )
-+load("//tests:analysis_tests.bzl", "link_compiler_flags_test")
- 
- package(default_testonly = 1)
- 
-@@ -14,6 +15,11 @@ haskell_test(
-     deps = ["//tests/hackage:base"],
- )
- 
-+link_compiler_flags_test(
-+    name = "link-compiler-flags-test",
-+    target_under_test = ":binary-simple",
-+)
-+
- filegroup(
-     name = "all_files",
-     testonly = True,
