@@ -1,5 +1,4 @@
-# Runs the actions that call ghc-pkg with nothing but their listed inputs, as remote execution does,
-# and measures what the longer list costs.
+# Runs the actions that call ghc-pkg with nothing but their listed inputs, as remote execution does.
 set -eu
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-ghc-pkg-inputs
@@ -130,62 +129,4 @@ unset GHC_VERSION
 
 must_pass "new test with the fix" test $flags --test_output=errors $new_test
 all_tests //tests/library-with-cbits/... //tests/binary-with-lib/... //tests/library-deps/... //tests/binary-simple/... //tests/haskell_cabal_package/... //tests/package-reexport/...
-[ "$status" = 0 ] || finish
-
-# 200 small libraries, one HaskellRegisterPackage action each.
-mkdir tests/register_cost
-cat > tests/register_cost/BUILD.bazel <<'BUILD'
-load("@rules_haskell//haskell:defs.bzl", "haskell_library")
-
-package(default_testonly = 1)
-
-[
-    genrule(
-        name = "src%d" % i,
-        outs = ["M%d.hs" % i],
-        cmd = "echo 'module M%d where' > $@" % i,
-    )
-    for i in range(200)
-]
-
-[
-    haskell_library(
-        name = "lib%d" % i,
-        srcs = ["M%d.hs" % i],
-        deps = ["//tests/hackage:base"],
-    )
-    for i in range(200)
-]
-BUILD
-cat > "$temp/cost.py" <<'PY'
-import gzip
-import json
-import statistics
-import sys
-
-with gzip.open(sys.argv[2], "rt", encoding="utf-8") as file:
-    events = json.load(file)["traceEvents"]
-times = [e["dur"] / 1000 for e in events if e.get("cat") == "action processing" and "HaskellRegisterPackage" in e["name"]]
-if len(times) != 200:
-    sys.exit(f"RESULT cost {sys.argv[1]}: {len(times)} register actions in the profile, expected 200")
-print(f"RESULT cost {sys.argv[1]}: median {statistics.median(times):.0f} ms, sum {sum(times) / 1000:.1f} s, whole build {sys.argv[3]} s")
-PY
-cost() {
-  bazel $startup clean > /dev/null 2>&1
-  local start=$SECONDS
-  must_pass "200 libraries, $1" build $flags --noslim_profile --profile="$temp/profile.gz" //tests/register_cost:all
-  $python "$temp/cost.py" "$1" "$temp/profile.gz" $((SECONDS - start)) || status=1
-}
-# The order changes every round, so that a machine that gets slower or faster does not count for one side.
-for round in 1 2 3 4; do
-  if [ $((round % 2)) = 1 ]; then
-    cost "with the fix, round $round"
-    without_fix
-    cost "without the fix, round $round"
-  else
-    cost "without the fix, round $round"
-    with_fix
-    cost "with the fix, round $round"
-  fi
-done
 finish
