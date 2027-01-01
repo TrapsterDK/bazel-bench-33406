@@ -1,69 +1,78 @@
+diff --git a/haskell/cc.bzl b/haskell/cc.bzl
+index 9469d115..49300a70 100644
+--- a/haskell/cc.bzl
++++ b/haskell/cc.bzl
+@@ -30,6 +30,7 @@ CcInteropInfo = provider(
+         "hdrs": "CC headers",
+         "cpp_flags": "Preprocessor flags",
+         "compiler_flags": "Flags for compilation",
++        "compiler_flags_without_coverage": "Flags for compilation without those of the coverage feature",
+         "linker_flags": "Flags to forward to the linker",
+         "include_args": "Extra include dirs",
+         "cc_libraries_info": "HaskellCcLibrariesInfo",
+@@ -102,6 +103,16 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+         action_name = C_COMPILE_ACTION_NAME,
+         variables = compile_variables,
+     )
++    compiler_flags_without_coverage = cc_common.get_memory_inefficient_command_line(
++        feature_configuration = cc_common.configure_features(
++            ctx = real_ctx,
++            cc_toolchain = cc_toolchain,
++            requested_features = ctx.features,
++            unsupported_features = ctx.disabled_features + ["coverage"],
++        ),
++        action_name = C_COMPILE_ACTION_NAME,
++        variables = compile_variables,
++    )
+     link_variables = cc_common.create_link_variables(
+         feature_configuration = feature_configuration,
+         cc_toolchain = cc_toolchain,
+@@ -179,6 +190,7 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+         cpp_flags = cpp_flags,
+         include_args = include_args,
+         compiler_flags = compiler_flags,
++        compiler_flags_without_coverage = compiler_flags_without_coverage,
+         # XXX this might not be the right set of flags for all situations,
+         # but this will anyways all be replaced (once implemented) by
+         # https://github.com/bazelbuild/bazel/issues/4571.
 diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
-index cbb4b5e5..c0595d3d 100644
+index cbb4b5e5..e009769a 100644
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
-@@ -107,6 +107,48 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
+@@ -107,6 +107,20 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
      )
      return linker_flags_file
  
-+# Prefixes of C compiler flags that can break the C file for the main function.
-+# The headers of GHC do not compile with some warnings as errors or with C89.
-+# Coverage, debug and sanitizer flags can store the path of the file in the
-+# binary, and that path contains the process ID of GHC.
-+_UNWANTED_MAIN_FILE_FLAGS = (
-+    "--coverage",
-+    "--pedantic",
-+    "--std=",
-+    "-W",
-+    "-Xassembler",
-+    "-ansi",
-+    "-coverage",
-+    "-debug-info-kind=",
-+    "-f",
-+    "-g",
-+    "-pedantic",
-+    "-std=",
-+)
-+
-+# Exceptions: -Wno- turns off warnings, for example about the __DATE__ that
-+# Bazel defines. The others can say where the headers are.
-+_WANTED_MAIN_FILE_FLAGS = ("-Wno-", "-Wp,", "-gcc-")
-+
-+def _is_main_file_flag(flag):
-+    flag = flag.removeprefix("-Xclang=")
-+    return flag.startswith(_WANTED_MAIN_FILE_FLAGS) or not flag.startswith(_UNWANTED_MAIN_FILE_FLAGS)
-+
-+def main_file_flags(compiler_flags):
-+    """Returns the flags for the C file that GHC generates for the main function."""
-+    flags = []
-+    option = []
-+    for flag in compiler_flags:
-+        if not option and (flag == "-mllvm" or flag.startswith("-X") and not flag.startswith("-Xclang=")):
-+            # Belongs to the next argument, like in -Xclang -internal-isystem.
-+            option = [flag]
-+            continue
-+        argument = option + [flag]
-+        option = []
-+        if all([_is_main_file_flag(part) for part in argument]):
-+            flags.extend(argument)
-+    return flags
++# GHC generates a C file for the main function and compiles it when it links a
++# binary. These flags come after those of the C toolchain and undo the ones that
++# can break this file: its headers do not compile with all warnings as errors or
++# as C89. They also keep its path, which has the process ID of GHC, out of the
++# binary. Removing flags instead could separate an option from its value.
++_MAIN_FILE_FLAGS = [
++    "-w",
++    "-std=gnu11",
++    "-g0",
++    "-fno-profile-arcs",
++    "-fno-test-coverage",
++    "-fno-sanitize=all",
++]
 +
  def link_binary(
          hs,
          cc,
-@@ -131,6 +173,7 @@ def link_binary(
+@@ -131,6 +145,7 @@ def link_binary(
  
      args = hs.actions.args()
      args.add_all(cc.linker_flags, format_each = "-optl%s")
-+    args.add_all(main_file_flags(cc.compiler_flags), format_each = "-optc%s")
++    args.add_all(cc.compiler_flags_without_coverage + _MAIN_FILE_FLAGS, format_each = "-optc%s")
      if with_profiling:
          args.add("-prof")
  
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..f0b2222f 100644
+index 22ad87f1..4920ef1d 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -2,6 +2,45 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
+@@ -2,6 +2,47 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
  load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
  load("@rules_cc//cc:defs.bzl", "CcInfo")
  
@@ -88,13 +97,15 @@ index 22ad87f1..f0b2222f 100644
 +    ]
 +    asserts.equals(env, [], missing)
 +
-+    # These can store the path of a temporary file in the binary.
-+    unwanted = [
++    # These would store the path of a temporary file in the binary.
++    coverage = [
 +        flag
 +        for flag in c_flags["link"]
-+        if flag.startswith(("-optc-f", "-optc-g", "-optc--coverage"))
++        if flag in ["-optc--coverage", "-optc-fprofile-arcs", "-optc-fprofile-instr-generate", "-optc-fcoverage-mapping"]
 +    ]
-+    asserts.equals(env, [], unwanted)
++    asserts.equals(env, [], coverage)
++    debug = [flag for flag in c_flags["link"] if flag.startswith("-optc-g")]
++    asserts.equals(env, ["-optc-g0"], debug[-1:])
 +
 +    return analysistest.end(env)
 +
@@ -133,66 +144,3 @@ index 3a142a96..c5a6a019 100644
  filegroup(
      name = "all_files",
      testonly = True,
-diff --git a/rules_haskell_tests/tests/unit-tests/BUILD.bazel b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
-index 124ee380..4d5c7059 100644
---- a/rules_haskell_tests/tests/unit-tests/BUILD.bazel
-+++ b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
-@@ -3,6 +3,7 @@ load(
-     "cabal_resource_set_test",
-     "create_rpath_entry_test",
-     "dedup_on_test",
-+    "main_file_flags_test",
-     "parent_dir_path_test",
- )
- 
-@@ -135,3 +136,7 @@ filegroup(
-     srcs = glob(["**"]),
-     visibility = ["//visibility:public"],
- )
-+
-+main_file_flags_test(
-+    name = "main_file_flags_test",
-+)
-diff --git a/rules_haskell_tests/tests/unit-tests/tests.bzl b/rules_haskell_tests/tests/unit-tests/tests.bzl
-index 852dff38..323ac565 100644
---- a/rules_haskell_tests/tests/unit-tests/tests.bzl
-+++ b/rules_haskell_tests/tests/unit-tests/tests.bzl
-@@ -3,6 +3,7 @@ load(
-     "asserts",
-     unit = "unittest",
- )
-+load("@rules_haskell//haskell:private/actions/link.bzl", "main_file_flags")
- load("@rules_haskell//haskell:private/cabal_resource_set.bzl", "cabal_resource_set")
- load("@rules_haskell//haskell:private/list.bzl", "list")
- load("@rules_haskell//haskell:private/path_utils.bzl", "create_rpath_entry", "parent_dir_path")
-@@ -97,3 +98,30 @@ def cabal_resource_set_test_impl(ctx):
-     return unit.end(env)
- 
- cabal_resource_set_test = unit.make(cabal_resource_set_test_impl)
-+
-+def main_file_flags_test_impl(ctx):
-+    env = unit.begin(ctx)
-+    for kept in [
-+        ["--sysroot=/root", "--target=aarch64-linux-gnu", "-I/a", "-DX=1", "-UX", "-march=armv8-a", "-O2"],
-+        ["--sysroot", "/root", "-target", "arm64-apple-macos", "-isystem", "/a", "-gcc-toolchain", "/b"],
-+        ["-no-canonical-prefixes", "-Wno-builtin-macro-redefined", "-Wp,-I/a"],
-+        ["-Xclang=--dependent-lib=dl", "-mllvm", "-inline-threshold=100", "-Xpreprocessor", "-I/a"],
-+        # The headers of hermetic-llvm on Linux.
-+        ["-nostdlibinc", "--sysroot=/dev/null", "-Xclang", "-internal-externc-isystem", "-Xclang", "/a"],
-+    ]:
-+        asserts.equals(env, kept, main_file_flags(kept))
-+
-+    for dropped in [
-+        ["-Werror", "-Wall", "-Wconversion", "-pedantic", "-pedantic-errors", "-std=c89", "-ansi"],
-+        ["-g", "-gdwarf-5", "--coverage", "-fprofile-arcs", "-fsanitize=address"],
-+        ["-Wa,-g"],
-+        ["-Xassembler", "-gdwarf-5"],
-+        ["-Xclang", "-fcoverage-mapping"],
-+        ["-Xclang=-fcoverage-mapping"],
-+        ["-Xclang", "-debug-info-kind=standalone"],
-+    ]:
-+        # The flag after it must stay.
-+        asserts.equals(env, ["-isystem", "/a"], main_file_flags(dropped + ["-isystem", "/a"]))
-+    return unit.end(env)
-+
-+main_file_flags_test = unit.make(main_file_flags_test_impl)

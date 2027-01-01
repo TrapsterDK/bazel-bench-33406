@@ -9,7 +9,6 @@ wrapper_patch=$(realpath ../bench/bazel-review/rules-haskell-coverage-wrapper-ba
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-link-compiler-flags
 new_test=//tests/binary-simple:link-compiler-flags-test
-unit_test=//tests/unit-tests:main_file_flags_test
 mkdir tests/link_twice
 cat > tests/link_twice/BUILD.bazel <<'BUILD'
 load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
@@ -29,6 +28,7 @@ twice() {
   local i bin out
   for i in 1 2; do
     bazel clean > /dev/null 2>&1
+    touch "$temp/before"
     bazel build $flags --spawn_strategy=local "$@" //tests/link_twice:program > "$temp/log" 2>&1 || { tail -30 "$temp/log" | cut -c1-500 >&2; echo "build failed"; return; }
     bin=$(bazel info $flags "$@" bazel-bin 2> /dev/null)
     rm -f "$temp/program$i"
@@ -36,6 +36,7 @@ twice() {
   done
   if cmp -s "$temp/program1" "$temp/program2"; then out=equal; else out=different; fi
   if LC_ALL=C grep -qaE '/ghc[0-9]+_(tmp_)?[0-9]+/' "$temp/program1"; then out="$out, temporary path"; fi
+  if find /tmp/ "${TMPDIR:-/tmp}/" -name '*.gcno' -newer "$temp/before" 2> /dev/null | grep -q .; then out="$out, leaves .gcno"; fi
   touch "$temp/marker"
   [ "$(ASAN_OPTIONS=detect_leaks=0 "$bin/tests/link_twice/program")" = ok ] || out="$out, does not run"
   if find /tmp/ "${TMPDIR:-/tmp}/" "$RUNNER_TEMP" -name '*.gcda' -newer "$temp/marker" 2> /dev/null | grep -q .; then out="$out, writes .gcda"; fi
@@ -53,8 +54,8 @@ if [ "$config" = linux-bindist ]; then
 fi
 
 # Flags that the headers of GHC do not compile with. Bazel splits BAZEL_CONLYOPTS at the colons.
-warnings=-Werror:-pedantic:-Wconversion:-Wcast-qual
-warnings_gcc="--repo_env=CC=gcc --repo_env=BAZEL_CONLYOPTS=$warnings:-Xassembler:-gdwarf-5:-isystem:/usr/include"
+warnings=-Werror:-pedantic-errors:-Wconversion:-Wcast-qual:-Wp,-Werror:-Wp,-pedantic:-std=c89
+warnings_gcc="--repo_env=CC=gcc --repo_env=BAZEL_CONLYOPTS=$warnings:-isystem:/usr/include"
 # GHC also gives these flags to clang as the assembler, which has no use for them.
 warnings_clang="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$warnings:-Wno-unused-command-line-argument"
 warnings_build() {
@@ -65,16 +66,39 @@ warnings_build() {
 # hermetic-llvm on Linux, with the headers of this system. Without the pairs the C library must not be found.
 no_headers=--target=x86_64-linux-gnu:-nostdlibinc:--sysroot=/dev/null:-ffile-compilation-dir=.:-Xclang:-fno-cxx-modules:-Wno-unused-command-line-argument
 header=-Xclang:-internal-externc-isystem:-Xclang
-hermetic="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$no_headers:$header:/usr/include/x86_64-linux-gnu:$header:/usr/include"
+# Options of which a filter could drop one part and keep the other.
+pairs=-Xclang:-fdebug-compilation-dir:-Xclang:.:-Xclang:-mllvm:-Xclang:-fast-isel=0:-fdebug-compilation-dir:.
+hermetic="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$no_headers:$pairs:$header:/usr/include/x86_64-linux-gnu:$header:/usr/include"
 hermetic_control="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$no_headers"
 hermetic_test() {
   [ "$config" = linux-bindist ] || return 0
   must_pass "flags of hermetic-llvm, $1" test $flags $hermetic --test_output=errors //tests/binary-simple:binary-simple
 }
 
+# The flags that link.bzl adds, for a C and an assembler file, with unused arguments as errors. GHC gives -optc to both,
+# and the rules already pass -Wno-unused-command-line-argument.
+accepts() {
+  local undo
+  undo=$(sed -n '/^_MAIN_FILE_FLAGS/,/^]/s/^    "\(.*\)",.*/\1/p' ../haskell/private/actions/link.bzl | tr -d '\r')
+  [ "$(wc -l <<< "$undo")" -ge 5 ] || { result "flags that link.bzl adds" "not found" "found"; return; }
+  printf 'int main(void) { return 0; }\n' > "$temp/a.c"
+  "$2" --version | head -1
+  if "$2" -Werror $undo -c "$temp/a.c" -o "$temp/a.o" && "$2" -S "$temp/a.c" -o "$temp/a.s" &&
+    "$2" -Werror $undo -Wno-unused-command-line-argument -c "$temp/a.s" -o "$temp/a.o"; then
+    result "$1 accepts the added flags" yes yes
+  else
+    result "$1 accepts the added flags" no yes
+  fi
+}
+
 must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
 if [ "$config" = windows-bindist ]; then
   with_fix
+  must_pass "binary with the fix" test $flags --test_output=errors //tests/binary-simple:binary-simple
+  ghc_clang=$(find "$(bazel $startup info $flags output_base 2> /dev/null | tr -d '\r')/external" -maxdepth 5 -path '*mingw/bin/clang.exe' 2> /dev/null | head -1)
+  result "clang of GHC" "$([ -n "$ghc_clang" ] && echo found || echo missing)" found
+  [ -z "$ghc_clang" ] || accepts "clang of GHC" "$ghc_clang"
+  if command -v gcc > /dev/null; then accepts "gcc of MinGW" gcc; fi
 else
   result "two links without the fix" "$(links)" "$good"
   must_pass "binary with the normal compiler, without the fix" build $flags //tests/binary-simple:binary-simple
@@ -103,6 +127,8 @@ CC
   if grep -q 'HaskellLinkBinary.*failed' "$temp/log"; then where=HaskellLinkBinary; else where="another action"; fi
   result "action that failed" "$where" HaskellLinkBinary
   with_fix
+  [ "$config" != linux-bindist ] || accepts gcc gcc
+  accepts clang clang
   must_pass "binary with the strict compiler, with the fix" test $flags $strict --test_output=errors //tests/binary-simple:binary-simple
   warnings_build must_pass "with the fix"
   hermetic_test "with the fix"
@@ -115,10 +141,10 @@ CC
   result "two links with the fix" "$(links)" "$good"
   grep -c fsanitize=address "$(bazel info $flags --features=asan bazel-bin 2> /dev/null)"/tests/link_twice/extra_args_* | sed 's|.*/|asan flags in |' || true
   # All flags: this must find the difference.
-  sed -i.bak 's/main_file_flags(cc.compiler_flags)/cc.compiler_flags/' ../haskell/private/actions/link.bzl
+  sed -i.bak 's/cc.compiler_flags_without_coverage + _MAIN_FILE_FLAGS/cc.compiler_flags/' ../haskell/private/actions/link.bzl
   result "changed lines" "$(diff ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl | grep -c '^>')" 1
   result "two links with all flags" "$(links | sed 's/different[^;]*/different/g')" "$bad"
-  warnings_build must_fail "with all flags" '-Werror'
+  warnings_build must_fail "with all flags" '-Werror|ISO C|C[89]9|C90'
   must_fail "new test with all flags" 'Expected.*but got.*-optc-g' test $flags --test_output=errors $new_test
   mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
 
@@ -129,6 +155,6 @@ CC
   git -C .. apply -R "$wrapper_patch"
 fi
 rm -r tests/link_twice
-must_pass "new tests with the fix" test $flags --test_output=errors $new_test $unit_test
+must_pass "new tests with the fix" test $flags --test_output=errors $new_test
 all_tests //tests/unit-tests/... //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
 finish
