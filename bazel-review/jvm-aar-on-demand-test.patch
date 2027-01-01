@@ -1,0 +1,41 @@
+diff --git a/tests/unit/coursier_test.bzl b/tests/unit/coursier_test.bzl
+index 8f79a4b..fef80cb 100644
+--- a/tests/unit/coursier_test.bzl
++++ b/tests/unit/coursier_test.bzl
+@@ -4,6 +4,7 @@ load(
+     "//private/rules:coursier.bzl",
+     "check_artifacts_are_unique",
+     "compute_dependency_inputs_signature",
++    "get_aar_import_statement_or_empty_str",
+     "get_coursier_cache_or_default",
+     "get_coursier_environment",
+     "get_coursier_sha256",
+@@ -874,6 +875,28 @@ def _strip_credentials_username_with_slash_test_impl(ctx):
+ 
+ strip_credentials_username_with_slash_test = add_test(_strip_credentials_username_with_slash_test_impl)
+ 
++def _aar_import_statement_only_with_an_aar_test_impl(ctx):
++    env = unittest.begin(ctx)
++    repository_ctx = struct(
++        attr = struct(
++            aar_import_bzl_label = "@rules_android//rules:rules.bzl",
++            use_starlark_android_rules = True,
++        ),
++    )
++    asserts.equals(
++        env,
++        "",
++        get_aar_import_statement_or_empty_str(repository_ctx, "jvm_import(\n\tname = \"com_example_library\",\n)"),
++    )
++    asserts.equals(
++        env,
++        "load(\"@rules_android//rules:rules.bzl\", \"aar_import\")\n",
++        get_aar_import_statement_or_empty_str(repository_ctx, "aar_import(\n\tname = \"com_example_library\",\n)"),
++    )
++    return unittest.end(env)
++
++aar_import_statement_only_with_an_aar_test = add_test(_aar_import_statement_only_with_an_aar_test_impl)
++
+ def coursier_test_suite():
+     unittest.suite(
+         "coursier_tests",

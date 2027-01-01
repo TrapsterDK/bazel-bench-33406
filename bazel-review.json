@@ -1,16 +1,16 @@
 [
-  {
-    "name": "rules_rust 4571 cc_common.link, macos-15",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-4571",
-    "os": "macos-15"
-  },
-  {
-    "name": "rules_rust 4571 cc_common.link, ubuntu-24.04",
-    "repo": "bazelbuild/rules_rust",
-    "base": "74b2a3cb3b7c123b8c9601b35096d180a459cd7a",
-    "script": "rules-rust-4571",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "gcc-builds without gprofng and docs, ubuntu-24.04",
+  "repo": "f0rmiga/gcc-builds",
+  "base": "0e40f24fa3bb7ed577139add8b8e2058bf129429",
+  "script": "gcc-builds-without-docs",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "rules_jvm_external aar_import on demand, ubuntu-24.04",
+  "repo": "bazel-contrib/rules_jvm_external",
+  "base": "15e5f2df63c223f46a15e418643638c99912ac71",
+  "script": "jvm-aar-on-demand",
+  "os": "ubuntu-24.04"
+ }
 ]
