@@ -1,5 +1,16 @@
 [
- {"name": "rules_haskell C flags when linking, no requested features, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "ubuntu-24.04"},
- {"name": "rules_haskell C flags when linking, no requested features, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "macos-15"},
- {"name": "rules_haskell C flags when linking, no requested features, windows", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "windows-2022"}
+  {
+    "name": "rules_ruby 496 target rbconfig, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-target-rbconfig",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_ruby 496 target rbconfig, macos-15",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-target-rbconfig",
+    "os": "macos-15"
+  }
 ]
