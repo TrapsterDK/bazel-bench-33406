@@ -5,6 +5,7 @@ shared=$(realpath ../bench/bazel-review/rules-haskell-only-inputs.sh)
 setup rules-haskell-ghc-pkg-inputs
 # The snapshots of the tests don't support this GHC. The tutorial only needs base.
 cd ../tutorial
+export USE_BAZEL_VERSION=7.6.0  # Its .bazeliskrc has a version that the rules do not support any more.
 cat >> MODULE.bazel <<'M'
 haskell_toolchains = use_extension("@rules_haskell//extensions:haskell_toolchains.bzl", "haskell_toolchains")
 haskell_toolchains.bindists(
