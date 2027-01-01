@@ -1,25 +1,87 @@
+diff --git a/haskell/cc.bzl b/haskell/cc.bzl
+index 9469d115..99f12432 100644
+--- a/haskell/cc.bzl
++++ b/haskell/cc.bzl
+@@ -93,12 +93,27 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+         requested_features = ctx.features,
+         unsupported_features = ctx.disabled_features,
+     )
++
++    # The .gcno files of what GHC compiles are not kept, so its C coverage
++    # can't be read. The coverage flags would only store GHC's temporary
++    # directory in the objects of its C stubs, to write .gcda files there.
++    # Linking keeps the flags, since cc_library dependencies need the runtime.
++    compile_feature_configuration = cc_common.configure_features(
++        ctx = real_ctx,
++        cc_toolchain = cc_toolchain,
++        requested_features = ctx.features,
++        unsupported_features = ctx.disabled_features + [
++            "coverage",
++            "gcc_coverage_map_format",
++            "llvm_coverage_map_format",
++        ],
++    )
+     compile_variables = cc_common.create_compile_variables(
+-        feature_configuration = feature_configuration,
++        feature_configuration = compile_feature_configuration,
+         cc_toolchain = cc_toolchain,
+     )
+     compiler_flags = cc_common.get_memory_inefficient_command_line(
+-        feature_configuration = feature_configuration,
++        feature_configuration = compile_feature_configuration,
+         action_name = C_COMPILE_ACTION_NAME,
+         variables = compile_variables,
+     )
 diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
-index cbb4b5e5..a73ffe35 100644
+index cbb4b5e5..85751ad6 100644
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
-@@ -131,6 +131,9 @@ def link_binary(
+@@ -131,6 +131,11 @@ def link_binary(
  
      args = hs.actions.args()
      args.add_all(cc.linker_flags, format_each = "-optl%s")
 +
-+    # GHC also compiles a C file for the main function when it links.
++    # GHC also compiles a C file for the main function when it links. Its debug
++    # info would store GHC's temporary directory in the binary.
 +    args.add_all(cc.compiler_flags, format_each = "-optc%s")
++    args.add("-optc-g0")
      if with_profiling:
          args.add("-prof")
  
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..607fd3ca 100644
+index 22ad87f1..75df9696 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -33,3 +33,23 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
+@@ -33,3 +33,50 @@ dynamic_libraries_in_runfiles_test = analysistest.make(
          ),
      },
  )
++
++def _no_cc_coverage_flags_test_impl(ctx):
++    env = analysistest.begin(ctx)
++
++    flags_files = [
++        action
++        for action in analysistest.target_actions(env)
++        if any([output.basename.startswith("extra_args_") for output in action.outputs.to_list()])
++    ]
++    asserts.true(env, flags_files, "Expected actions that write the arguments of GHC.")
++    for action in flags_files:
++        for flag in action.content.splitlines():
++            asserts.false(
++                env,
++                flag.startswith("-optc") and ("coverage" in flag or "-fprofile" in flag),
++                "GHC must not pass the coverage flag {} to the C compiler.".format(flag),
++            )
++
++    return analysistest.end(env)
++
++no_cc_coverage_flags_test = analysistest.make(
++    _no_cc_coverage_flags_test_impl,
++    config_settings = {
++        "//command_line_option:collect_code_coverage": True,
++    },
++)
 +
 +def _link_compiler_flags_test_impl(ctx):
 +    env = analysistest.begin(ctx)
@@ -36,23 +98,24 @@ index 22ad87f1..607fd3ca 100644
 +
 +    missing = [flag for flag in c_flags["compile"] if flag not in c_flags["link"]]
 +    asserts.equals(env, [], missing)
++    asserts.true(env, "-optc-g0" in c_flags["link"], "The link must not store GHC's temporary directory.")
 +
 +    return analysistest.end(env)
 +
 +link_compiler_flags_test = analysistest.make(_link_compiler_flags_test_impl)
 diff --git a/rules_haskell_tests/tests/binary-simple/BUILD.bazel b/rules_haskell_tests/tests/binary-simple/BUILD.bazel
-index 3a142a96..c5a6a019 100644
+index 3a142a96..b5520f28 100644
 --- a/rules_haskell_tests/tests/binary-simple/BUILD.bazel
 +++ b/rules_haskell_tests/tests/binary-simple/BUILD.bazel
 @@ -2,6 +2,7 @@ load(
      "@rules_haskell//haskell:defs.bzl",
      "haskell_test",
  )
-+load("//tests:analysis_tests.bzl", "link_compiler_flags_test")
++load("//tests:analysis_tests.bzl", "link_compiler_flags_test", "no_cc_coverage_flags_test")
  
  package(default_testonly = 1)
  
-@@ -14,6 +15,11 @@ haskell_test(
+@@ -14,6 +15,16 @@ haskell_test(
      deps = ["//tests/hackage:base"],
  )
  
@@ -61,6 +124,35 @@ index 3a142a96..c5a6a019 100644
 +    target_under_test = ":binary-simple",
 +)
 +
++no_cc_coverage_flags_test(
++    name = "no-cc-coverage-flags-test",
++    target_under_test = ":binary-simple",
++)
++
  filegroup(
      name = "all_files",
      testonly = True,
+diff --git a/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel b/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
+index fa46ea8a..ac2455dd 100644
+--- a/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
++++ b/rules_haskell_tests/tests/library-with-cbits/BUILD.bazel
+@@ -2,6 +2,7 @@ load(
+     "@rules_haskell//haskell:defs.bzl",
+     "haskell_library",
+ )
++load("//tests:analysis_tests.bzl", "no_cc_coverage_flags_test")
+ 
+ haskell_library(
+     name = "library-with-cbits",
+@@ -14,6 +15,11 @@ haskell_library(
+     ],
+ )
+ 
++no_cc_coverage_flags_test(
++    name = "no-cc-coverage-flags-test",
++    target_under_test = ":library-with-cbits",
++)
++
+ haskell_library(
+     name = "library-with-cbits-indirect",
+     srcs = ["AddOne2.hs"],
