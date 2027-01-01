@@ -1,5 +1,5 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
-index 46d7c8420bb..336a5c47100 100644
+index 46d7c8420bb..8c037ca4e4c 100644
 --- a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 +++ b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 @@ -19,6 +19,7 @@ import static com.google.devtools.build.lib.util.StringEncoding.unicodeToInterna
@@ -10,7 +10,7 @@ index 46d7c8420bb..336a5c47100 100644
  import java.util.function.Predicate;
  import java.util.regex.Matcher;
  import java.util.regex.Pattern;
-@@ -46,6 +47,22 @@ public final class RegexUtil {
+@@ -46,6 +47,23 @@ public final class RegexUtil {
    // to the end of the line and would thus swallow a "\\z" appended to the pattern.
    private static final Pattern MAY_ENABLE_COMMENTS = Pattern.compile("\\(\\?[a-zA-Z-]*x");
  
@@ -27,13 +27,14 @@ index 46d7c8420bb..336a5c47100 100644
 +
 +  private static final ImmutableSet<String> NO_REQUIRED_LITERALS = ImmutableSet.of("");
 +
-+  // Each literal is searched for separately. With more, that can take longer than the regex engine.
++  // Each literal is searched for separately. In benchmarks with paths of about 90 characters, that
++  // was faster than the regex engine for up to 32 literals, equal for 48 and slower for 64.
 +  private static final int MAX_REQUIRED_LITERALS = 32;
 +
    /**
     * Returns a {@link Predicate} that matches the input string (in internal encoding according to
     * {@link com.google.devtools.build.lib.util.StringEncoding}) against the regex pattern with the
-@@ -76,7 +93,10 @@ public final class RegexUtil {
+@@ -76,7 +94,10 @@ public final class RegexUtil {
        // engine's optimization pass exploited below - it only applies when the first node is a
        // literal, not a group.
        // Unmatched \Q...\E sequences can have the same effect.
@@ -45,7 +46,7 @@ index 46d7c8420bb..336a5c47100 100644
      }
      // If the pattern matches a literal string, optimize to an equals call.
      if (LITERAL_PATTERN_WITH_DOT_UNESCAPED.matcher(pattern).matches()) {
-@@ -122,5 +142,85 @@ public final class RegexUtil {
+@@ -122,5 +143,85 @@ public final class RegexUtil {
      return s -> compiled.matcher(internalToUnicode(s)).find();
    }
  

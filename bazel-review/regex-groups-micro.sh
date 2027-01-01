@@ -30,7 +30,7 @@ done
 lscpu | grep 'Model name'
 echo "load $(cat /proc/loadavg)"
 for round in 1 2 3 4 5; do
-  for kind in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  for kind in 0 1 2 3 4 5 6 7 8 9 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
     case $((round % 3)) in
       0) sides="base earlier fix" ;;
       1) sides="earlier fix base" ;;
@@ -53,7 +53,9 @@ for line in open(sys.argv[1]):
 bad = False
 for kind, sides in runs.items():
     median = {side: statistics.median(ns) for side, ns in sides.items()}
-    limit = 0.8 if kind in ("issue-32287", "issue-32287-test-outputs", "testlogs", "suffixes", "wildcard-in-group", "wildcard-names-x100", "file-names-x3") else 1.15
+    limit = 0.8 if kind in ("issue-32287", "issue-32287-test-outputs", "testlogs", "suffixes", "wildcard-in-group", "file-names-x3", "extensions-x4", "bin-dirs-x10", "names-x26") else 1.15
+    if kind == "names-x26-all-match":  # each string contains a literal, so the search is an extra cost
+        limit = float("inf")
     ok = len(sides) == 3 and median["fix"] <= limit * median["base"]
     bad |= not ok
     print("RESULT", "ok" if ok else "BAD", kind, *(

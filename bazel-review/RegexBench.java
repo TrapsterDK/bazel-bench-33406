@@ -44,6 +44,7 @@ public class RegexBench {
       new Kind("names-x26", ".*/(?:" + IntStream.range(0, 26).mapToObj(i -> (char) ('a' + i) + "_name").collect(Collectors.joining("|")) + ")/.*", RegexBench::path),
       new Kind("extensions-x50", ".*[.](" + each(50, "ext%d") + ")", RegexBench::path),
       new Kind("mixed-x10", "(.*\\.dat|" + each(10, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("names-x26-all-match", ".*/(?:" + each(26, "name_%d") + ")/.*", i -> path(i) + "/name_" + i % 26 + "/x"),
       new Kind("mixed-x30", "(.*\\.dat|" + each(30, "services/team%d/.*") + ")", RegexBench::path),
       new Kind("mixed-x60", "(.*\\.dat|" + each(60, "services/team%d/.*") + ")", RegexBench::path),
       new Kind("bin-dirs-x30", ".*/bin/(?:" + each(30, "pkg%d/gen") + ")/.*", RegexBench::path),

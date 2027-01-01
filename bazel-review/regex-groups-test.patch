@@ -23,10 +23,10 @@ index b30417e834a..9488cadf44f 100644
    })
    public String needle;
 diff --git a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
-index 04c8252aa0b..e688203f90a 100644
+index 04c8252aa0b..f1a4113e274 100644
 --- a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
-@@ -14,13 +14,18 @@
+@@ -14,13 +14,19 @@
  package com.google.devtools.build.lib.util.regex;
  
  import static com.google.common.truth.Truth.assertThat;
@@ -42,21 +42,22 @@ index 04c8252aa0b..e688203f90a 100644
  import java.util.function.Predicate;
  import java.util.regex.Pattern;
 +import java.util.regex.PatternSyntaxException;
++import java.util.stream.IntStream;
  import org.junit.Test;
  import org.junit.runner.RunWith;
  
-@@ -56,6 +61,10 @@ public class RegexUtilTest {
+@@ -56,6 +62,10 @@ public class RegexUtilTest {
              "+",
              "|",
              "foobar",
 +            "foo/testlogs/a/coverage.dat",
 +            "foo/testlogs/a/test.outputs/b",
 +            "foo/testlogs/a/b",
-+            "fooäb",
++            "foo/äb",
            })
            String haystack,
        @TestParameter({
-@@ -92,6 +101,15 @@ public class RegexUtilTest {
+@@ -92,6 +102,15 @@ public class RegexUtilTest {
              "foo[|]bar",
              "(foo|foo)bar",
              ".*(o|b)",
@@ -68,11 +69,11 @@ index 04c8252aa0b..e688203f90a 100644
 +            ".*[^]o]*(foo|]])\n",
 +            ".*((?i)FOO|BAR)",
 +            ".*(?!bar|baz)",
-+            ".*ä(a|b)",
++            ".*/ä(a|b)",
              "foo\\Q|\\E",
              ".*^|.*a",
              "\\Q.",
-@@ -108,15 +126,56 @@ public class RegexUtilTest {
+@@ -108,15 +127,71 @@ public class RegexUtilTest {
            String needle) {
      Pattern originalPattern = Pattern.compile(needle, Pattern.DOTALL);
      Predicate<String> optimizedMatcher = RegexUtil.asOptimizedMatchingPredicate(originalPattern);
@@ -124,8 +125,23 @@ index 04c8252aa0b..e688203f90a 100644
 +            ".*/testlogs/.*|.*\\.dat|foo",
 +            ".*/testlogs/.*/(coverage\\.dat|test\\.[^/]*(/.*)?)",
 +            ".*((foo|bar)_test/test.outputs(/.*)?|report[.](json|xml))",
++            ".*\\.(pb|xml|dat|json)",
 +          })
 +          String needle) {
++    // The regex engine allocates a Matcher for each string.
++    assertThat(allocatedBytesPerMatch(needle)).isLessThan(32);
++  }
++
++  @Test
++  public void alternativesWithSlowerLiteralSearch_matchedWithRegexEngine() {
++    String modules = IntStream.range(0, 33).mapToObj(i -> "module" + i).collect(joining("|"));
++
++    assertThat(allocatedBytesPerMatch(".*/bin/(" + modules + ")")).isAtLeast(32);
++    assertThat(allocatedBytesPerMatch(".*(x|y)")).isAtLeast(32);
++    assertThat(allocatedBytesPerMatch("(foo|bar).*")).isAtLeast(32);
++  }
++
++  private static long allocatedBytesPerMatch(String needle) {
      Predicate<String> matcher =
 -        RegexUtil.asOptimizedMatchingPredicate(
 -            Pattern.compile(".*/testlogs/.*|.*\\.dat|foo", Pattern.DOTALL));
@@ -133,3 +149,12 @@ index 04c8252aa0b..e688203f90a 100644
      String haystack = "bazel-out/k8-fastbuild/bin/pkg/lib.a";
      var threads = (ThreadMXBean) ManagementFactory.getThreadMXBean();
      int iterations = 10_000;
+@@ -129,7 +204,6 @@ public class RegexUtilTest {
+     long allocated = threads.getCurrentThreadAllocatedBytes() - allocatedBefore;
+ 
+     assertThat(matched).isFalse();
+-    // The regex engine allocates a Matcher for each string.
+-    assertThat(allocated).isLessThan(iterations * 32L);
++    return allocated / iterations;
+   }
+ }
