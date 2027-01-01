@@ -1,7 +1,37 @@
 [
- {"name": "rules_haskell coverage wrapper with Bash 3.2, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-coverage-wrapper", "os": "macos-15"},
- {"name": "rules_haskell coverage wrapper, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-coverage-wrapper", "os": "ubuntu-24.04"},
- {"name": "rules_haskell inputs of ghc-pkg, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-inputs", "os": "ubuntu-24.04"},
- {"name": "rules_haskell inputs of ghc-pkg, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-inputs", "os": "macos-15"},
- {"name": "rules_haskell inputs of ghc-pkg, windows", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-inputs", "os": "windows-2022"}
+  {
+    "name": "rules_scala strict deps, analyzer, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
+    "script": "rules-scala-strict-deps-analyzer",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_scala strict deps, tests, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
+    "script": "rules-scala-strict-deps-tests",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_scala strict deps, thirdparty-2, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
+    "script": "rules-scala-strict-deps-thirdparty-2",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_scala strict deps, thirdparty-3-lts, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
+    "script": "rules-scala-strict-deps-thirdparty-3-lts",
+    "os": "ubuntu-24.04"
+  },
+  {
+    "name": "rules_scala strict deps, thirdparty-3-new, ubuntu-24.04",
+    "repo": "bazel-contrib/rules_scala",
+    "base": "2a8555ccaae07d949999a6bf4147b5e4de52ec10",
+    "script": "rules-scala-strict-deps-thirdparty-3-new",
+    "os": "ubuntu-24.04"
+  }
 ]

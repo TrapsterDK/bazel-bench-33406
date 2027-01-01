@@ -25,10 +25,10 @@ index ca87f5d0..e7510661 100644
  ### Include/exclude filters
  
 diff --git a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-index 6de69068..82390e42 100644
+index 6de69068..f4e00de9 100644
 --- a/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
 +++ b/third_party/dependency_analyzer/src/main/io/bazel/rulesscala/dependencyanalyzer/AstUsedJarFinder.scala
-@@ -142,4 +142,134 @@ class AstUsedJarFinder(
+@@ -142,4 +142,137 @@ class AstUsedJarFinder(
      }
      jars.toMap
    }
@@ -75,7 +75,6 @@ index 6de69068..82390e42 100644
 +      }
 +
 +    def recordAnnotation(annotation: AnnotationInfo): Unit = {
-+      recordType(annotation.atp, annotation.pos)
 +      // For named and default arguments, scalaArgs can hold only references to local values.
 +      named.traverse(annotation.original)
 +      annotation.javaArgs.values.foreach(recordAnnotationArg(_, annotation.pos))
@@ -129,6 +128,10 @@ index 6de69068..82390e42 100644
 +              case tpe: Type => recordType(tpe, tree.pos)
 +              case _         =>
 +            }
++          // Scalac rewrites `List[A]()` to `Nil`, which has A only in its type.
++          case ref: RefTree
++              if ref.symbol == definitions.NilModule && !ref.tpe.isInstanceOf[SingletonType] =>
++            recordType(ref.tpe, ref.pos)
 +          // The compiler adds the call. What it takes from the source is in the main call.
 +          case _: RefTree if tree.symbol != null && tree.symbol.isDefaultGetter =>
 +          case Import(qualifier, selectors) =>
