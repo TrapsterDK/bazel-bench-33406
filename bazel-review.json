@@ -1,9 +1,51 @@
 [
  {
-  "name": "regex groups, number of literals, linux",
+  "name": "prefetch cpu, benchmark, linux",
   "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-limit",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "prefetch-cpu-bench",
   "os": "ubuntu-24.04"
+ },
+ {
+  "name": "prefetch cpu, benchmark of #33493 on top, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "prefetch-cpu-bench-33493",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "prefetch cpu, tests, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "prefetch-cpu-tests",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "prefetch cpu, more tests, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "prefetch-cpu-tests-more",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "prefetch cpu, tests, windows",
+  "repo": "bazelbuild/bazel",
+  "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397",
+  "script": "prefetch-cpu-tests",
+  "os": "windows-2022"
+ },
+ {
+  "name": "prefetch cpu, RemoteTests base, macos",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "prefetch-cpu-mac-base",
+  "os": "macos-15"
+ },
+ {
+  "name": "prefetch cpu, RemoteTests fix, macos",
+  "repo": "bazelbuild/bazel",
+  "base": "0f4e2ea46c0a8bdfdcf02b4bb6f6f624c89e205e",
+  "script": "prefetch-cpu-mac-fix",
+  "os": "macos-15"
  }
 ]

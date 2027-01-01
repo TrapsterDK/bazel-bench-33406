@@ -1,8 +1,8 @@
 diff --git a/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java b/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
-index 5c8ee4ce063..3663a3d509f 100644
+index 5c8ee4ce063..32f24490040 100644
 --- a/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
 +++ b/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
-@@ -499,6 +499,23 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+@@ -499,6 +499,22 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
          return immediateVoidFuture();
        }
  
@@ -12,21 +12,20 @@ index 5c8ee4ce063..3663a3d509f 100644
 +          && metadata.getResolvedPath() == null
 +          && rewoundActionOutputs.isEmpty()
 +          && downloadCache.isFinished(inputPath.forHostFileSystem())) {
-+        @Nullable Path treeRoot = maybeGetTreeRoot(input, metadataSupplier);
-+        if (treeRoot == null) {
-+          return immediateVoidFuture();
++        if (input instanceof TreeFileArtifact child && child.isChildOfDeclaredDirectory()) {
++          @Nullable Path treeRoot = maybeGetTreeRoot(child, metadataSupplier);
++          if (treeRoot != null) {
++            recordTreeDirectories(
++                directoriesByTreeRoot, treeRoot.forHostFileSystem(), inputPath.forHostFileSystem());
++          }
 +        }
-+        if (inputPath.startsWith(treeRoot)) {
-+          recordTreeDirectories(
-+              directoriesByTreeRoot, treeRoot.forHostFileSystem(), inputPath.forHostFileSystem());
-+          return immediateVoidFuture();
-+        }
++        return immediateVoidFuture();
 +      }
 +
        var symlinks = getSymlinks(input, inputPath, metadata, metadataSupplier);
        // On Windows, the type of symlink depends on the target file and the target may have to
        // exist, so we plant symlinks in reverse order and only after any download has completed.
-@@ -755,15 +772,7 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+@@ -755,15 +771,7 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
              ? treeRoot.forHostFileSystem()
              : null;
      if (finalTreeRoot != null) {
@@ -43,7 +42,7 @@ index 5c8ee4ce063..3663a3d509f 100644
      }
  
      Completable download =
-@@ -804,6 +813,19 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+@@ -804,6 +812,19 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
          forceRefetch(finalPath));
    }
  
@@ -94,7 +93,7 @@ index 5bb34373293..709d3b30920 100644
       * @see AsyncTaskCache#invalidate
       */
 diff --git a/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java b/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
-index 67493317435..8101117945f 100644
+index 67493317435..4bb7e842735 100644
 --- a/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
 +++ b/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
 @@ -24,6 +24,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
@@ -192,6 +191,20 @@ index 67493317435..8101117945f 100644
    @Test
    public void prefetchFiles_downloadRemoteFiles_withResolvedPath() throws Exception {
      Map<ActionInput, FileArtifactValue> metadata = new HashMap<>();
+@@ -617,6 +698,13 @@ public abstract class ActionInputPrefetcherTestBase {
+             action, ImmutableList.of(secondChild), metadata::get, Priority.MEDIUM, Reason.INPUTS));
+ 
+     assertTreeReadableWritableAndExecutable(tree.getPath());
++
++    // Both children are already downloaded.
++    wait(
++        prefetcher.prefetchFilesInterruptibly(
++            action, children, metadata::get, Priority.MEDIUM, Reason.INPUTS));
++
++    assertTreeReadableWritableAndExecutable(tree.getPath());
+   }
+ 
+   @Test
 diff --git a/src/test/java/com/google/devtools/build/lib/remote/RemoteActionInputFetcherTest.java b/src/test/java/com/google/devtools/build/lib/remote/RemoteActionInputFetcherTest.java
 index e58175a0b5b..a3f66882d3a 100644
 --- a/src/test/java/com/google/devtools/build/lib/remote/RemoteActionInputFetcherTest.java

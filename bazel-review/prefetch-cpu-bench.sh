@@ -1,4 +1,5 @@
-# Builds Bazel with and without the change and compares server CPU and wall time.
+# Builds Bazel with and without the change and compares server CPU and wall time. With extra=33493 it
+# compares the change with the change plus bazelbuild/bazel#33493.
 set -euo pipefail
 P=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$P/prefetch-cpu-common.sh"
@@ -12,9 +13,16 @@ build() {
   bz build -c opt //src:bazel > build.log 2>&1 || { tail -50 build.log; echo "RESULT build $1 failed"; exit 1; }
   cp bazel-bin/src/bazel "$out/bazel-$1"
 }
-build base
-git apply "$P/prefetch-cpu.patch"
-build fix
+if [ "${extra:-}" = 33493 ]; then
+  git apply "$P/prefetch-cpu.patch"
+  build base
+  git apply "$P/prefetch-cpu-33493.patch"
+  build fix
+else
+  build base
+  git apply "$P/prefetch-cpu.patch"
+  build fix
+fi
 bazel shutdown
 python3 "$P/prefetch-cpu.py" "$out/bazel-base" "$out/bazel-fix" "$out/bazel-remote" "$out/measure" 12
 echo "RESULT done after ${SECONDS}s"

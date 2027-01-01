@@ -13,15 +13,33 @@ if [ "$RUNNER_OS" = Linux ]; then
   sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
   export ANDROID_HOME= ANDROID_NDK_HOME=
   sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 || exit 1
-  targets+=(
-    "$T/skyframe/rewinding:RewindingTest"
-    "$T/remote:DiskCacheIntegrationTest"
-    "$T/remote:RemoteModuleIntegrationTest"
-    "$T/remote:BuildWithoutTheBytesIntegrationTest"
-    //src/test/py/bazel:remote_repo_contents_cache_test
-    //src/test/py/bazel:remote_repo_contents_cache_rewinding_test
-    //src/test/shell/bazel/remote:build_without_the_bytes_test
-  )
+  if [ "${more:-}" = 1 ]; then
+    targets=(
+      "$T/exec:ExecTests"
+      "$T/remote:RemoteCircuitBreakerRecoveryIntegrationTest"
+      "$T/remote:ChunkedCacheFastCdcIntegrationTest"
+      "$T/remote:ChunkedCacheRepMaxIntegrationTest"
+      "$T/remote:ChunkedDiskCacheIntegrationTest"
+      //src/test/shell/bazel:disk_cache_test
+      //src/test/shell/bazel:path_mapping_test
+      //src/test/shell/bazel/remote:remote_execution_test
+      //src/test/shell/bazel/remote:remote_execution_http_test
+      //src/test/shell/bazel/remote:remote_execution_sandboxing_test
+      //src/test/shell/bazel/remote:remote_execution_tls_test
+      //src/test/shell/bazel/remote:remote_execution_mtls_test
+      //src/test/shell/bazel/remote:remote_execution_with_xattr_test
+    )
+  else
+    targets+=(
+      "$T/skyframe/rewinding:RewindingTest"
+      "$T/remote:DiskCacheIntegrationTest"
+      "$T/remote:RemoteModuleIntegrationTest"
+      "$T/remote:BuildWithoutTheBytesIntegrationTest"
+      //src/test/py/bazel:remote_repo_contents_cache_test
+      //src/test/py/bazel:remote_repo_contents_cache_rewinding_test
+      //src/test/shell/bazel/remote:build_without_the_bytes_test
+    )
+  fi
 fi
 failed_targets=()
 for target in "${targets[@]}"; do

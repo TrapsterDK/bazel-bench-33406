@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import statistics
 import subprocess
@@ -21,8 +22,12 @@ TICKS = os.sysconf("SC_CLK_TCK")
 # name: (external inputs, generated inputs, tree children, own generated inputs, actions)
 CASES = {
     "shared": (1000, 1000, 500, 0, 2000),
+    "shared, without the repo contents cache": (1000, 1000, 500, 0, 2000),
     "own": (0, 0, 0, 20, 1500),
 }
+# The other cases use --experimental_remote_repo_contents_cache. Without it, the repository rule runs
+# again in every round and the external files are local.
+WITHOUT_REPO_CACHE = "shared, without the repo contents cache"
 
 EXT_BZL = '''
 def _repo_impl(ctx):
@@ -98,7 +103,8 @@ def generate(ws, case, log):
 
 class Bench:
     def __init__(self, name, out):
-        self.case, self.out = CASES[name], out / name
+        self.case, self.out = CASES[name], out / re.sub(r"\W+", "-", name)
+        self.repo_cache = name != WITHOUT_REPO_CACHE
         self.ws, self.log = self.out / "ws", self.out / "repo-runs"
         self.out.mkdir(parents=True)
         self.log.write_text("")
@@ -107,7 +113,7 @@ class Bench:
     def command(self, binary, *args):
         return [str(binary), "--ignore_all_rc_files", f"--output_user_root={self.out.parent / 'root'}",
                 f"--output_base={self.out / 'ob'}", "--host_jvm_args=-Xmx4g",
-                "--experimental_remote_repo_contents_cache", *args]
+                f"--{'' if self.repo_cache else 'no'}experimental_remote_repo_contents_cache", *args]
 
     def call(self, binary, *args):
         result = subprocess.run(self.command(binary, *args), cwd=self.ws, capture_output=True, text=True,
@@ -166,7 +172,7 @@ class Bench:
         runs = len(self.log.read_text())
         fresh, text = self.build(binary)
         summary = self.check(text)
-        if len(self.log.read_text()) != runs:
+        if self.repo_cache and len(self.log.read_text()) != runs:
             sys.exit("the external repository was fetched again, not served from the cache")
         again, text = self.build(binary)
         self.check(text)
