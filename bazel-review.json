@@ -1,1 +1,4 @@
-[{"name": "regex groups, micro benchmark and generated patterns, linux", "repo": "bazelbuild/bazel", "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f", "script": "regex-groups-micro", "os": "ubuntu-24.04"}]
+[
+ {"name": "gazelle 2608 WORKSPACE repositories, ubuntu-24.04", "repo": "bazel-contrib/bazel-gazelle", "base": "ca71527236f681d0546e4404ad55a088888b3e0c", "script": "gazelle-2608-workspace", "os": "ubuntu-24.04"},
+ {"name": "gazelle 2605 go_repository callers, ubuntu-24.04", "repo": "bazel-contrib/bazel-gazelle", "base": "ca71527236f681d0546e4404ad55a088888b3e0c", "script": "gazelle-2605-callers", "os": "ubuntu-24.04"}
+]
