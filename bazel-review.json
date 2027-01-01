@@ -1,9 +1,7 @@
 [
- {
-  "name": "regex groups, strings that match, linux",
-  "repo": "bazelbuild/bazel",
-  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-  "script": "regex-groups-matching",
-  "os": "ubuntu-24.04"
- }
+ {"name": "rules_haskell ghc-pkg inputs, separate test, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-inputs", "os": "ubuntu-24.04"},
+ {"name": "rules_haskell ghc-pkg inputs, separate test, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-inputs", "os": "macos-15"},
+ {"name": "rules_haskell ghc-pkg inputs, separate test, windows", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-inputs", "os": "windows-2022"},
+ {"name": "rules_haskell ghc-pkg inputs with GHC 9.2.8 and docker, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-old-ghc", "os": "ubuntu-24.04"},
+ {"name": "rules_haskell cost of the ghc-pkg inputs with lib/bin/ghc-pkg, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-cost", "os": "ubuntu-24.04"}
 ]
