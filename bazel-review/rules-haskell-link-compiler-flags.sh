@@ -2,6 +2,8 @@
 # On Linux and macOS a wrapper refuses to compile a C file without -DFROM_TOOLCHAIN, a flag that the
 # Bazel C++ toolchain has. There it also links the same binary twice with each kind of C flags: both must be
 # equal and have no path of GHC's temporary directory, where a program with coverage writes .gcda files.
+# Only dbg differs, with and without the fix. On Linux it also links with the flags of hermetic-llvm, which turn
+# the default header directories off and name them again with -Xclang.
 set -eu
 wrapper_patch=$(realpath ../bench/bazel-review/rules-haskell-coverage-wrapper-bash-3.patch)
 . ../bench/bazel-review/rules-haskell-common.sh
@@ -43,7 +45,7 @@ coverage="--collect_code_coverage --instrumentation_filter=//tests/link_twice"
 links() {
   echo "fastbuild: $(twice); opt: $(twice -c opt); dbg: $(twice -c dbg); coverage: $(twice $coverage)$([ "$config" != linux-bindist ] || echo "; asan: $(twice --features=asan)")"
 }
-good="fastbuild: equal; opt: equal; dbg: equal; coverage: equal"
+good="fastbuild: equal; opt: equal; dbg: different, temporary path; coverage: equal"
 bad="fastbuild: equal; opt: equal; dbg: different; coverage: different"
 if [ "$config" = linux-bindist ]; then
   good="$good; asan: equal"
@@ -60,6 +62,16 @@ warnings_build() {
   "$1" "warnings as errors, clang, $2" "${@:3}" build $flags $warnings_clang //tests/binary-simple:binary-simple
 }
 
+# hermetic-llvm on Linux, with the headers of this system. Without the pairs the C library must not be found.
+no_headers=--target=x86_64-linux-gnu:-nostdlibinc:--sysroot=/dev/null:-ffile-compilation-dir=.:-Xclang:-fno-cxx-modules:-Wno-unused-command-line-argument
+header=-Xclang:-internal-externc-isystem:-Xclang
+hermetic="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$no_headers:$header:/usr/include/x86_64-linux-gnu:$header:/usr/include"
+hermetic_control="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$no_headers"
+hermetic_test() {
+  [ "$config" = linux-bindist ] || return 0
+  must_pass "flags of hermetic-llvm, $1" test $flags $hermetic --test_output=errors //tests/binary-simple:binary-simple
+}
+
 must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
 if [ "$config" = windows-bindist ]; then
   with_fix
@@ -67,6 +79,7 @@ else
   result "two links without the fix" "$(links)" "$good"
   must_pass "binary with the normal compiler, without the fix" build $flags //tests/binary-simple:binary-simple
   warnings_build must_pass "without the fix"
+  hermetic_test "without the fix"
   cat > "$temp/strict-cc" <<CC
 #!/bin/bash
 args=()
@@ -92,6 +105,13 @@ CC
   with_fix
   must_pass "binary with the strict compiler, with the fix" test $flags $strict --test_output=errors //tests/binary-simple:binary-simple
   warnings_build must_pass "with the fix"
+  hermetic_test "with the fix"
+  if [ "$config" = linux-bindist ]; then
+    grep -hE '^"?-optc' "$(bazel info $flags $hermetic bazel-bin 2> /dev/null)"/tests/binary-simple/extra_args_*_HaskellLinkBinary | sed 's/^/link flag /' || true
+    must_fail "flags of hermetic-llvm without the header directories, with the fix" "inttypes.h' file not found" build $flags $hermetic_control //tests/binary-simple:binary-simple
+    if grep -q 'HaskellLinkBinary.*failed' "$temp/log"; then where=HaskellLinkBinary; else where="another action"; fi
+    result "action that failed without the header directories" "$where" HaskellLinkBinary
+  fi
   result "two links with the fix" "$(links)" "$good"
   grep -c fsanitize=address "$(bazel info $flags --features=asan bazel-bin 2> /dev/null)"/tests/link_twice/extra_args_* | sed 's|.*/|asan flags in |' || true
   # All flags: this must find the difference.

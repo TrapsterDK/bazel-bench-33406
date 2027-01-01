@@ -1,72 +1,57 @@
 diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
-index cbb4b5e5..8910fcee 100644
+index cbb4b5e5..c0595d3d 100644
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
-@@ -107,6 +107,63 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
+@@ -107,6 +107,48 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
      )
      return linker_flags_file
  
-+# C compiler options with a value, in the same or in the next argument.
-+_MAIN_FILE_OPTIONS = (
-+    "--sysroot",
-+    "-B",
-+    "-D",
-+    "-F",
-+    "-I",
-+    "-U",
-+    "-arch",
-+    "-idirafter",
-+    "-iframework",
-+    "-iquote",
-+    "-isysroot",
-+    "-isystem",
-+    "-resource-dir",
-+    "-target",
++# Prefixes of C compiler flags that can break the C file for the main function.
++# The headers of GHC do not compile with some warnings as errors or with C89.
++# Coverage, debug and sanitizer flags can store the path of the file in the
++# binary, and that path contains the process ID of GHC.
++_UNWANTED_MAIN_FILE_FLAGS = (
++    "--coverage",
++    "--pedantic",
++    "--std=",
++    "-W",
++    "-Xassembler",
++    "-ansi",
++    "-coverage",
++    "-debug-info-kind=",
++    "-f",
++    "-g",
++    "-pedantic",
++    "-std=",
 +)
 +
-+# Prefixes of C compiler flags that are always a single argument.
-+_MAIN_FILE_FLAGS = (
-+    "--gcc-install-dir=",
-+    "--gcc-toolchain=",
-+    "--target=",
-+    "-O",  # _FORTIFY_SOURCE warns without it.
-+    "-Wno-",  # Bazel redefines __DATE__, for example.
-+    "-m",
-+    "-no-canonical-prefixes",
-+    "-nobuiltininc",
-+    "-nostdinc",
-+    "-nostdlibinc",
-+)
++# Exceptions: -Wno- turns off warnings, for example about the __DATE__ that
++# Bazel defines. The others can say where the headers are.
++_WANTED_MAIN_FILE_FLAGS = ("-Wno-", "-Wp,", "-gcc-")
++
++def _is_main_file_flag(flag):
++    flag = flag.removeprefix("-Xclang=")
++    return flag.startswith(_WANTED_MAIN_FILE_FLAGS) or not flag.startswith(_UNWANTED_MAIN_FILE_FLAGS)
 +
 +def main_file_flags(compiler_flags):
-+    """Returns the flags for the C file that GHC generates for the main function.
-+
-+    It needs the flags that find and configure the headers and pick the target.
-+    Others can do harm: with -Werror and -pedantic the headers of GHC do not
-+    compile, and coverage, debug and sanitizer flags can store the path of the
-+    file in the binary, which contains the process ID of GHC.
-+    """
++    """Returns the flags for the C file that GHC generates for the main function."""
 +    flags = []
-+    option = None
++    option = []
 +    for flag in compiler_flags:
-+        if option:
-+            # The value of the previous argument.
-+            if option in _MAIN_FILE_OPTIONS:
-+                flags.append(flag)
-+            option = None
-+        elif flag == "-mllvm" or flag.startswith("-X"):
-+            # The value is a flag for another tool, like in -Xassembler -g.
-+            option = flag
-+        elif flag.startswith(_MAIN_FILE_OPTIONS + _MAIN_FILE_FLAGS):
-+            flags.append(flag)
-+            if flag in _MAIN_FILE_OPTIONS:
-+                option = flag
++        if not option and (flag == "-mllvm" or flag.startswith("-X") and not flag.startswith("-Xclang=")):
++            # Belongs to the next argument, like in -Xclang -internal-isystem.
++            option = [flag]
++            continue
++        argument = option + [flag]
++        option = []
++        if all([_is_main_file_flag(part) for part in argument]):
++            flags.extend(argument)
 +    return flags
 +
  def link_binary(
          hs,
          cc,
-@@ -131,6 +188,7 @@ def link_binary(
+@@ -131,6 +173,7 @@ def link_binary(
  
      args = hs.actions.args()
      args.add_all(cc.linker_flags, format_each = "-optl%s")
@@ -169,7 +154,7 @@ index 124ee380..4d5c7059 100644
 +    name = "main_file_flags_test",
 +)
 diff --git a/rules_haskell_tests/tests/unit-tests/tests.bzl b/rules_haskell_tests/tests/unit-tests/tests.bzl
-index 852dff38..b74957ff 100644
+index 852dff38..323ac565 100644
 --- a/rules_haskell_tests/tests/unit-tests/tests.bzl
 +++ b/rules_haskell_tests/tests/unit-tests/tests.bzl
 @@ -3,6 +3,7 @@ load(
@@ -180,7 +165,7 @@ index 852dff38..b74957ff 100644
  load("@rules_haskell//haskell:private/cabal_resource_set.bzl", "cabal_resource_set")
  load("@rules_haskell//haskell:private/list.bzl", "list")
  load("@rules_haskell//haskell:private/path_utils.bzl", "create_rpath_entry", "parent_dir_path")
-@@ -97,3 +98,29 @@ def cabal_resource_set_test_impl(ctx):
+@@ -97,3 +98,30 @@ def cabal_resource_set_test_impl(ctx):
      return unit.end(env)
  
  cabal_resource_set_test = unit.make(cabal_resource_set_test_impl)
@@ -188,24 +173,25 @@ index 852dff38..b74957ff 100644
 +def main_file_flags_test_impl(ctx):
 +    env = unit.begin(ctx)
 +    for kept in [
-+        ["--sysroot=/root", "--target=aarch64-linux-gnu", "-I/a", "-DX=1", "-UX"],
-+        ["--sysroot", "/root", "-target", "arm64-apple-macos", "-isystem", "/a", "-I", "/b", "-D", "X"],
-+        ["-isystem/a", "-nostdinc", "-no-canonical-prefixes", "-march=armv8-a", "-O2", "-Wno-error"],
++        ["--sysroot=/root", "--target=aarch64-linux-gnu", "-I/a", "-DX=1", "-UX", "-march=armv8-a", "-O2"],
++        ["--sysroot", "/root", "-target", "arm64-apple-macos", "-isystem", "/a", "-gcc-toolchain", "/b"],
++        ["-no-canonical-prefixes", "-Wno-builtin-macro-redefined", "-Wp,-I/a"],
++        ["-Xclang=--dependent-lib=dl", "-mllvm", "-inline-threshold=100", "-Xpreprocessor", "-I/a"],
++        # The headers of hermetic-llvm on Linux.
++        ["-nostdlibinc", "--sysroot=/dev/null", "-Xclang", "-internal-externc-isystem", "-Xclang", "/a"],
 +    ]:
 +        asserts.equals(env, kept, main_file_flags(kept))
 +
-+    # The flag after each of these must not be lost or taken for a value.
 +    for dropped in [
-+        ["-Werror", "-Wall", "-Wconversion", "-pedantic", "-pedantic-errors", "-std=c89"],
++        ["-Werror", "-Wall", "-Wconversion", "-pedantic", "-pedantic-errors", "-std=c89", "-ansi"],
 +        ["-g", "-gdwarf-5", "--coverage", "-fprofile-arcs", "-fsanitize=address"],
-+        ["-Wa,-g", "-Wp,-DX", "-Wl,-s"],
++        ["-Wa,-g"],
 +        ["-Xassembler", "-gdwarf-5"],
 +        ["-Xclang", "-fcoverage-mapping"],
-+        ["-Xclang", "-isystem", "-Xclang", "/a"],
-+        ["-Xpreprocessor", "-DX"],
-+        ["-mllvm", "-inline-threshold=100"],
-+        ["-include", "a.h", "-MF", "a.d"],
++        ["-Xclang=-fcoverage-mapping"],
++        ["-Xclang", "-debug-info-kind=standalone"],
 +    ]:
++        # The flag after it must stay.
 +        asserts.equals(env, ["-isystem", "/a"], main_file_flags(dropped + ["-isystem", "/a"]))
 +    return unit.end(env)
 +

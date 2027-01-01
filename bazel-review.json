@@ -1,16 +1,5 @@
 [
-  {
-    "name": "rules_ruby 497 lockfile after bundle lock, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-windows-lock",
-    "os": "windows-2022"
-  },
-  {
-    "name": "rules_ruby 497 alternative without the exit line, windows-2022",
-    "repo": "bazel-contrib/rules_ruby",
-    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
-    "script": "nodraft-ruby-windows-no-exit",
-    "os": "windows-2022"
-  }
+ {"name": "rules_haskell C flags when linking, drop-list, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "ubuntu-24.04"},
+ {"name": "rules_haskell C flags when linking, drop-list, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "macos-15"},
+ {"name": "rules_haskell C flags when linking, drop-list, windows", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-link-compiler-flags", "os": "windows-2022"}
 ]
