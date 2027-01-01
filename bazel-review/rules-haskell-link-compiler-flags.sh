@@ -7,8 +7,6 @@ wrapper_patch=$(realpath ../bench/bazel-review/rules-haskell-coverage-wrapper-ba
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-link-compiler-flags
 new_test=//tests/binary-simple:link-compiler-flags-test
-coverage_test=//tests/binary-simple:no-cc-coverage-flags-test
-
 mkdir tests/link_twice
 cat > tests/link_twice/BUILD.bazel <<'BUILD'
 load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
@@ -17,6 +15,8 @@ haskell_binary(
     name = "program",
     testonly = True,
     srcs = ["Main.hs"],
+    # These options are a string in the C file, which AddressSanitizer describes with the path of the file.
+    ghcopts = ["-with-rtsopts=-A2m"],
     deps = ["//tests/hackage:base"],
 )
 BUILD
@@ -34,15 +34,20 @@ twice() {
   if cmp -s "$temp/program1" "$temp/program2"; then out=equal; else out=different; fi
   if LC_ALL=C grep -qaE '/ghc[0-9]+_(tmp_)?[0-9]+/' "$temp/program1"; then out="$out, temporary path"; fi
   touch "$temp/marker"
-  [ "$("$bin/tests/link_twice/program")" = ok ] || out="$out, does not run"
+  [ "$(ASAN_OPTIONS=detect_leaks=0 "$bin/tests/link_twice/program")" = ok ] || out="$out, does not run"
   if find /tmp/ "${TMPDIR:-/tmp}/" "$RUNNER_TEMP" -name '*.gcda' -newer "$temp/marker" 2> /dev/null | grep -q .; then out="$out, writes .gcda"; fi
   echo "$out"
 }
 coverage="--collect_code_coverage --instrumentation_filter=//tests/link_twice"
 links() {
-  echo "fastbuild: $(twice); opt: $(twice -c opt); dbg: $(twice -c dbg); coverage: $(twice $coverage)"
+  echo "fastbuild: $(twice); opt: $(twice -c opt); dbg: $(twice -c dbg); coverage: $(twice $coverage)$([ "$config" != linux-bindist ] || echo "; asan: $(twice --features=asan)")"
 }
 good="fastbuild: equal; opt: equal; dbg: equal; coverage: equal"
+bad="fastbuild: equal; opt: equal; dbg: different; coverage: different"
+if [ "$config" = linux-bindist ]; then
+  good="$good; asan: equal"
+  bad="$bad; asan: different"
+fi
 
 must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
 if [ "$config" = windows-bindist ]; then
@@ -75,14 +80,12 @@ CC
   with_fix
   must_pass "binary with the strict compiler, with the fix" test $flags $strict --test_output=errors //tests/binary-simple:binary-simple
   result "two links with the fix" "$(links)" "$good"
-  # The flags alone, without -g0 and without #2566: this must find the difference.
-  sed -i.bak '/-optc-g0/d' ../haskell/private/actions/link.bzl
-  result "removed lines" "$(diff ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl | grep -c '^<')" 1
-  git show HEAD:haskell/cc.bzl > "$temp/cc.bzl"
-  cp ../haskell/cc.bzl "$temp/cc.bzl.fix"
-  cp "$temp/cc.bzl" ../haskell/cc.bzl
-  result "two links with only the flags differ" "$(links | sed 's/different[^;]*/different/g')" "fastbuild: equal; opt: equal; dbg: different; coverage: different"
-  cp "$temp/cc.bzl.fix" ../haskell/cc.bzl
+  grep -c fsanitize=address "$(bazel info $flags --features=asan bazel-bin 2> /dev/null)"/tests/link_twice/extra_args_* | sed 's|.*/|asan flags in |' || true
+  # All flags: this must find the difference.
+  sed -i.bak 's/_main_file_flags(cc.compiler_flags)/cc.compiler_flags/' ../haskell/private/actions/link.bzl
+  result "changed lines" "$(diff ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl | grep -c '^>')" 1
+  result "two links with all flags" "$(links | sed 's/different[^;]*/different/g')" "$bad"
+  must_fail "new test with all flags" 'Expected.*but got.*-optc-g' test $flags --test_output=errors $new_test
   mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
 
   # The wrapper of the rules needs #2587 for Bash 3.2 on macOS.
@@ -92,6 +95,6 @@ CC
   git -C .. apply -R "$wrapper_patch"
 fi
 rm -r tests/link_twice
-must_pass "new tests with the fix" test $flags --test_output=errors $new_test $coverage_test
+must_pass "new test with the fix" test $flags --test_output=errors $new_test
 all_tests //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
 finish
