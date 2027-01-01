@@ -1,8 +1,28 @@
 diff --git a/haskell/cabal.bzl b/haskell/cabal.bzl
-index bf406114..1115f368 100644
+index bf406114..b8d4e172 100644
 --- a/haskell/cabal.bzl
 +++ b/haskell/cabal.bzl
-@@ -155,6 +155,8 @@ def _cabal_toolchain_info(hs, cc, workspace_name, runghc):
+@@ -136,25 +136,17 @@ def _uniquify(xs):
+ def _cabal_toolchain_info(hs, cc, workspace_name, runghc):
+     """Yields a struct containing the toolchain information needed by the cabal wrapper"""
+ 
+-    # If running on darwin but XCode is not installed (i.e., only the Command
+-    # Line Tools are available), then Bazel will make ar_executable point to
+-    # "/usr/bin/libtool". Since we call ar directly, override it.
+-    # TODO: remove this if Bazel fixes its behavior.
+-    # Upstream ticket: https://github.com/bazelbuild/bazel/issues/5127.
+-    ar = cc.tools.ar
+-    if paths.basename(ar) == "libtool":
+-        # assume `ar` is available at the same place
+-        ar = paths.join(paths.dirname(ar), "ar")
+-
+     return struct(
+         ghc = hs.tools.ghc.path,
+         ghc_pkg = hs.tools.ghc_pkg.path,
+         hsc2hs = hs.tools.hsc2hs.path,
+         runghc = runghc.path,
+-        ar = ar,
++        ar = cc.tools.ar,
          cc = cc.tools.cc.executable.path,
          ld = cc.tools.ld,
          strip = cc.tools.strip,
@@ -11,7 +31,7 @@ index bf406114..1115f368 100644
          is_windows = hs.toolchain.is_windows,
          workspace = workspace_name,
          ghc_cc_args = ghc_cc_program_args(hs, "$CC", "$LD"),
-@@ -243,7 +245,7 @@ def _prepare_cabal_inputs(
+@@ -243,7 +235,7 @@ def _prepare_cabal_inputs(
          hs.toolchain.is_windows,
          posix.paths + hs.tools_config.path_for_cabal,
      )
@@ -20,7 +40,7 @@ index bf406114..1115f368 100644
          env["SDKROOT"] = "macosx"  # See haskell/private/actions/link.bzl
  
      if verbose:
-@@ -268,15 +270,6 @@ def _prepare_cabal_inputs(
+@@ -268,15 +260,6 @@ def _prepare_cabal_inputs(
      ]
      extra_args = ["--flags=" + " ".join(flags)]
  
@@ -36,7 +56,7 @@ index bf406114..1115f368 100644
      ghc_version = [int(x) for x in hs.toolchain.version.split(".")]
      if dynamic_file:
          # See Note [No PIE when linking] in haskell/private/actions/link.bzl
-@@ -787,6 +780,12 @@ haskell_cabal_library = rule(
+@@ -787,6 +770,12 @@ haskell_cabal_library = rule(
          "_cc_toolchain": attr.label(
              default = Label("@rules_cc//cc:current_cc_toolchain"),
          ),
@@ -49,7 +69,7 @@ index bf406114..1115f368 100644
          "verbose": attr.bool(
              default = True,
              doc = "Whether to show the output of the build",
-@@ -808,7 +807,7 @@ haskell_cabal_library = rule(
+@@ -808,7 +797,7 @@ haskell_cabal_library = rule(
          "@rules_haskell//haskell:toolchain",
          "@rules_sh//sh/posix:toolchain_type",
      ],
@@ -58,7 +78,7 @@ index bf406114..1115f368 100644
      doc = """\
  Use Cabal to build a library.
  
-@@ -1043,6 +1042,12 @@ haskell_cabal_binary = rule(
+@@ -1043,6 +1032,12 @@ haskell_cabal_binary = rule(
          "_cc_toolchain": attr.label(
              default = Label("@rules_cc//cc:current_cc_toolchain"),
          ),
@@ -71,7 +91,7 @@ index bf406114..1115f368 100644
          "verbose": attr.bool(
              default = True,
              doc = "Whether to show the output of the build",
-@@ -1052,7 +1057,7 @@ haskell_cabal_binary = rule(
+@@ -1052,7 +1047,7 @@ haskell_cabal_binary = rule(
          "@rules_haskell//haskell:toolchain",
          "@rules_sh//sh/posix:toolchain_type",
      ],
@@ -81,9 +101,21 @@ index bf406114..1115f368 100644
  Use Cabal to build a binary.
  
 diff --git a/haskell/cc.bzl b/haskell/cc.bzl
-index 7e48beac..38bc95fc 100644
+index 7e48beac..76b6a0fc 100644
 --- a/haskell/cc.bzl
 +++ b/haskell/cc.bzl
+@@ -3,10 +3,10 @@
+ These rules are deprecated.
+ """
+ 
+-load("@bazel_skylib//lib:paths.bzl", "paths")
+ load(
+     "@rules_cc//cc:action_names.bzl",
+     "CPP_LINK_EXECUTABLE_ACTION_NAME",
++    "CPP_LINK_STATIC_LIBRARY_ACTION_NAME",
+     "C_COMPILE_ACTION_NAME",
+ )
+ load("@rules_cc//cc:defs.bzl", "CcInfo", "cc_common")
 @@ -17,6 +17,7 @@ load(
      "HaskellInfo",
  )
@@ -92,20 +124,38 @@ index 7e48beac..38bc95fc 100644
  
  CcInteropInfo = provider(
      doc = "Information needed for interop with cc rules.",
-@@ -138,9 +139,10 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
-     # TODO: remove this if Bazel fixes its behavior.
-     # Upstream ticket: https://github.com/bazelbuild/bazel/issues/5127.
-     ar = tools["ar"]
+@@ -132,18 +133,21 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+         "strip": cc_toolchain.strip_executable,
+     }
+ 
+-    # If running on darwin but XCode is not installed (i.e., only the Command
+-    # Line Tools are available), then Bazel will make ar_executable point to
+-    # "/usr/bin/libtool". Since we call ar directly, override it.
+-    # TODO: remove this if Bazel fixes its behavior.
+-    # Upstream ticket: https://github.com/bazelbuild/bazel/issues/5127.
+-    ar = tools["ar"]
 -    if paths.basename(ar) == "libtool":
 -        # assume `ar` is available at the same place
 -        tools["ar"] = paths.join(paths.dirname(ar), "ar")
-+    if paths.basename(ar) in ["libtool", "llvm-libtool-darwin"]:
-+        tools["ar"] = darwin_tool(ar, "ar")
-+    tools["otool"] = darwin_tool(ar, "otool")
-+    tools["install_name_tool"] = darwin_tool(ar, "install_name_tool")
- 
+-
      env = {}
      if hs_toolchain.is_darwin:
++        # Toolchains on darwin usually archive with a kind of libtool. Since we
++        # call ar directly, override it.
++        # Upstream ticket: https://github.com/bazelbuild/bazel/issues/5127.
++        #
++        # Bazel 7 and 8 make up ar_executable if the toolchain only names its
++        # tools by action, so ask for the action.
++        archiver = cc_common.get_tool_for_action(
++            feature_configuration = feature_configuration,
++            action_name = CPP_LINK_STATIC_LIBRARY_ACTION_NAME,
++        )
++        for name in ["ar", "otool", "install_name_tool"]:
++            tools[name] = darwin_tool(archiver, name, cc_toolchain.all_files)
++
+         env["CC_WRAPPER_PLATFORM"] = "darwin"
+     elif hs_toolchain.is_windows:
+         env["CC_WRAPPER_PLATFORM"] = "windows"
 diff --git a/haskell/experimental/private/module.bzl b/haskell/experimental/private/module.bzl
 index e94f2bd2..89f33382 100644
 --- a/haskell/experimental/private/module.bzl
@@ -210,7 +260,7 @@ index 61a3d630..33ae45ee 100755
          path_args +\
          [ "--package-db=" + package_database ], # This arg must come last.
 diff --git a/haskell/private/cc_wrapper.bzl b/haskell/private/cc_wrapper.bzl
-index 7cb8bffa..271b069d 100644
+index 7cb8bffa..6a76c87d 100644
 --- a/haskell/private/cc_wrapper.bzl
 +++ b/haskell/private/cc_wrapper.bzl
 @@ -4,6 +4,7 @@ load("@rules_cc//cc:defs.bzl", "cc_common")
@@ -225,13 +275,13 @@ index 7cb8bffa..271b069d 100644
              "{:workspace:}": ctx.workspace_name,
              "{:platform:}": ctx.attr.platform,
              "{:bindir:}": paths.dirname(ar),
-+            "{:otool:}": darwin_tool(ar, "otool"),
-+            "{:install_name_tool:}": darwin_tool(ar, "install_name_tool"),
++            "{:otool:}": darwin_tool(ar, "otool", cc_toolchain.all_files),
++            "{:install_name_tool:}": darwin_tool(ar, "install_name_tool", cc_toolchain.all_files),
          },
      )
      return [DefaultInfo(
 diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
-index 9379a215..df995fb5 100644
+index 9379a215..ccc2eb46 100644
 --- a/haskell/private/cc_wrapper.py.tpl
 +++ b/haskell/private/cc_wrapper.py.tpl
 @@ -89,10 +89,12 @@ WORKSPACE = "{:workspace:}"
@@ -253,7 +303,7 @@ index 9379a215..df995fb5 100644
  # --------------------------------------------------------------------
  
  
-+def runfiles_path(path):
++def cc_runfiles_path(path):
 +    """Get the path of a file in the runfiles from its path in the execroot."""
 +    # We must use "/" instead of os.path.join on Windows, because the
 +    # Bazel runfiles_manifest file uses "/" separators.
@@ -273,58 +323,65 @@ index 9379a215..df995fb5 100644
              elif exe_path is not None and os.path.isfile(exe_path):
                  r = bazel_runfiles.CreateDirectoryBased(exe_path + ".runfiles")
 -        cc = r.Rlocation("/".join([WORKSPACE, CC]))
-+        cc = r.Rlocation(runfiles_path(CC))
++        cc = r.Rlocation(cc_runfiles_path(CC))
          if cc is None and is_windows():
 -            # We must use "/" instead of os.path.join on Windows, because the
 -            # Bazel runfiles_manifest file uses "/" separators.
 -            cc = r.Rlocation("/".join([WORKSPACE, CC + ".exe"]))
-+            cc = r.Rlocation(runfiles_path(CC + ".exe"))
++            cc = r.Rlocation(cc_runfiles_path(CC + ".exe"))
          if cc is None:
              sys.stderr.write("CC not found '{}'.\n".format(CC))
              sys.exit(1)
 diff --git a/haskell/private/path_utils.bzl b/haskell/private/path_utils.bzl
-index 99828f81..988ddf98 100644
+index 99828f81..55a72dd2 100644
 --- a/haskell/private/path_utils.bzl
 +++ b/haskell/private/path_utils.bzl
-@@ -673,3 +673,22 @@ def match_label(patterns, label):
+@@ -673,3 +673,29 @@ def match_label(patterns, label):
          return True
      else:
          return patterns.target == target
 +
-+def darwin_tool(archiver, name):
++def darwin_tool(archiver, name, toolchain_files):
 +    """Get the path to a tool of the cc toolchain on Darwin.
 +
 +    Args:
 +      archiver: string, path to the archiver of the cc toolchain.
 +      name: string, name of the tool in Apple's toolchain.
++      toolchain_files: depset of File, all files of the cc toolchain.
 +
 +    Returns:
 +      string, path to the tool.
 +    """
 +    directory = paths.dirname(archiver)
 +    basename = paths.basename(archiver)
++    is_libtool = basename in ["libtool", "llvm-libtool-darwin", "apple-support-ar-wrapper"]
++    if name == "ar" and not is_libtool:
++        return archiver
 +    if basename.startswith("llvm-"):
 +        return paths.join(directory, "llvm-" + name.replace("_", "-"))
-+    if basename == "libtool" and not paths.is_absolute(archiver):
++    tool = paths.join(directory, name)
++    if (is_libtool and
++        not paths.is_absolute(archiver) and
++        tool not in [file.path for file in toolchain_files.to_list()]):
 +        # apple_support wraps libtool and takes the other tools from Xcode.
 +        return paths.join("/usr/bin", name)
-+    return paths.join(directory, name)
++    return tool
 diff --git a/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py b/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
-index 82bb4a64..a53c24b4 100644
+index 82bb4a64..7c7bd862 100644
 --- a/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
 +++ b/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
 @@ -80,6 +80,15 @@ class OriginRpathTest(unittest.TestCase):
              rpath,
          )
  
-+    def test_runfiles_path(self):
++    def test_cc_runfiles_path(self):
 +        for path, expected in [
 +            ("bazel-out/k8-opt-exec/bin/external/cc_config/clang", "cc_config/clang"),
 +            ("external/cc_config/bin/clang", "cc_config/bin/clang"),
 +            ("bazel-out/k8-opt-exec/bin/toolchain/clang", "{:workspace:}/toolchain/clang"),
 +            ("toolchain/clang", "{:workspace:}/toolchain/clang"),
 +        ]:
-+            self.assertEqual(self.linux.runfiles_path(path), expected)
++            self.assertEqual(self.linux.cc_runfiles_path(path), expected)
 +
  
  if __name__ == "__main__":
@@ -386,7 +443,7 @@ index 124ee380..ba91b9b8 100644
      name = "all_files",
      testonly = True,
 diff --git a/rules_haskell_tests/tests/unit-tests/tests.bzl b/rules_haskell_tests/tests/unit-tests/tests.bzl
-index 852dff38..dd8d7848 100644
+index 852dff38..a60abf69 100644
 --- a/rules_haskell_tests/tests/unit-tests/tests.bzl
 +++ b/rules_haskell_tests/tests/unit-tests/tests.bzl
 @@ -5,7 +5,7 @@ load(
@@ -398,22 +455,32 @@ index 852dff38..dd8d7848 100644
  
  def parent_dir_path_test_impl(ctx):
      env = unit.begin(ctx)
-@@ -97,3 +97,18 @@ def cabal_resource_set_test_impl(ctx):
+@@ -97,3 +97,28 @@ def cabal_resource_set_test_impl(ctx):
      return unit.end(env)
  
  cabal_resource_set_test = unit.make(cabal_resource_set_test_impl)
 +
 +def darwin_tool_test_impl(ctx):
 +    env = unit.begin(ctx)
++    toolchain_files = depset([struct(path = "external/own_tools/otool")])
 +    for archiver, name, expected in [
++        ("/usr/bin/libtool", "ar", "/usr/bin/ar"),
 +        ("/usr/bin/libtool", "otool", "/usr/bin/otool"),
++        ("/nix/store/cctools/bin/arm64-ar", "ar", "/nix/store/cctools/bin/arm64-ar"),
 +        ("/nix/store/cctools/bin/ar", "otool", "/nix/store/cctools/bin/otool"),
 +        ("external/cc_config/libtool", "ar", "/usr/bin/ar"),
 +        ("external/cc_config/libtool", "install_name_tool", "/usr/bin/install_name_tool"),
++        ("external/cc_config/apple-support-ar-wrapper", "ar", "/usr/bin/ar"),
++        ("external/cc_config/apple-support-ar-wrapper", "otool", "/usr/bin/otool"),
++        ("external/own_tools/libtool", "otool", "external/own_tools/otool"),
 +        ("external/llvm/bin/llvm-libtool-darwin", "ar", "external/llvm/bin/llvm-ar"),
 +        ("external/llvm/bin/llvm-ar", "install_name_tool", "external/llvm/bin/llvm-install-name-tool"),
 +    ]:
-+        asserts.equals(env, expected = expected, actual = darwin_tool(archiver, name))
++        asserts.equals(
++            env,
++            expected = expected,
++            actual = darwin_tool(archiver, name, toolchain_files),
++        )
 +    return unit.end(env)
 +
 +darwin_tool_test = unit.make(darwin_tool_test_impl)

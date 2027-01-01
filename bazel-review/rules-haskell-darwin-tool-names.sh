@@ -1,13 +1,14 @@
 # Builds Haskell and Cabal libraries on macOS with cc toolchains whose archiver has no otool and
-# install_name_tool beside it: the Xcode toolchain of apple_support, and an LLVM toolchain.
-# Both must fail without the fix and pass with it. The base patch holds two open pull requests
-# that these toolchains need first.
+# install_name_tool beside it: the Xcode toolchain of an old and of the newest apple_support, and an
+# LLVM toolchain. All must fail without the fix and pass with it. The base patch holds two open
+# pull requests that these toolchains need first, the bazel9 patch one that LLVM needs.
 set -eu
 bench=$(realpath ../bench/bazel-review)
 git apply "$bench/rules-haskell-darwin-tool-names-base.patch"
 git add -A
 git apply "$bench/rules-haskell-darwin-tool-names.patch"
 git diff -- haskell > "$RUNNER_TEMP/fix.patch"
+git apply "$bench/rules-haskell-darwin-tool-names-bazel9.patch"
 flags="--config=macos-bindist --enable_bzlmod --noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
 status=0
 result() { echo "RESULT $1: $2"; [ "$2" = "$3" ] || status=1; }
@@ -95,7 +96,6 @@ setup_failed() {
 }
 
 sources rules_haskell_tests/tests/darwin_tools "" ""
-xcode="--repo_env=BAZEL_USE_CPP_ONLY_TOOLCHAIN=0 --extra_toolchains=@local_config_apple_cc_toolchains//:all"
 llvm=$RUNNER_TEMP/llvm
 # The rules do not pass the SDK of the toolchain when GHC compiles the main function or to Cabal.
 # Those are other faults, so the targets name an SDK themselves.
@@ -107,62 +107,112 @@ sources "$llvm" \
 cat > "$llvm/MODULE.bazel" <<MODULE
 bazel_dep(name = "rules_haskell", version = "1.0")
 local_path_override(module_name = "rules_haskell", path = "$PWD")
-
-# Does not need a file that Bazel 8 removed.
-bazel_dep(name = "rules_sh", version = "0.5.0")
 bazel_dep(name = "llvm", version = "0.8.26")
 register_toolchains("@llvm//toolchain:all")
+
+# Dependencies of the rules that do not load with Bazel 9 in their own versions.
+bazel_dep(name = "aspect_bazel_lib", version = "2.22.5")
+bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "rules_nodejs", version = "6.7.7")
+bazel_dep(name = "rules_sh", version = "0.5.0")
 MODULE
+# The version of the report. Bazel 7 cannot load the llvm module, and Bazel 8 makes up the paths of
+# ld and strip, which Cabal needs.
+echo 9.3.1 > "$llvm/.bazelversion"
+llvm_flags="--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60 --check_direct_dependencies=off"
 # The toolchain has llvm-ar, llvm-otool and llvm-install-name-tool, but not among its files, so a
 # sandbox hides them.
-llvm_flags="--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60"
 llvm_local="$llvm_flags --spawn_strategy=local"
 
 cd rules_haskell_tests
-analyzed $flags $xcode //tests/darwin_tools:all || setup_failed Xcode
-cd "$llvm"
-# The rules use 7.6.0, which the llvm module refuses. 7.7.3 is the closest that it accepts, but its
-# authors recommend Bazel 8.
-bazel_version=
-for version in 7.7.3 8.9.0; do
-  echo "$version" > .bazelversion
-  if analyzed $llvm_local //:all; then bazel_version=$version; break; fi
-  grep -E 'rror' "$RUNNER_TEMP/log" | head -5 | cut -c1-500 || true
-  bazel shutdown || true
-done
-[ -n "$bazel_version" ] || setup_failed LLVM
-echo "RESULT setup: both workspaces are fine, LLVM with Bazel $bazel_version"
+# The kinds of Xcode toolchain: "old" of apple_support 1.18.0, "new" of 2.14.0, and "rules" of
+# 2.14.0 too, which names its tools by action and is the default there.
+use_xcode() {
+  version=2.14.0
+  xcode="$flags --repo_env=BAZEL_USE_CPP_ONLY_TOOLCHAIN=0 --extra_toolchains=@local_config_apple_cc_toolchains//:all"
+  case $1 in
+    old) version=1.18.0 ;;
+    new) xcode="$xcode --repo_env=APPLE_SUPPORT_RULES_BASED_TOOLCHAIN=0" ;;
+  esac
+  perl -0pi -e 's/(name = "apple_support",\n\s*version = ")[0-9.]+/${1}'$version'/' MODULE.bazel
+  grep -A1 'name = "apple_support"' MODULE.bazel | grep -qF "\"$version\""
+}
 
-cd "$OLDPWD"
+for kind in old new rules; do
+  use_xcode $kind
+  analyzed $xcode //tests/darwin_tools:all || setup_failed "Xcode ($kind)"
+done
+(cd "$llvm" && analyzed $llvm_local //:all) || setup_failed LLVM
+echo "RESULT setup: all workspaces are fine"
+
 git -C .. apply -R "$RUNNER_TEMP/fix.patch"
-tool='(otool|install_name_tool)'
-llvm_fault="-static option: must be specified|(could not execute|o such file|does not exist).*/$tool|/$tool.*(o such file|does not exist)"
 for target in lib bin cabal; do
+  for kind in old new rules; do
+    use_xcode $kind
+    case $kind in
+      old) fault='local_config_apple_cc/ar: No such file or directory' ;;
+      new) fault='apple-support-ar-wrapper: No such file or directory' ;;
+      rules) fault='/toolchain/ar: No such file or directory' ;;
+    esac
+    [ "$target" != cabal ] || fault="Cannot find the program 'ar'"
+    check "Xcode ($kind) without the fix: $target" "$fault" $xcode "//tests/darwin_tools:$target"
+  done
+  fault='-static option: must be specified'
+  [ "$target" != cabal ] || fault="$fault|could not execute.*/(otool|install_name_tool)"
   cd "$llvm"
-  check "LLVM without the fix: $target" "$llvm_fault" $llvm_local "//:$target"
+  check "LLVM without the fix: $target" "$fault" $llvm_local "//:$target"
   cd "$OLDPWD"
-  xcode_fault='local_config_apple_cc/ar: No such file or directory'
-  [ "$target" != cabal ] || xcode_fault="Cannot find the program 'ar'"
-  check "Xcode without the fix: $target" "$xcode_fault" $flags $xcode "//tests/darwin_tools:$target"
 done
 
+# The archiver fails first, so look for the other tools next to it again, but not for ar.
 git -C .. apply "$RUNNER_TEMP/fix.patch"
+tool='darwin_tool(archiver, name, cc_toolchain.all_files)'
+grep -qF "$tool" ../haskell/cc.bzl
+cp ../haskell/cc.bzl "$RUNNER_TEMP/cc.bzl"
+perl -pi -e 's/\Q'"$tool"'\E/$& if name == "ar" else archiver.rpartition("\/")[0] + "\/" + name/' ../haskell/cc.bzl
+git diff --no-index "$RUNNER_TEMP/cc.bzl" ../haskell/cc.bzl | grep '^[+-] ' || true
+for kind in old new; do
+  use_xcode $kind
+  check "Xcode ($kind) with the fix only for ar: lib" 'could not execute.*/otool' $xcode //tests/darwin_tools:lib
+done
+cd "$llvm"
+check "LLVM with the fix only for ar: lib" 'could not execute.*/otool' $llvm_local //:lib
+cd "$OLDPWD"
+cp "$RUNNER_TEMP/cc.bzl" ../haskell/cc.bzl
+
 for target in lib bin cabal; do
+  for kind in old new rules; do
+    # Bazel 7 makes up the paths of ld and strip of this toolchain, which Cabal needs.
+    [ "$kind $target" != "rules cabal" ] || continue
+    use_xcode $kind
+    check "Xcode ($kind) with the fix: $target" pass $xcode "//tests/darwin_tools:$target"
+  done
   cd "$llvm"
   check "LLVM with the fix: $target" pass $llvm_local "//:$target"
   cd "$OLDPWD"
-  check "Xcode with the fix: $target" pass $flags $xcode "//tests/darwin_tools:$target"
 done
+
+# Not part of the result.
+info() {
+  what=$1
+  shift
+  rc=0
+  bazel build "$@" > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+  grep -E 'rror:|o such file|Cannot find the program|could not execute' "$RUNNER_TEMP/log" | cut -c1-400 | head -5 || true
+  echo "INFO $what: exit $rc"
+}
+use_xcode rules
+info "Xcode (rules) with the fix: cabal" $xcode //tests/darwin_tools:cabal
 cd "$llvm"
-rc=0
-bazel build $llvm_flags --spawn_strategy=sandboxed //:lib > "$RUNNER_TEMP/log" 2>&1 || rc=$?
-grep -E 'llvm-(ar|otool|install-name-tool)' "$RUNNER_TEMP/log" | cut -c1-400 | head -5 || true
-echo "INFO LLVM with the fix in a sandbox: exit $rc"
+# -c opt, because the other builds would answer from their cache.
+info "LLVM with the fix in a sandbox: lib" $llvm_flags --spawn_strategy=sandboxed -c opt //:lib
 bazel shutdown
 cd "$OLDPWD"
 
+use_xcode old
+git -C .. apply -R "$bench/rules-haskell-darwin-tool-names-bazel9.patch"
 rc=0
-bazel test $flags $xcode --test_output=errors //tests/ghc_cc_env:{cabal,compile,static_library}_has_xcode_env > "$RUNNER_TEMP/log" 2>&1 || rc=$?
+bazel test $xcode --test_output=errors //tests/ghc_cc_env:{cabal,compile,static_library}_has_xcode_env > "$RUNNER_TEMP/log" 2>&1 || rc=$?
 tail -12 "$RUNNER_TEMP/log" | cut -c1-400
 result "tests of the Xcode environment" "exit $rc" "exit 0"
 rm -r tests/darwin_tools
