@@ -5,7 +5,9 @@ P=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$P/prefetch-cpu-common.sh"
 T=//src/test/java/com/google/devtools/build/lib
 code=0
-git apply "$P/prefetch-cpu.patch" || exit 1
+patch=prefetch-cpu
+[ "$RUNNER_OS" = Windows ] && patch=prefetch-cpu-win
+git apply "$P/$patch.patch" || exit 1
 targets=("$T/remote:RemoteTests")
 if [ "$RUNNER_OS" = Linux ]; then
   sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL

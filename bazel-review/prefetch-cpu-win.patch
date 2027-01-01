@@ -1,0 +1,194 @@
+diff --git a/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java b/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
+index 5c8ee4ce063..3663a3d509f 100644
+--- a/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
++++ b/src/main/java/com/google/devtools/build/lib/remote/AbstractActionInputPrefetcher.java
+@@ -499,6 +499,23 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+         return immediateVoidFuture();
+       }
+ 
++      // A path is only recorded as finished once the file it resolves to is in place, so neither has
++      // to be checked again. Rewinding may have deleted the file since.
++      if (metadata.isRemote()
++          && metadata.getResolvedPath() == null
++          && rewoundActionOutputs.isEmpty()
++          && downloadCache.isFinished(inputPath.forHostFileSystem())) {
++        @Nullable Path treeRoot = maybeGetTreeRoot(input, metadataSupplier);
++        if (treeRoot == null) {
++          return immediateVoidFuture();
++        }
++        if (inputPath.startsWith(treeRoot)) {
++          recordTreeDirectories(
++              directoriesByTreeRoot, treeRoot.forHostFileSystem(), inputPath.forHostFileSystem());
++          return immediateVoidFuture();
++        }
++      }
++
+       var symlinks = getSymlinks(input, inputPath, metadata, metadataSupplier);
+       // On Windows, the type of symlink depends on the target file and the target may have to
+       // exist, so we plant symlinks in reverse order and only after any download has completed.
+@@ -755,15 +772,7 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+             ? treeRoot.forHostFileSystem()
+             : null;
+     if (finalTreeRoot != null) {
+-      // Record directories child-to-root. If a directory is already present for this tree root, an
+-      // earlier traversal also recorded every ancestor through the root.
+-      for (Path dir = finalPath.getParentDirectory();
+-          dir.startsWith(finalTreeRoot);
+-          dir = dir.getParentDirectory()) {
+-        if (!directoriesByTreeRoot.put(finalTreeRoot, dir)) {
+-          break;
+-        }
+-      }
++      recordTreeDirectories(directoriesByTreeRoot, finalTreeRoot, finalPath);
+     }
+ 
+     Completable download =
+@@ -804,6 +813,19 @@ public abstract class AbstractActionInputPrefetcher implements ActionInputPrefet
+         forceRefetch(finalPath));
+   }
+ 
++  private static void recordTreeDirectories(
++      SetMultimap<Path, Path> directoriesByTreeRoot, Path treeRoot, Path path) {
++    // Record directories child-to-root. If a directory is already present for this tree root, an
++    // earlier traversal also recorded every ancestor through the root.
++    for (Path dir = path.getParentDirectory();
++        dir.startsWith(treeRoot);
++        dir = dir.getParentDirectory()) {
++      if (!directoriesByTreeRoot.put(treeRoot, dir)) {
++        break;
++      }
++    }
++  }
++
+   private void finalizeDownload(
+       FileArtifactValue metadata,
+       Path tmpPath,
+diff --git a/src/main/java/com/google/devtools/build/lib/remote/util/AsyncTaskCache.java b/src/main/java/com/google/devtools/build/lib/remote/util/AsyncTaskCache.java
+index 5bb34373293..709d3b30920 100644
+--- a/src/main/java/com/google/devtools/build/lib/remote/util/AsyncTaskCache.java
++++ b/src/main/java/com/google/devtools/build/lib/remote/util/AsyncTaskCache.java
+@@ -104,6 +104,11 @@ public final class AsyncTaskCache<KeyT, ValueT> {
+     return ImmutableSet.copyOf(finished.keySet());
+   }
+ 
++  /** Returns whether the task with the given key is finished, without blocking. */
++  public boolean isFinished(KeyT key) {
++    return finished.containsKey(key);
++  }
++
+   /**
+    * Removes any cached result for the given {@code key}, so that the next call to {@link #execute}
+    * for that key re-runs the task. Does not affect in-progress tasks. Safe to call concurrently
+@@ -672,6 +677,13 @@ public final class AsyncTaskCache<KeyT, ValueT> {
+       return cache.getFinishedTasks();
+     }
+ 
++    /**
++     * @see AsyncTaskCache#isFinished
++     */
++    public boolean isFinished(KeyT key) {
++      return cache.isFinished(key);
++    }
++
+     /**
+      * @see AsyncTaskCache#invalidate
+      */
+diff --git a/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java b/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
+index 497c70d2faa..d4763ecbd25 100644
+--- a/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
++++ b/src/test/java/com/google/devtools/build/lib/remote/ActionInputPrefetcherTestBase.java
+@@ -24,6 +24,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
+ import static java.util.concurrent.TimeUnit.SECONDS;
+ import static org.junit.Assert.assertThrows;
+ import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyBoolean;
+ import static org.mockito.ArgumentMatchers.eq;
+ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.mock;
+@@ -425,6 +426,86 @@ public abstract class ActionInputPrefetcherTestBase {
+     assertThat(prefetcher.downloadsInProgress()).isEmpty();
+   }
+ 
++  @Test
++  public void prefetchFiles_finishedDownload_notCheckedAgain() throws Exception {
++    Map<ActionInput, FileArtifactValue> metadata = new HashMap<>();
++    Map<HashCode, byte[]> cas = new HashMap<>();
++    Artifact file = createRemoteArtifact("file", "hello world", metadata, cas);
++    TreeFileArtifact child =
++        Iterables.getOnlyElement(
++            createRemoteTreeArtifact(
++                    "dir",
++                    /* localContentMap= */ ImmutableMap.of(),
++                    /* remoteContentMap= */ ImmutableMap.of("subdir/child", "content"),
++                    metadata,
++                    cas)
++                .getSecond());
++    AbstractActionInputPrefetcher prefetcher = createPrefetcher(cas);
++
++    reset(fs);
++    wait(
++        prefetcher.prefetchFilesInterruptibly(
++            action,
++            ImmutableList.of(file, child),
++            metadata::get,
++            Priority.MEDIUM,
++            Reason.INPUTS));
++    verify(fs).isSymbolicLink(file.getPath().asFragment());
++
++    reset(fs);
++    wait(
++        prefetcher.prefetchFilesInterruptibly(
++            action,
++            ImmutableList.of(file, child),
++            metadata::get,
++            Priority.MEDIUM,
++            Reason.INPUTS));
++    verify(fs, never()).isSymbolicLink(any());
++    verify(fs, never()).statIfFound(any(), anyBoolean());
++  }
++
++  @Test
++  public void prefetchFiles_treeFiles_finishedDownload_restoresPermissionsBeforeReturning()
++      throws Exception {
++    Map<ActionInput, FileArtifactValue> metadata = new HashMap<>();
++    Map<HashCode, byte[]> cas = new HashMap<>();
++    Pair<TreeArtifact, ImmutableList<TreeFileArtifact>> treeAndChildren =
++        createRemoteTreeArtifact(
++            "dir",
++            /* localContentMap= */ ImmutableMap.of(),
++            /* remoteContentMap= */ ImmutableMap.of(
++                "subdir/file1", "content1", "subdir/file2", "content2"),
++            metadata,
++            cas);
++    TreeArtifact tree = treeAndChildren.getFirst();
++    ImmutableList<TreeFileArtifact> children = treeAndChildren.getSecond();
++    SettableFuture<Void> secondDownload = SettableFuture.create();
++    LinkedBlockingQueue<ListenableFuture<Void>> downloads = new LinkedBlockingQueue<>();
++    downloads.add(Futures.immediateVoidFuture());
++    downloads.add(secondDownload);
++    AbstractActionInputPrefetcher prefetcher = spy(createPrefetcher(cas));
++    mockDownload(prefetcher, cas, downloads::remove);
++
++    ListenableFuture<Void> bothChildren =
++        prefetcher.prefetchFilesInterruptibly(
++            action, children, metadata::get, Priority.MEDIUM, Reason.INPUTS);
++    assertThat(prefetcher.downloadedFiles()).containsExactly(children.get(0).getPath());
++    assertThat(tree.getPath().isWritable()).isTrue();
++
++    wait(
++        prefetcher.prefetchFilesInterruptibly(
++            action,
++            ImmutableList.of(children.get(0)),
++            metadata::get,
++            Priority.MEDIUM,
++            Reason.INPUTS));
++    assertTreeReadableNonWritableAndExecutable(tree.getPath());
++
++    secondDownload.set(null);
++    wait(bothChildren);
++    assertTreeReadableNonWritableAndExecutable(tree.getPath());
++  }
++
+   @Test
+   public void prefetchFiles_downloadRemoteFiles_withResolvedPath() throws Exception {
+     Map<ActionInput, FileArtifactValue> metadata = new HashMap<>();

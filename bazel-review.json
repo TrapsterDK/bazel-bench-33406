@@ -1,16 +1,3 @@
 [
-  {
-    "name": "bazel 34081 and groups in regexes, builds, linux",
-    "repo": "bazelbuild/bazel",
-    "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-    "script": "perf-regex-groups",
-    "os": "ubuntu-24.04"
-  },
-  {
-    "name": "bazel 34081 and groups in regexes, tests, linux",
-    "repo": "bazelbuild/bazel",
-    "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
-    "script": "regex-groups-tests",
-    "os": "ubuntu-24.04"
-  }
+ {"name": "prefetch cpu, tests, windows", "repo": "bazelbuild/bazel", "base": "72db11e81b8b6877bb1a2e1eafdd02a81a3fa397", "script": "prefetch-cpu-tests", "os": "windows-2022"}
 ]
