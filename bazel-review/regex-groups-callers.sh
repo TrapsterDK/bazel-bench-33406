@@ -16,6 +16,8 @@ check "red RegexUtilTest" 1 "//$T/build/lib/util/regex:RegexUtilTest" "" || code
 git apply "$P/${patches[1]}.patch" || exit 1
 failures=()
 while read -r target filter; do
+  # The base of the Windows row doesn't have this test yet.
+  [ "$RUNNER_OS $filter" != "Windows CanonicalizeCommandTest" ] || continue
   check "fix $filter" 0 "//$T/$target" "$filter" < /dev/null || { code=1; failures+=("$target $filter"); }
 done <<END
 build/lib/util/regex:RegexUtilTest RegexUtilTest
