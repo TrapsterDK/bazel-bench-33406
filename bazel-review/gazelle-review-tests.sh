@@ -4,10 +4,13 @@ opts="--noannounce_rc --color=no --curses=no --show_progress_rate_limit=60 --kee
 patches=$(dirname "$0")
 log=$PWD/../t.log
 failed=0
+startup=
+# TestGenerateRules hard-links from the checkout to Bazel's temp folder, so both must be on the same drive.
+if [ "$RUNNER_OS" = Windows ]; then startup=--output_user_root=D:/b; fi
 git apply "$patches/$patch.patch" || exit 1
 
 # run <dir> <bazel test arguments>
-run() { (cd "$1" && shift && bazel test $opts "$@") > "$log" 2>&1; }
+run() { (cd "$1" && shift && bazel $startup test $opts "$@") > "$log" 2>&1; }
 check() {
   if run "$@"; then
     echo "RESULT pass ${USE_BAZEL_VERSION:-}: $*, $(grep -Ec '^(@.*)?//.* PASSED' "$log") targets"

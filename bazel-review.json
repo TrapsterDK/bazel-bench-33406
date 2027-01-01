@@ -1,4 +1,16 @@
 [
- {"name": "rules_haskell cost of the ghc-pkg inputs in 12 pairs, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-cost", "os": "ubuntu-24.04"},
- {"name": "rules_haskell cost of the ghc-pkg inputs in 12 pairs, macos", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-cost", "os": "macos-15"}
+  {
+    "name": "gazelle 2605 tests, windows-2022",
+    "repo": "bazel-contrib/bazel-gazelle",
+    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+    "script": "gazelle-2605-tests",
+    "os": "windows-2022"
+  },
+  {
+    "name": "gazelle 2608 tests, windows-2022",
+    "repo": "bazel-contrib/bazel-gazelle",
+    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+    "script": "gazelle-2608-tests",
+    "os": "windows-2022"
+  }
 ]
