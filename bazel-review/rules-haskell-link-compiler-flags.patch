@@ -1,24 +1,26 @@
 diff --git a/haskell/cc.bzl b/haskell/cc.bzl
-index 9469d115..49300a70 100644
+index 9469d115..a9b8f915 100644
 --- a/haskell/cc.bzl
 +++ b/haskell/cc.bzl
 @@ -30,6 +30,7 @@ CcInteropInfo = provider(
          "hdrs": "CC headers",
          "cpp_flags": "Preprocessor flags",
          "compiler_flags": "Flags for compilation",
-+        "compiler_flags_without_coverage": "Flags for compilation without those of the coverage feature",
++        "default_compiler_flags": "Flags for compilation without those of requested features and coverage",
          "linker_flags": "Flags to forward to the linker",
          "include_args": "Extra include dirs",
          "cc_libraries_info": "HaskellCcLibrariesInfo",
-@@ -102,6 +103,16 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+@@ -102,6 +103,18 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
          action_name = C_COMPILE_ACTION_NAME,
          variables = compile_variables,
      )
-+    compiler_flags_without_coverage = cc_common.get_memory_inefficient_command_line(
++
++    # Sanitizers and coverage can store the path of the compiled file, which is
++    # a temporary one for the C file that GHC generates.
++    default_compiler_flags = cc_common.get_memory_inefficient_command_line(
 +        feature_configuration = cc_common.configure_features(
 +            ctx = real_ctx,
 +            cc_toolchain = cc_toolchain,
-+            requested_features = ctx.features,
 +            unsupported_features = ctx.disabled_features + ["coverage"],
 +        ),
 +        action_name = C_COMPILE_ACTION_NAME,
@@ -27,52 +29,43 @@ index 9469d115..49300a70 100644
      link_variables = cc_common.create_link_variables(
          feature_configuration = feature_configuration,
          cc_toolchain = cc_toolchain,
-@@ -179,6 +190,7 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
+@@ -179,6 +192,7 @@ def cc_interop_info(ctx, override_cc_toolchain = None):
          cpp_flags = cpp_flags,
          include_args = include_args,
          compiler_flags = compiler_flags,
-+        compiler_flags_without_coverage = compiler_flags_without_coverage,
++        default_compiler_flags = default_compiler_flags,
          # XXX this might not be the right set of flags for all situations,
          # but this will anyways all be replaced (once implemented) by
          # https://github.com/bazelbuild/bazel/issues/4571.
 diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
-index cbb4b5e5..e009769a 100644
+index cbb4b5e5..906a0e66 100644
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
-@@ -107,6 +107,20 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
+@@ -107,6 +107,11 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
      )
      return linker_flags_file
  
-+# GHC generates a C file for the main function and compiles it when it links a
-+# binary. These flags come after those of the C toolchain and undo the ones that
-+# can break this file: its headers do not compile with all warnings as errors or
-+# as C89. They also keep its path, which has the process ID of GHC, out of the
-+# binary. Removing flags instead could separate an option from its value.
-+_MAIN_FILE_FLAGS = [
-+    "-w",
-+    "-std=gnu11",
-+    "-g0",
-+    "-fno-profile-arcs",
-+    "-fno-test-coverage",
-+    "-fno-sanitize=all",
-+]
++# GHC compiles a C file for the main function when it links a binary. Its headers
++# do not compile with all warnings as errors or as C89, and debug information
++# would store its temporary path, so these undo such flags of the C toolchain.
++_MAIN_FILE_FLAGS = ["-w", "-std=gnu11", "-g0"]
 +
  def link_binary(
          hs,
          cc,
-@@ -131,6 +145,7 @@ def link_binary(
+@@ -131,6 +136,7 @@ def link_binary(
  
      args = hs.actions.args()
      args.add_all(cc.linker_flags, format_each = "-optl%s")
-+    args.add_all(cc.compiler_flags_without_coverage + _MAIN_FILE_FLAGS, format_each = "-optc%s")
++    args.add_all(cc.default_compiler_flags + _MAIN_FILE_FLAGS, format_each = "-optc%s")
      if with_profiling:
          args.add("-prof")
  
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..4920ef1d 100644
+index 22ad87f1..b097b585 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -2,6 +2,47 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
+@@ -2,6 +2,48 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
  load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
  load("@rules_cc//cc:defs.bzl", "CcInfo")
  
@@ -98,12 +91,12 @@ index 22ad87f1..4920ef1d 100644
 +    asserts.equals(env, [], missing)
 +
 +    # These would store the path of a temporary file in the binary.
-+    coverage = [
++    harmful = [
 +        flag
 +        for flag in c_flags["link"]
-+        if flag in ["-optc--coverage", "-optc-fprofile-arcs", "-optc-fprofile-instr-generate", "-optc-fcoverage-mapping"]
++        if flag in ["-optc--coverage", "-optc-fprofile-arcs", "-optc-fprofile-instr-generate", "-optc-fcoverage-mapping", "-optc-fsanitize=address"]
 +    ]
-+    asserts.equals(env, [], coverage)
++    asserts.equals(env, [], harmful)
 +    debug = [flag for flag in c_flags["link"] if flag.startswith("-optc-g")]
 +    asserts.equals(env, ["-optc-g0"], debug[-1:])
 +
@@ -114,6 +107,7 @@ index 22ad87f1..4920ef1d 100644
 +    config_settings = {
 +        "//command_line_option:collect_code_coverage": True,
 +        "//command_line_option:compilation_mode": "dbg",
++        "//command_line_option:features": ["asan"],
 +    },
 +)
 +

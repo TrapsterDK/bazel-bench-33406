@@ -75,12 +75,57 @@ hermetic_test() {
   must_pass "flags of hermetic-llvm, $1" test $flags $hermetic --test_output=errors //tests/binary-simple:binary-simple
 }
 
+# A toolchain that always has ThinLTO with CFI, where all files need the same flags for CFI.
+mkdir tests/link_cfi
+cat > tests/link_cfi/BUILD.bazel <<'BUILD'
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_haskell//haskell:defs.bzl", "haskell_test")
+
+cc_library(
+    name = "dep",
+    srcs = ["dep.cc"],
+    copts = ["-fno-rtti"],
+)
+
+haskell_test(
+    name = "cfi",
+    srcs = ["Main.hs"],
+    deps = [
+        ":dep",
+        "//tests/hackage:base",
+    ],
+)
+BUILD
+cat > tests/link_cfi/Main.hs <<'HS'
+{-# LANGUAGE ForeignFunctionInterface #-}
+module Main where
+
+foreign import ccall "dep" dep :: IO Int
+
+main :: IO ()
+main = dep >>= \n -> if n == 42 then putStrLn "ok" else fail (show n)
+HS
+cat > tests/link_cfi/dep.cc <<'CC'
+struct A { virtual long f() { return 41; } };
+struct B : A { long f() override { return 42; } };
+extern "C" {
+long call(A *a) { return a->f(); }
+long (*volatile p)(A *);
+long dep(void) { B b; p = call; return p(&b); }
+}
+CC
+cfi="--repo_env=CC=clang --repo_env=BAZEL_COPTS=-flto=thin:-fsanitize=cfi:-fvisibility=hidden:-Wno-unused-command-line-argument --repo_env=BAZEL_LINKOPTS=-fuse-ld=lld:-flto=thin:-fsanitize=cfi:-lstdc++:-lm"
+cfi_test() {
+  [ "$config" = linux-bindist ] || return 0
+  must_pass "ThinLTO with CFI, $1" test $flags $cfi --test_output=errors //tests/link_cfi:cfi
+}
+
 # The flags that link.bzl adds, for a C and an assembler file, with unused arguments as errors. GHC gives -optc to both,
 # and the rules already pass -Wno-unused-command-line-argument.
 accepts() {
   local undo
-  undo=$(sed -n '/^_MAIN_FILE_FLAGS/,/^]/s/^    "\(.*\)",.*/\1/p' ../haskell/private/actions/link.bzl | tr -d '\r')
-  [ "$(wc -l <<< "$undo")" -ge 5 ] || { result "flags that link.bzl adds" "not found" "found"; return; }
+  undo=$(sed -n 's/^_MAIN_FILE_FLAGS = //p' ../haskell/private/actions/link.bzl | grep -oE -- '-[^"]+' || true)
+  [ "$(wc -l <<< "$undo")" -ge 3 ] || { result "flags that link.bzl adds" "not found" "found"; return; }
   printf 'int main(void) { return 0; }\n' > "$temp/a.c"
   "$2" --version | head -1
   if "$2" -Werror $undo -c "$temp/a.c" -o "$temp/a.o" && "$2" -S "$temp/a.c" -o "$temp/a.s" &&
@@ -104,6 +149,7 @@ else
   must_pass "binary with the normal compiler, without the fix" build $flags //tests/binary-simple:binary-simple
   warnings_build must_pass "without the fix"
   hermetic_test "without the fix"
+  cfi_test "without the fix"
   cat > "$temp/strict-cc" <<CC
 #!/bin/bash
 args=()
@@ -132,6 +178,14 @@ CC
   must_pass "binary with the strict compiler, with the fix" test $flags $strict --test_output=errors //tests/binary-simple:binary-simple
   warnings_build must_pass "with the fix"
   hermetic_test "with the fix"
+  cfi_test "with the fix"
+  if [ "$config" = linux-bindist ]; then
+    grep -hE '^"?-optc' "$(bazel info $flags $cfi bazel-bin 2> /dev/null)"/tests/link_cfi/extra_args_*_HaskellLinkBinary | sed 's/^/cfi link flag /' || true
+    # This must show that the case depends on the flags for CFI.
+    sed -i.bak 's/"-g0"\]/"-g0", "-fno-sanitize=all"]/' ../haskell/private/actions/link.bzl
+    must_fail "ThinLTO with CFI, with -fno-sanitize=all" 'inconsistent LTO Unit splitting' build $flags $cfi //tests/link_cfi:cfi
+    mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
+  fi
   if [ "$config" = linux-bindist ]; then
     grep -hE '^"?-optc' "$(bazel info $flags $hermetic bazel-bin 2> /dev/null)"/tests/binary-simple/extra_args_*_HaskellLinkBinary | sed 's/^/link flag /' || true
     must_fail "flags of hermetic-llvm without the header directories, with the fix" "inttypes.h' file not found" build $flags $hermetic_control //tests/binary-simple:binary-simple
@@ -141,12 +195,19 @@ CC
   result "two links with the fix" "$(links)" "$good"
   grep -c fsanitize=address "$(bazel info $flags --features=asan bazel-bin 2> /dev/null)"/tests/link_twice/extra_args_* | sed 's|.*/|asan flags in |' || true
   # All flags: this must find the difference.
-  sed -i.bak 's/cc.compiler_flags_without_coverage + _MAIN_FILE_FLAGS/cc.compiler_flags/' ../haskell/private/actions/link.bzl
+  sed -i.bak 's/cc.default_compiler_flags + _MAIN_FILE_FLAGS/cc.compiler_flags/' ../haskell/private/actions/link.bzl
   result "changed lines" "$(diff ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl | grep -c '^>')" 1
   result "two links with all flags" "$(links | sed 's/different[^;]*/different/g')" "$bad"
   warnings_build must_fail "with all flags" '-Werror|ISO C|C[89]9|C90'
   must_fail "new test with all flags" 'Expected.*but got.*-optc-g' test $flags --test_output=errors $new_test
   mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
+
+  # With the requested features the test must find the flag of AddressSanitizer.
+  cp ../haskell/cc.bzl "$temp/cc.bzl"
+  sed -i.bak 's/unsupported_features = ctx.disabled_features + \["coverage"\],/requested_features = ctx.features, &/' ../haskell/cc.bzl
+  rm ../haskell/cc.bzl.bak
+  must_fail "new test with the requested features" 'Expected.*but got.*-optc-fsanitize=address' test $flags --test_output=errors $new_test
+  cp "$temp/cc.bzl" ../haskell/cc.bzl
 
   # The wrapper of the rules needs #2587 for Bash 3.2 on macOS.
   git -C .. apply "$wrapper_patch"
@@ -154,7 +215,7 @@ CC
   result "text and html reports" "$(grep -c 'expressions used' "$temp/log" || true) and $(grep -c 'COVERAGE REPORT BELOW' "$temp/log" || true)" "3 and 3"
   git -C .. apply -R "$wrapper_patch"
 fi
-rm -r tests/link_twice
+rm -r tests/link_twice tests/link_cfi
 must_pass "new tests with the fix" test $flags --test_output=errors $new_test
 all_tests //tests/unit-tests/... //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
 finish
