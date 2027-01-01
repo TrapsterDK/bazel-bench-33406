@@ -1,5 +1,5 @@
 diff --git a/uv/private/pep517_whl/tests/build_helper_test.py b/uv/private/pep517_whl/tests/build_helper_test.py
-index 70e70016..e93eee21 100644
+index 70e70016..802c6122 100644
 --- a/uv/private/pep517_whl/tests/build_helper_test.py
 +++ b/uv/private/pep517_whl/tests/build_helper_test.py
 @@ -31,6 +31,9 @@ def _make_executable(directory: str, name: str, content: str = "#!/bin/sh\n") ->
@@ -12,13 +12,15 @@ index 70e70016..e93eee21 100644
  class ImportSafetyTest(unittest.TestCase):
      def test_main_is_exposed_not_executed(self) -> None:
          self.assertTrue(callable(build_helper.main))
-@@ -241,6 +244,65 @@ class MakeCompilerWrapperTest(unittest.TestCase):
+@@ -241,6 +244,80 @@ class MakeCompilerWrapperTest(unittest.TestCase):
              self.assertIn(build_helper._DEBUG_FLAG, content)
  
  
 +class PathFlagsTest(unittest.TestCase):
-+    MAPS = ["-ffile-prefix-map=/execroot=.", "-ffile-prefix-map=/interpreter=python"]
-+    INCLUDE = ["-idirafter/execroot"]
++    MAPS = ["-ffile-prefix-map=/execroot=execroot", "-ffile-prefix-map=/interpreter=python"]
++
++    def _include(self, tmp: str) -> list[str]:
++        return ["-idirafter" + path.join(tmp, ".rules_py_include")]
 +
 +    def _env(self, tmp: str, compiler: str, toolchain_flags: bool = False) -> dict[str, str]:
 +        with (
@@ -31,26 +33,27 @@ index 70e70016..e93eee21 100644
 +        ):
 +            return build_helper._compiler_env(tmp, toolchain_flags=toolchain_flags)
 +
-+    def test_machine_paths_are_mapped(self) -> None:
-+        cases = [
-+            (["-c", "x.c"], self.MAPS + ["-c", "x.c"] + self.INCLUDE),
++    def _machine_path_cases(self, include: list[str]) -> list[tuple[list[str], list[str]]]:
++        return [
++            (["-c", "x.c"], self.MAPS + ["-c", "x.c"] + include),
 +            # Of two maps for one prefix, GCC uses the last. clang uses the first
 +            # for __FILE__ and the last for debug info. Neither leaves the prefix.
-+            (["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"], self.MAPS + ["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"] + self.INCLUDE),
-+            (["-c", "--", "x.c"], self.MAPS + ["-c"] + self.INCLUDE + ["--", "x.c"]),
-+            (["-c", "@sources"], self.MAPS + ["-c", "@sources"] + self.INCLUDE),
++            (["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"], self.MAPS + ["-ffile-prefix-map=/execroot=/usr/src", "-c", "x.cpp"] + include),
++            (["-c", "--", "x.c"], self.MAPS + ["-c"] + include + ["--", "x.c"]),
++            (["-c", "@sources"], self.MAPS + ["-c", "@sources"] + include),
 +            (["-shared", "@objects"], self.MAPS + ["-shared", "@objects"]),
 +            (["-c", "x.s"], self.MAPS + ["-c", "x.s"]),
 +            (["-shared", "x.o"], self.MAPS + ["-shared", "x.o"]),
-+            (["gcc", "-c", "x.c"], ["gcc"] + self.MAPS + ["-c", "x.c"] + self.INCLUDE),
 +        ]
++
++    def test_machine_paths_are_mapped(self) -> None:
 +        with tempfile.TemporaryDirectory() as tmp:
 +            echo = _make_executable(tmp, "echo_cc", _ECHO_ARGS)
 +            _make_executable(tmp, "mpicc", _ECHO_ARGS)
 +            for toolchain_flags in (False, True):
 +                env = self._env(tmp, echo, toolchain_flags)
 +                for key in ("CC", "CXX", "MPICC"):
-+                    for args, expected in cases:
++                    for args, expected in self._machine_path_cases(self._include(tmp)):
 +                        with self.subTest(toolchain_flags=toolchain_flags, key=key, args=args):
 +                            self.assertEqual(expected, _run_wrapper(env[key], args))
 +
@@ -67,12 +70,24 @@ index 70e70016..e93eee21 100644
 +
 +    def test_the_compiler_behind_a_launcher_is_probed(self) -> None:
 +        with tempfile.TemporaryDirectory() as tmp:
-+            launcher = _make_executable(tmp, "launcher", '#!/bin/sh\nexec "$@"\n')
++            _make_executable(tmp, "launcher", '#!/bin/sh\n[ "$1" != -m ] || shift 2\nexec "$@"\n')
 +            _make_executable(tmp, "echo_cc", _ECHO_ARGS)
-+            env = self._env(tmp, launcher + " echo_cc")
-+            wrapper, compiler = env["CC"].split()
-+            with mock.patch.dict(os.environ, {"PATH": env["PATH"]}):
-+                self.assertEqual(self.MAPS + ["-c", "x.c"] + self.INCLUDE, _run_wrapper(wrapper, [compiler, "-c", "x.c"]))
++            for command in ("launcher echo_cc", "launcher -m module echo_cc"):
++                with self.subTest(command=command):
++                    env = self._env(tmp, command)
++                    wrapper, *command_args = env["CC"].split()
++                    with mock.patch.dict(os.environ, {"PATH": env["PATH"]}):
++                        self.assertEqual(
++                            self.MAPS + ["-c", "x.c"] + self._include(tmp),
++                            _run_wrapper(wrapper, command_args + ["-c", "x.c"]),
++                        )
++
++    def test_include_directory_only_has_the_mapped_name(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            self._env(tmp, _make_executable(tmp, "echo_cc", _ECHO_ARGS))
++            include_dir = path.join(tmp, ".rules_py_include")
++            self.assertEqual(["execroot"], os.listdir(include_dir))
++            self.assertEqual("/execroot", os.readlink(path.join(include_dir, "execroot")))
 +
 +
  class LegacyMetadataConflictTest(unittest.TestCase):
