@@ -1,3 +1,15 @@
+diff --git a/src/test/java/com/google/devtools/build/lib/util/regex/BUILD b/src/test/java/com/google/devtools/build/lib/util/regex/BUILD
+index fe2d4b39447..05d207ce828 100644
+--- a/src/test/java/com/google/devtools/build/lib/util/regex/BUILD
++++ b/src/test/java/com/google/devtools/build/lib/util/regex/BUILD
+@@ -20,6 +20,7 @@ java_test(
+     name = "RegexUtilTest",
+     srcs = ["RegexUtilTest.java"],
+     deps = [
++        "//src/main/java/com/google/devtools/build/lib/util:string_encoding",
+         "//src/main/java/com/google/devtools/build/lib/util/regex:regex_util",
+         "//third_party:junit4",
+         "//third_party:truth",
 diff --git a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilBenchmark.java b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilBenchmark.java
 index 59e27aa9f05..9488cadf44f 100644
 --- a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilBenchmark.java
@@ -13,14 +25,15 @@ index 59e27aa9f05..9488cadf44f 100644
    })
    public String needle;
 diff --git a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
-index c7fd187abf2..28d999f6c1d 100644
+index c7fd187abf2..e688203f90a 100644
 --- a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
-@@ -14,11 +14,17 @@
+@@ -14,11 +14,18 @@
  package com.google.devtools.build.lib.util.regex;
  
  import static com.google.common.truth.Truth.assertThat;
 +import static com.google.common.truth.Truth.assertWithMessage;
++import static com.google.devtools.build.lib.util.StringEncoding.unicodeToInternal;
 +import static java.util.stream.Collectors.joining;
  
  import com.google.testing.junit.testparameterinjector.TestParameter;
@@ -34,17 +47,18 @@ index c7fd187abf2..28d999f6c1d 100644
  import org.junit.Test;
  import org.junit.runner.RunWith;
  
-@@ -54,6 +60,9 @@ public class RegexUtilTest {
+@@ -54,6 +61,10 @@ public class RegexUtilTest {
              "+",
              "|",
              "foobar",
 +            "foo/testlogs/a/coverage.dat",
 +            "foo/testlogs/a/test.outputs/b",
 +            "foo/testlogs/a/b",
++            "fooäb",
            })
            String haystack,
        @TestParameter({
-@@ -79,6 +88,26 @@ public class RegexUtilTest {
+@@ -79,6 +90,27 @@ public class RegexUtilTest {
              ".*]",
              ".*^?^\\Q",
              "foo|/coverage.dat",
@@ -61,18 +75,23 @@ index c7fd187abf2..28d999f6c1d 100644
 +            ".*(o|b)",
 +            ".*/testlogs/.*/(coverage\\.dat|test\\.[^/]*(/.*)?)",
 +            ".*((foo|bar)/test/|coverage)[.]?.*",
-+            "(foo|bar)?(foo|bar)*(foo|bar){0}.*",
-+            "(fo|foo)b?a*r{0}.*",
++            ".*(foo|bar)?(foo|bar)*(foo|bar){0}.*",
++            ".*(fo|foo)b?a*r{0}.*",
 +            "((?:.*foo|/)|.+b)a?r?",
-+            "[^]o]*(foo|]])\n",
-+            "(?i)(FOO|BAR)",
-+            "(?!bar|baz)foo.*",
++            ".*[^]o]*(foo|]])\n",
++            ".*((?i)FOO|BAR)",
++            ".*(?!bar|baz)",
++            ".*ä(a|b)",
 +            "foo\\Q|\\E",
              ".*^|.*a",
              "\\Q.",
              ".*.",
-@@ -97,4 +126,63 @@ public class RegexUtilTest {
-     assertThat(optimizedMatcher.test(haystack))
+@@ -94,7 +126,69 @@ public class RegexUtilTest {
+           String needle) {
+     Pattern originalPattern = Pattern.compile(needle, Pattern.DOTALL);
+     Predicate<String> optimizedMatcher = RegexUtil.asOptimizedMatchingPredicate(originalPattern);
+-    assertThat(optimizedMatcher.test(haystack))
++    assertThat(optimizedMatcher.test(unicodeToInternal(haystack)))
          .isEqualTo(originalPattern.matcher(haystack).matches());
    }
 +
@@ -80,15 +99,18 @@ index c7fd187abf2..28d999f6c1d 100644
 +  public void optimizedMatchingPredicate_generatedPatterns() {
 +    String[] parts = {
 +      "a", "b", "ab", "/", "\\.", "\\|", "\\(", ".", ".*", "^", "$", "[ab]", "[^/]*", "[|]",
-+      "[^]a]", "\\w", "\\Qa|b\\E", "(", "(", "(?:", "(?!", "(?i)", ")", ")", ")", "|", "|", "?",
-+      "*", "+", "{0}", "{1,2}",
++      "[^]a]", "ä", "\\w", "\\Qa|b\\E", "(", "(", "(?:", "(?!", "(?i)", ")", ")", ")", "|", "|",
++      "?", "*", "+", "{0}", "{1,2}",
 +    };
-+    String[] haystackParts = {"a", "b", "ab", "/", ".", "|", "(", "]", "A", "\n"};
++    // Most patterns start with a wildcard, since literals are only looked for after one.
++    String[] prefixes = {".*", ".*", ".+", "(.*", ""};
++    String[] haystackParts = {"a", "b", "ab", "/", ".", "|", "(", "]", "A", "ä", "\n"};
 +    var random = new Random(42);
 +    for (int i = 0; i < 200_000; i++) {
++      String prefix = prefixes[random.nextInt(prefixes.length)];
 +      Pattern pattern;
 +      try {
-+        pattern = Pattern.compile(concatRandom(random, parts, 10), Pattern.DOTALL);
++        pattern = Pattern.compile(prefix + concatRandom(random, parts, 10), Pattern.DOTALL);
 +      } catch (PatternSyntaxException e) {
 +        continue;
 +      }
@@ -96,7 +118,7 @@ index c7fd187abf2..28d999f6c1d 100644
 +      for (int j = 0; j < 10; j++) {
 +        String haystack = concatRandom(random, haystackParts, 5);
 +        assertWithMessage("'%s' matches '%s'", pattern, haystack)
-+            .that(optimizedMatcher.test(haystack))
++            .that(optimizedMatcher.test(unicodeToInternal(haystack)))
 +            .isEqualTo(pattern.matcher(haystack).matches());
 +      }
 +    }

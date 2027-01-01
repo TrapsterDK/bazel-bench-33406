@@ -10,7 +10,7 @@ index 18ed28d301b..30b6f11716a 100644
      ],
  )
 diff --git a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
-index 623c8b78404..b3580167a89 100644
+index 623c8b78404..54d87e4cf90 100644
 --- a/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 +++ b/src/main/java/com/google/devtools/build/lib/util/regex/RegexUtil.java
 @@ -13,9 +13,13 @@
@@ -49,7 +49,7 @@ index 623c8b78404..b3580167a89 100644
 +              + "|\\\\\\p{Punct}|[^\\\\\\[(])",
 +          Pattern.DOTALL);
 +
-+  // Matches the start of a regex that begins with ".*" or ".+", possibly within groups.
++  // Matches the start of an alternative that begins with ".*" or ".+", possibly within groups.
 +  private static final Pattern WILDCARD_PREFIX = Pattern.compile("(?:\\^|\\((?:\\?:)?)*+\\.[*+]");
 +
 +  private static final ImmutableSet<String> NO_REQUIRED_LITERALS = ImmutableSet.of("");
@@ -57,7 +57,7 @@ index 623c8b78404..b3580167a89 100644
    /**
     * Returns a {@link Predicate} that matches the input string (in internal encoding according to
     * {@link com.google.devtools.build.lib.util.StringEncoding}) against the regex pattern with the
-@@ -45,13 +68,36 @@ public final class RegexUtil {
+@@ -45,13 +68,32 @@ public final class RegexUtil {
     */
    public static Predicate<String> asOptimizedMatchingPredicate(Pattern regexPattern) {
      String pattern = regexPattern.pattern();
@@ -84,18 +84,14 @@ index 623c8b78404..b3580167a89 100644
        // literal, not a group.
        // Unmatched \Q...\E sequences can have the same effect.
 -      return s -> regexPattern.matcher(internalToUnicode(s)).matches();
-+      if (!WILDCARD_PREFIX.matcher(pattern).lookingAt()) {
-+        // The regex engine usually rules out a string at its first characters.
-+        return s -> regexPattern.matcher(internalToUnicode(s)).matches();
-+      }
-+      // The regex engine has to go through the whole string to rule it out. Most strings usually
-+      // don't match, so rule them out with a substring search if possible.
++      //
++      // Most strings usually don't match, so rule them out with a substring search if possible.
 +      ImmutableList<String> literals = requiredLiterals(regexPattern).asList();
 +      return s -> containsAny(s, literals) && regexPattern.matcher(internalToUnicode(s)).matches();
      }
      // If the pattern matches a literal string, optimize to an equals call.
      if (LITERAL_PATTERN_WITH_DOT_UNESCAPED.matcher(pattern).matches()) {
-@@ -97,5 +143,78 @@ public final class RegexUtil {
+@@ -97,5 +139,99 @@ public final class RegexUtil {
      return s -> compiled.matcher(internalToUnicode(s)).find();
    }
  
@@ -111,6 +107,9 @@ index 623c8b78404..b3580167a89 100644
 +  /**
 +   * Returns ASCII strings of which every match of the regex contains at least one, or just the
 +   * empty string if none are known.
++   *
++   * <p>None are returned if an alternative doesn't start with a wildcard. The regex engine usually
++   * rules out a string at its first characters there, which is faster than a substring search.
 +   */
 +  private static ImmutableSet<String> requiredLiterals(Pattern regexPattern) {
 +    if ((regexPattern.flags() & ~Pattern.DOTALL) != 0) {
@@ -122,15 +121,17 @@ index 623c8b78404..b3580167a89 100644
 +      end = tokens.end();
 +    }
 +    return end == regexPattern.pattern().length()
-+        ? requiredLiterals(regexPattern.pattern(), tokens.reset())
++        ? requiredLiterals(regexPattern.pattern(), tokens.reset(), /* afterWildcard= */ false)
 +        : NO_REQUIRED_LITERALS;
 +  }
 +
 +  /** Handles the tokens up to the end of the current group. */
-+  private static ImmutableSet<String> requiredLiterals(String pattern, Matcher tokens) {
++  private static ImmutableSet<String> requiredLiterals(
++      String pattern, Matcher tokens, boolean afterWildcard) {
 +    var alternatives = ImmutableSet.<String>builder();
 +    ImmutableSet<String> best = NO_REQUIRED_LITERALS;
 +    var literal = new StringBuilder();
++    int alternativeStart = tokens.hasMatch() ? tokens.end() : 0;
 +    while (true) {
 +      String token = tokens.find() ? tokens.group() : ")";
 +      char c = token.charAt(token.length() - 1);
@@ -140,22 +141,34 @@ index 623c8b78404..b3580167a89 100644
 +        literal.append(c);
 +        continue;
 +      }
-+      best = longer(best, ImmutableSet.of(literal.toString()));
++      best = better(best, ImmutableSet.of(literal.toString()));
 +      literal.setLength(0);
 +      if (token.startsWith("(")) {
-+        ImmutableSet<String> group = requiredLiterals(pattern, tokens);
++        ImmutableSet<String> group =
++            requiredLiterals(
++                pattern,
++                tokens,
++                afterWildcard || startsWithWildcard(pattern, alternativeStart, tokens.start()));
 +        if (!isOptional(pattern, tokens)) {
-+          best = longer(best, group);
++          best = better(best, group);
 +        }
 +      } else if (token.equals("|") || token.equals(")")) {
-+        alternatives.addAll(best);
++        alternatives.addAll(
++            afterWildcard || startsWithWildcard(pattern, alternativeStart, pattern.length())
++                ? best
++                : NO_REQUIRED_LITERALS);
 +        best = NO_REQUIRED_LITERALS;
 +        if (token.equals(")")) {
 +          var result = alternatives.build();
 +          return result.contains("") ? NO_REQUIRED_LITERALS : result;
 +        }
++        alternativeStart = tokens.end();
 +      }
 +    }
++  }
++
++  private static boolean startsWithWildcard(String pattern, int start, int end) {
++    return WILDCARD_PREFIX.matcher(pattern).region(start, end).lookingAt();
 +  }
 +
 +  /** Whether a quantifier that may allow zero repetitions follows the last token. */
@@ -164,8 +177,12 @@ index 623c8b78404..b3580167a89 100644
 +    return next < pattern.length() && "*?{".indexOf(pattern.charAt(next)) >= 0;
 +  }
 +
-+  private static ImmutableSet<String> longer(ImmutableSet<String> a, ImmutableSet<String> b) {
-+    return minLength(b) > minLength(a) ? b : a;
++  /**
++   * Prefers long literals, which fewer strings contain, but also few of them, since each one is
++   * searched for separately.
++   */
++  private static ImmutableSet<String> better(ImmutableSet<String> a, ImmutableSet<String> b) {
++    return minLength(b) * a.size() > minLength(a) * b.size() ? b : a;
 +  }
 +
 +  private static int minLength(ImmutableSet<String> strings) {

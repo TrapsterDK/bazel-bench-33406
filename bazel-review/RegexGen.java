@@ -42,7 +42,7 @@ public class RegexGen {
     var lit = RegexUtil.class.getDeclaredMethod("requiredLiterals", Pattern.class); lit.setAccessible(true);
     long pats = 0, checks = 0, hits = 0, filt = 0, saved = 0; int bad = 0; int maxFlag = 0;
     while (System.nanoTime() < until && bad < 10) {
-      String p = gen(r, 3); Pattern o;
+      String p = gen(r, 3); if (r.nextInt(4) > 0) p = ".*(" + p + ")"; Pattern o;
       int flags = r.nextInt(10) == 0 ? new int[]{Pattern.CASE_INSENSITIVE, Pattern.COMMENTS, Pattern.LITERAL}[r.nextInt(3)] : 0;
       try { o = Pattern.compile(p, Pattern.DOTALL | flags); } catch (PatternSyntaxException e) { continue; }
       @SuppressWarnings("unchecked") var req = (Collection<String>) lit.invoke(null, o);

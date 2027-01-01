@@ -6,7 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.*;
 
-/** Prints the CPU time per string for one kind of pattern, which no string matches. */
+/** Prints the CPU time per string for one kind of pattern. Strings only match if the name says so. */
 public class RegexBench {
   record Kind(String name, String regex, IntFunction<String> string) {}
 
@@ -30,7 +30,14 @@ public class RegexBench {
       new Kind("bin-teams-x20", "bazel-out/[^/]*/bin/(?:" + each(20, "services/team%d/.*") + ")", RegexBench::path),
       new Kind("mnemonics-x100", "(" + each(100, "Mnemonic%d") + ")", i -> "Javac" + i % 50),
       new Kind("mnemonics-x100-on-paths", "(" + each(100, "Mnemonic%d") + ")", RegexBench::path),
-      new Kind("wildcard-in-group", "(.*/team[0-9]+/.*|.*\\.dat)", RegexBench::path));
+      new Kind("wildcard-in-group", "(.*/team[0-9]+/.*|.*\\.dat)", RegexBench::path),
+      new Kind("mixed-x500", "(.*\\.dat|" + each(500, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("mixed-x100-all-match", "(.*\\.dat|" + each(100, "services/team%d/.*") + "|.*\\.(o|log))", RegexBench::path),
+      new Kind("wildcard-bin-x500", ".*/fastbuild/bin/(?:" + each(500, "services/team%d/.*") + ")", i -> path(i).replace("k8-", "k8/")),
+      new Kind("wildcard-teams-x100", ".*/(?:" + each(100, "team%d") + ")/.*", RegexBench::path),
+      new Kind("wildcard-names-x100", ".*(?:" + each(100, "Mnemonic%d") + ")", RegexBench::path),
+      new Kind("wildcard-short-bin-x500", ".*/bin/(?:" + each(500, "services/team%d/.*") + ")", RegexBench::path),
+      new Kind("file-names-x3", ".*/(coverage\\.dat|test\\.xml|report\\.json)", RegexBench::path));
 
   /**
    * Regexes with other syntax, as a Bazel server has used before. Without them, a side whose
@@ -57,10 +64,14 @@ public class RegexBench {
     double[] ns = new double[9];
     for (int i = -6; i < ns.length; i++) {
       long start = threads.getCurrentThreadCpuTime();
+      int matches = 0;
       for (String s : strings) {
         if (matcher.test(s)) {
-          throw new AssertionError(s);
+          matches++;
         }
+      }
+      if (matches != (kind.name.endsWith("all-match") ? strings.length : 0)) {
+        throw new AssertionError(matches);
       }
       if (i >= 0) {
         ns[i] = (threads.getCurrentThreadCpuTime() - start) / (double) strings.length;
