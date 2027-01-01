@@ -61,6 +61,45 @@ public class RegexBench {
     return new Kind(name + "-n" + count, regex, RegexBench::path);
   }
 
+  static final List<String> EXTENSIONS = List.of(
+      "pb", "xml", "dat", "json", "html", "css", "jar", "zip", "whl", "pdf", "png", "svg", "gif", "jpg",
+      "yaml", "toml", "csv", "sql", "wasm", "dll", "exe", "pdb", "dylib", "rlib", "proto", "textproto",
+      "lcov", "sarif", "webp", "woff", "mp4", "gz");
+  static final List<String> ISSUE_NAMES = List.of(
+      "synced_folder_failure_browser_test/test.outputs/outputs.zip",
+      "model_configuration_markers_browser_test/test.outputs/outputs.zip",
+      "personal_api_keys_browser_test/test.outputs/outputs.zip",
+      "run_admin_panel_e2e/test.outputs/outputs.zip",
+      "build/vulnerability/repository_report.grype.json");
+
+  /**
+   * Patterns with literals of which none is part of another one. No string matches (none), or every
+   * string does, with the alternatives spread evenly (even) or always with the last one (last).
+   */
+  static Kind matching(String name, int count, String strings) {
+    List<String> names = switch (name) {
+      // a_name to z_name, then A_name to F_name.
+      case "names" -> IntStream.range(0, count)
+          .mapToObj(i -> (char) (i < 26 ? 'a' + i : 'A' + i - 26) + "_name").toList();
+      case "extensions" -> EXTENSIONS.subList(0, count);
+      case "issue" -> ISSUE_NAMES;
+      case "testlogs" -> List.of("testlogs/pkg/test.xml");
+      default -> throw new IllegalArgumentException(name);
+    };
+    String alternatives = String.join("|", names);
+    String regex = switch (name) {
+      case "names" -> ".*/(?:" + alternatives + ")/.*";
+      case "extensions" -> ".*\\.(" + alternatives + ")";
+      case "issue" -> KINDS.get(0).regex;
+      default -> KINDS.get(1).regex;
+    };
+    String separator = name.equals("extensions") ? "." : "/";
+    String end = name.equals("names") ? "/x" : "";
+    return new Kind(name + "-n" + names.size() + "-" + strings + (strings.equals("none") ? "" : "-all-match"), regex,
+        strings.equals("none") ? RegexBench::path
+            : i -> path(i) + separator + names.get(strings.equals("last") ? names.size() - 1 : i % names.size()) + end);
+  }
+
   /**
    * Regexes with other syntax, as a Bazel server has used before. Without them, a side whose
    * RegexUtil itself uses fewer kinds of nodes gets faster code from the JIT for java.util.regex.
@@ -77,7 +116,7 @@ public class RegexBench {
         matcher.reset().find();
       }
     }
-    Kind kind = args.length == 1 ? KINDS.get(Integer.parseInt(args[0])) : sweep(args[0], Integer.parseInt(args[1]));
+    Kind kind = args.length == 3 ? matching(args[0], Integer.parseInt(args[1]), args[2]) : args.length == 1 ? KINDS.get(Integer.parseInt(args[0])) : sweep(args[0], Integer.parseInt(args[1]));
     String[] strings = IntStream.range(0, 100_000).mapToObj(kind.string).toArray(String[]::new);
     Collections.shuffle(Arrays.asList(strings), new Random(1));
     Predicate<String> matcher =

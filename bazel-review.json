@@ -1,9 +1,9 @@
 [
  {
-  "name": "rules_py machine paths in native sdists, second round, macos-15",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-native-sdist-paths",
-  "os": "macos-15"
+  "name": "regex groups, strings that match, linux",
+  "repo": "bazelbuild/bazel",
+  "base": "b2d151dfcb098b1ecf6e1f1fb2c3226ef088219f",
+  "script": "regex-groups-matching",
+  "os": "ubuntu-24.04"
  }
 ]
