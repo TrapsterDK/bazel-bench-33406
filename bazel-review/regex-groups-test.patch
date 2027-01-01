@@ -11,7 +11,7 @@ index b30417e834a..9488cadf44f 100644
    })
    public String needle;
 diff --git a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
-index 04c8252aa0b..fb8c02016d4 100644
+index 04c8252aa0b..28d999f6c1d 100644
 --- a/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
 +++ b/src/test/java/com/google/devtools/build/lib/util/regex/RegexUtilTest.java
 @@ -14,13 +14,17 @@
@@ -42,7 +42,7 @@ index 04c8252aa0b..fb8c02016d4 100644
            })
            String haystack,
        @TestParameter({
-@@ -92,6 +99,13 @@ public class RegexUtilTest {
+@@ -92,6 +99,14 @@ public class RegexUtilTest {
              "foo[|]bar",
              "(foo|foo)bar",
              ".*(o|b)",
@@ -50,13 +50,14 @@ index 04c8252aa0b..fb8c02016d4 100644
 +            ".*((foo|bar)/test/|coverage)[.]?.*",
 +            "(foo|bar)?(foo|bar)*(foo|bar){0}.*",
 +            "(fo|foo)b?a*r{0}.*",
++            "((?:.*foo|/)|.+b)a?r?",
 +            "[^]o]*(foo|]])\n",
 +            "(?i)(FOO|BAR)",
 +            "(?!bar|baz)foo.*",
              "foo\\Q|\\E",
              ".*^|.*a",
              "\\Q.",
-@@ -113,10 +127,48 @@ public class RegexUtilTest {
+@@ -113,10 +128,48 @@ public class RegexUtilTest {
    }
  
    @Test

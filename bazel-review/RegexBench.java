@@ -2,6 +2,7 @@ import com.google.devtools.build.lib.util.regex.RegexUtil;
 import java.lang.management.ManagementFactory;
 import java.util.*;
 import java.util.function.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.*;
 
@@ -31,7 +32,22 @@ public class RegexBench {
       new Kind("mnemonics-x100-on-paths", "(" + each(100, "Mnemonic%d") + ")", RegexBench::path),
       new Kind("wildcard-in-group", "(.*/team[0-9]+/.*|.*\\.dat)", RegexBench::path));
 
+  /**
+   * Regexes with other syntax, as a Bazel server has used before. Without them, a side whose
+   * RegexUtil itself uses fewer kinds of nodes gets faster code from the JIT for java.util.regex.
+   */
+  static final String[] OTHERS = {
+    "\\G(?:\\((?:\\?:|(?!\\?))|\\[\\^?+[^\\[\\]\\\\&]++]|\\{[^}]*+}|\\\\\\p{Punct}|[^\\\\\\[(])",
+    "(?:\\^|\\((?:\\?:)?)*+\\.[*+]", "(?:[^\\[(\\\\]|\\\\\\.)*+", "(a|b)+?c{2,3}", ".*x\\z", "^a?b*+$",
+  };
+
   public static void main(String[] args) {
+    for (String regex : OTHERS) {
+      Matcher matcher = Pattern.compile(regex, Pattern.DOTALL).matcher(regex);
+      for (int i = 0; i < 20_000; i++) {
+        matcher.reset().find();
+      }
+    }
     Kind kind = KINDS.get(Integer.parseInt(args[0]));
     String[] strings = IntStream.range(0, 100_000).mapToObj(kind.string).toArray(String[]::new);
     Collections.shuffle(Arrays.asList(strings), new Random(1));

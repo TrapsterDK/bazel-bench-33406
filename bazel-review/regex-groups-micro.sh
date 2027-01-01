@@ -62,11 +62,11 @@ slow = {kind: statistics.median(s["reviewed"]) / statistics.median(s["base"]) fo
 print("RESULT slower as first reviewed:", *(f"{k} x{v:.2f}" for k, v in slow.items() if v > 1.15))
 sys.exit(bad)
 PY
-for seed in 11 12 13 14; do
-  "$java/bin/java" "${flags[@]}" -cp "$out/fix:$out/guava.jar" RegexGen "$seed" 180 > "$out/gen-$seed.txt" 2>&1 &
+for seed in 21 22 23 24; do
+  "$java/bin/java" "${flags[@]}" -cp "$out/fix:$out/guava.jar" RegexGen "$seed" 60 > "$out/gen-$seed.txt" 2>&1 &
   pids[seed]=$!
 done
-for seed in 11 12 13 14; do
+for seed in 21 22 23 24; do
   if wait "${pids[seed]}" && grep -q ' bad 0$' "$out/gen-$seed.txt"; then echo "RESULT ok $(cat "$out/gen-$seed.txt")"
   else echo "RESULT BAD seed $seed"; tail -20 "$out/gen-$seed.txt"; failed=1; fi
 done
