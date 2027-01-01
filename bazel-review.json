@@ -1,9 +1,44 @@
 [
-  {
-    "name": "gazelle 2605 go_repository callers, ubuntu-24.04",
-    "repo": "bazel-contrib/bazel-gazelle",
-    "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
-    "script": "gazelle-2605-callers",
-    "os": "ubuntu-24.04"
-  }
+ {
+  "name": "gazelle 2605 tests, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-2605-tests",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "gazelle 2605 tests, macos-15",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-2605-tests",
+  "os": "macos-15"
+ },
+ {
+  "name": "gazelle 2605 tests, windows-2022",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-2605-tests",
+  "os": "windows-2022"
+ },
+ {
+  "name": "gazelle 2608 tests, ubuntu-24.04",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-2608-tests",
+  "os": "ubuntu-24.04"
+ },
+ {
+  "name": "gazelle 2608 tests, macos-15",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-2608-tests",
+  "os": "macos-15"
+ },
+ {
+  "name": "gazelle 2608 tests, windows-2022",
+  "repo": "bazel-contrib/bazel-gazelle",
+  "base": "ca71527236f681d0546e4404ad55a088888b3e0c",
+  "script": "gazelle-2608-tests",
+  "os": "windows-2022"
+ }
 ]
