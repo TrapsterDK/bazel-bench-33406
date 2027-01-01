@@ -1,40 +1,84 @@
 diff --git a/haskell/private/actions/link.bzl b/haskell/private/actions/link.bzl
-index cbb4b5e5..420f526e 100644
+index cbb4b5e5..8910fcee 100644
 --- a/haskell/private/actions/link.bzl
 +++ b/haskell/private/actions/link.bzl
-@@ -107,6 +107,19 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
+@@ -107,6 +107,63 @@ def darwin_flags_for_linking_indirect_cc_deps(hs, cc, posix, basename, dynamic):
      )
      return linker_flags_file
  
-+def _main_file_flags(compiler_flags):
++# C compiler options with a value, in the same or in the next argument.
++_MAIN_FILE_OPTIONS = (
++    "--sysroot",
++    "-B",
++    "-D",
++    "-F",
++    "-I",
++    "-U",
++    "-arch",
++    "-idirafter",
++    "-iframework",
++    "-iquote",
++    "-isysroot",
++    "-isystem",
++    "-resource-dir",
++    "-target",
++)
++
++# Prefixes of C compiler flags that are always a single argument.
++_MAIN_FILE_FLAGS = (
++    "--gcc-install-dir=",
++    "--gcc-toolchain=",
++    "--target=",
++    "-O",  # _FORTIFY_SOURCE warns without it.
++    "-Wno-",  # Bazel redefines __DATE__, for example.
++    "-m",
++    "-no-canonical-prefixes",
++    "-nobuiltininc",
++    "-nostdinc",
++    "-nostdlibinc",
++)
++
++def main_file_flags(compiler_flags):
 +    """Returns the flags for the C file that GHC generates for the main function.
 +
-+    It needs the flags that find the headers and pick the target. Coverage,
-+    debug and sanitizer flags can store the path of the file in the binary,
-+    and that path contains the process ID of GHC.
++    It needs the flags that find and configure the headers and pick the target.
++    Others can do harm: with -Werror and -pedantic the headers of GHC do not
++    compile, and coverage, debug and sanitizer flags can store the path of the
++    file in the binary, which contains the process ID of GHC.
 +    """
-+    return [
-+        flag
-+        for previous, flag in zip([""] + compiler_flags, compiler_flags)
-+        if previous in ["-Xclang", "-mllvm"] or not flag.startswith(("-f", "-g", "--coverage"))
-+    ]
++    flags = []
++    option = None
++    for flag in compiler_flags:
++        if option:
++            # The value of the previous argument.
++            if option in _MAIN_FILE_OPTIONS:
++                flags.append(flag)
++            option = None
++        elif flag == "-mllvm" or flag.startswith("-X"):
++            # The value is a flag for another tool, like in -Xassembler -g.
++            option = flag
++        elif flag.startswith(_MAIN_FILE_OPTIONS + _MAIN_FILE_FLAGS):
++            flags.append(flag)
++            if flag in _MAIN_FILE_OPTIONS:
++                option = flag
++    return flags
 +
  def link_binary(
          hs,
          cc,
-@@ -131,6 +144,7 @@ def link_binary(
+@@ -131,6 +188,7 @@ def link_binary(
  
      args = hs.actions.args()
      args.add_all(cc.linker_flags, format_each = "-optl%s")
-+    args.add_all(_main_file_flags(cc.compiler_flags), format_each = "-optc%s")
++    args.add_all(main_file_flags(cc.compiler_flags), format_each = "-optc%s")
      if with_profiling:
          args.add("-prof")
  
 diff --git a/rules_haskell_tests/tests/analysis_tests.bzl b/rules_haskell_tests/tests/analysis_tests.bzl
-index 22ad87f1..85c91136 100644
+index 22ad87f1..f0b2222f 100644
 --- a/rules_haskell_tests/tests/analysis_tests.bzl
 +++ b/rules_haskell_tests/tests/analysis_tests.bzl
-@@ -2,6 +2,39 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
+@@ -2,6 +2,45 @@ load("@bazel_skylib//lib:sets.bzl", "sets")
  load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
  load("@rules_cc//cc:defs.bzl", "CcInfo")
  
@@ -51,15 +95,21 @@ index 22ad87f1..85c91136 100644
 +                if flag.startswith("-optc")
 +            ]
 +
-+    # These can store the path of a temporary file in the binary.
-+    unwanted = ("-optc-f", "-optc-g", "-optc--coverage")
++    # The C++ toolchains of Bazel have at least one of these on each system.
 +    missing = [
 +        flag
 +        for flag in c_flags["compile"]
-+        if flag not in c_flags["link"] and not flag.startswith(unwanted)
++        if flag.startswith(("-optc-D", "-optc-no-canonical-prefixes")) and flag not in c_flags["link"]
 +    ]
 +    asserts.equals(env, [], missing)
-+    asserts.equals(env, [], [flag for flag in c_flags["link"] if flag.startswith(unwanted)])
++
++    # These can store the path of a temporary file in the binary.
++    unwanted = [
++        flag
++        for flag in c_flags["link"]
++        if flag.startswith(("-optc-f", "-optc-g", "-optc--coverage"))
++    ]
++    asserts.equals(env, [], unwanted)
 +
 +    return analysistest.end(env)
 +
@@ -98,3 +148,65 @@ index 3a142a96..c5a6a019 100644
  filegroup(
      name = "all_files",
      testonly = True,
+diff --git a/rules_haskell_tests/tests/unit-tests/BUILD.bazel b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
+index 124ee380..4d5c7059 100644
+--- a/rules_haskell_tests/tests/unit-tests/BUILD.bazel
++++ b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
+@@ -3,6 +3,7 @@ load(
+     "cabal_resource_set_test",
+     "create_rpath_entry_test",
+     "dedup_on_test",
++    "main_file_flags_test",
+     "parent_dir_path_test",
+ )
+ 
+@@ -135,3 +136,7 @@ filegroup(
+     srcs = glob(["**"]),
+     visibility = ["//visibility:public"],
+ )
++
++main_file_flags_test(
++    name = "main_file_flags_test",
++)
+diff --git a/rules_haskell_tests/tests/unit-tests/tests.bzl b/rules_haskell_tests/tests/unit-tests/tests.bzl
+index 852dff38..b74957ff 100644
+--- a/rules_haskell_tests/tests/unit-tests/tests.bzl
++++ b/rules_haskell_tests/tests/unit-tests/tests.bzl
+@@ -3,6 +3,7 @@ load(
+     "asserts",
+     unit = "unittest",
+ )
++load("@rules_haskell//haskell:private/actions/link.bzl", "main_file_flags")
+ load("@rules_haskell//haskell:private/cabal_resource_set.bzl", "cabal_resource_set")
+ load("@rules_haskell//haskell:private/list.bzl", "list")
+ load("@rules_haskell//haskell:private/path_utils.bzl", "create_rpath_entry", "parent_dir_path")
+@@ -97,3 +98,29 @@ def cabal_resource_set_test_impl(ctx):
+     return unit.end(env)
+ 
+ cabal_resource_set_test = unit.make(cabal_resource_set_test_impl)
++
++def main_file_flags_test_impl(ctx):
++    env = unit.begin(ctx)
++    for kept in [
++        ["--sysroot=/root", "--target=aarch64-linux-gnu", "-I/a", "-DX=1", "-UX"],
++        ["--sysroot", "/root", "-target", "arm64-apple-macos", "-isystem", "/a", "-I", "/b", "-D", "X"],
++        ["-isystem/a", "-nostdinc", "-no-canonical-prefixes", "-march=armv8-a", "-O2", "-Wno-error"],
++    ]:
++        asserts.equals(env, kept, main_file_flags(kept))
++
++    # The flag after each of these must not be lost or taken for a value.
++    for dropped in [
++        ["-Werror", "-Wall", "-Wconversion", "-pedantic", "-pedantic-errors", "-std=c89"],
++        ["-g", "-gdwarf-5", "--coverage", "-fprofile-arcs", "-fsanitize=address"],
++        ["-Wa,-g", "-Wp,-DX", "-Wl,-s"],
++        ["-Xassembler", "-gdwarf-5"],
++        ["-Xclang", "-fcoverage-mapping"],
++        ["-Xclang", "-isystem", "-Xclang", "/a"],
++        ["-Xpreprocessor", "-DX"],
++        ["-mllvm", "-inline-threshold=100"],
++        ["-include", "a.h", "-MF", "a.d"],
++    ]:
++        asserts.equals(env, ["-isystem", "/a"], main_file_flags(dropped + ["-isystem", "/a"]))
++    return unit.end(env)
++
++main_file_flags_test = unit.make(main_file_flags_test_impl)

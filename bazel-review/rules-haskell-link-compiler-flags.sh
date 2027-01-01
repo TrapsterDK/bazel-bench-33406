@@ -7,6 +7,7 @@ wrapper_patch=$(realpath ../bench/bazel-review/rules-haskell-coverage-wrapper-ba
 . ../bench/bazel-review/rules-haskell-common.sh
 setup rules-haskell-link-compiler-flags
 new_test=//tests/binary-simple:link-compiler-flags-test
+unit_test=//tests/unit-tests:main_file_flags_test
 mkdir tests/link_twice
 cat > tests/link_twice/BUILD.bazel <<'BUILD'
 load("@rules_haskell//haskell:defs.bzl", "haskell_binary")
@@ -49,12 +50,23 @@ if [ "$config" = linux-bindist ]; then
   bad="$bad; asan: different"
 fi
 
+# Flags that the headers of GHC do not compile with. Bazel splits BAZEL_CONLYOPTS at the colons.
+warnings=-Werror:-pedantic:-Wconversion:-Wcast-qual
+warnings_gcc="--repo_env=CC=gcc --repo_env=BAZEL_CONLYOPTS=$warnings:-Xassembler:-gdwarf-5:-isystem:/usr/include"
+# GHC also gives these flags to clang as the assembler, which has no use for them.
+warnings_clang="--repo_env=CC=clang --repo_env=BAZEL_CONLYOPTS=$warnings:-Wno-unused-command-line-argument"
+warnings_build() {
+  [ "$config" != linux-bindist ] || "$1" "warnings as errors, gcc, $2" "${@:3}" build $flags $warnings_gcc //tests/binary-simple:binary-simple
+  "$1" "warnings as errors, clang, $2" "${@:3}" build $flags $warnings_clang //tests/binary-simple:binary-simple
+}
+
 must_fail "new test without the fix" 'Expected.*but got.*-optc' test $flags --test_output=errors $new_test
 if [ "$config" = windows-bindist ]; then
   with_fix
 else
   result "two links without the fix" "$(links)" "$good"
   must_pass "binary with the normal compiler, without the fix" build $flags //tests/binary-simple:binary-simple
+  warnings_build must_pass "without the fix"
   cat > "$temp/strict-cc" <<CC
 #!/bin/bash
 args=()
@@ -79,12 +91,14 @@ CC
   result "action that failed" "$where" HaskellLinkBinary
   with_fix
   must_pass "binary with the strict compiler, with the fix" test $flags $strict --test_output=errors //tests/binary-simple:binary-simple
+  warnings_build must_pass "with the fix"
   result "two links with the fix" "$(links)" "$good"
   grep -c fsanitize=address "$(bazel info $flags --features=asan bazel-bin 2> /dev/null)"/tests/link_twice/extra_args_* | sed 's|.*/|asan flags in |' || true
   # All flags: this must find the difference.
-  sed -i.bak 's/_main_file_flags(cc.compiler_flags)/cc.compiler_flags/' ../haskell/private/actions/link.bzl
+  sed -i.bak 's/main_file_flags(cc.compiler_flags)/cc.compiler_flags/' ../haskell/private/actions/link.bzl
   result "changed lines" "$(diff ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl | grep -c '^>')" 1
   result "two links with all flags" "$(links | sed 's/different[^;]*/different/g')" "$bad"
+  warnings_build must_fail "with all flags" '-Werror'
   must_fail "new test with all flags" 'Expected.*but got.*-optc-g' test $flags --test_output=errors $new_test
   mv ../haskell/private/actions/link.bzl.bak ../haskell/private/actions/link.bzl
 
@@ -95,6 +109,6 @@ CC
   git -C .. apply -R "$wrapper_patch"
 fi
 rm -r tests/link_twice
-must_pass "new test with the fix" test $flags --test_output=errors $new_test
-all_tests //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
+must_pass "new tests with the fix" test $flags --test_output=errors $new_test $unit_test
+all_tests //tests/unit-tests/... //tests/binary-simple/... //tests/binary-with-lib/... //tests/binary-with-compiler-flags/... //tests/binary-with-link-flags/... //tests/library-with-cbits/... //tests/haskell_module/binary/...
 finish
