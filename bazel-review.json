@@ -1,9 +1,3 @@
 [
- {
-  "name": "rules_py machine paths in native sdists, third round, macos-15",
-  "repo": "aspect-build/rules_py",
-  "base": "63d65e0bdd9dab7601e65bfe4a86b7c1be803cb6",
-  "script": "rules-py-native-sdist-paths",
-  "os": "macos-15"
- }
+ {"name": "rules_haskell ghc-pkg inputs with GHC 9.2.8 and docker, Bazel 7.6.0, listing, linux", "repo": "tweag/rules_haskell", "base": "4a7c826a71e62169504426aece2486c47363430b", "script": "rules-haskell-ghc-pkg-old-ghc", "os": "ubuntu-24.04"}
 ]

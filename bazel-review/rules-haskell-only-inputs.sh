@@ -97,6 +97,7 @@ only_inputs() {
   root=$(bazel $startup info $only_flags execution_root 2> /dev/null | tr -d '\r')
   ghc=$(ls "$base/external" | grep -E "^${prefix}rules_haskell_ghc_(linux|darwin|windows)_(amd64|arm64)\$" | head -1)
   echo "GHC repository: $ghc" >&2
+  [ -n "$ghc" ] || { tail -20 "$temp/log" | cut -c1-300 >&2; echo "output base: $base" >&2; ls "$base/external" | grep -v '\.marker$' | head -80 >&2; echo "no GHC repository"; return; }
   MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' bazel $startup aquery $only_flags --output=jsonproto "mnemonic(\"HaskellPackageDatabaseDump|HaskellRegisterPackage\", @@$ghc//:toolchain-impl + $target)" > "$temp/aquery.json" 2> "$temp/log" || { tail -40 "$temp/log" | cut -c1-600 >&2; echo "aquery failed"; return; }
   rm -rf "$temp/work"
   $python "$temp/only-inputs.py" "$temp/aquery.json" "$base" "$root" "$temp/work" > "$temp/only" || { cat "$temp/only" >&2; echo "script failed"; return; }

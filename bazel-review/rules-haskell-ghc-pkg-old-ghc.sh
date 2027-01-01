@@ -14,11 +14,12 @@ haskell_toolchains.bindists(
 )
 M
 only_flags=$flags
-prefix='.*~'
+prefix='.*[~+]'
 python=python3
 package=lib
 target=//lib:booleans
 . "$shared"
+bazel --version
 
 result "only listed inputs, without the fix" "$(only_inputs "without the fix")" "HaskellPackageDatabaseDump, failed, output missing;HaskellRegisterPackage, failed, output missing;"
 ghc=$(ls "$(bazel info $flags output_base 2> /dev/null)/external" | grep -E "${prefix}rules_haskell_ghc_linux_amd64\$")
