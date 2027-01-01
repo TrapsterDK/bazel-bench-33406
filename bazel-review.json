@@ -1,16 +1,16 @@
 [
- {
-  "name": "gcc-builds without gprofng and docs, ubuntu-24.04",
-  "repo": "f0rmiga/gcc-builds",
-  "base": "0e40f24fa3bb7ed577139add8b8e2058bf129429",
-  "script": "gcc-builds-without-docs",
-  "os": "ubuntu-24.04"
- },
- {
-  "name": "rules_jvm_external aar_import on demand, ubuntu-24.04",
-  "repo": "bazel-contrib/rules_jvm_external",
-  "base": "15e5f2df63c223f46a15e418643638c99912ac71",
-  "script": "jvm-aar-on-demand",
-  "os": "ubuntu-24.04"
- }
+  {
+    "name": "rules_ruby 497 lockfile after bundle lock, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-windows-lock",
+    "os": "windows-2022"
+  },
+  {
+    "name": "rules_ruby 497 alternative without the exit line, windows-2022",
+    "repo": "bazel-contrib/rules_ruby",
+    "base": "567f839733274a147c5e83c7e3e3a357eb2fc17a",
+    "script": "nodraft-ruby-windows-no-exit",
+    "os": "windows-2022"
+  }
 ]

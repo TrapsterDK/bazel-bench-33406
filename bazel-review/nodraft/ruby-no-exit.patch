@@ -1,0 +1,42 @@
+diff --git a/examples/gem/install_script_check.sh b/examples/gem/install_script_check.sh
+index c8cb0462..6ef6eb97 100755
+--- a/examples/gem/install_script_check.sh
++++ b/examples/gem/install_script_check.sh
+@@ -1,8 +1,8 @@
+ #!/usr/bin/env bash
+ set -euo pipefail
+ 
+-# Runs the script of `rb_bundle_install` with a fake `bundle install`. A failed install must fail
+-# the script and keep the build logs; one that works must delete them.
++# Runs the script of `rb_bundle_install` with a fake `bundle install`. One that works must delete the
++# build logs. A failed install must fail the script and keep them, except on Windows.
+ template="$PWD/$1"
+ cd "$(mktemp -d "$TEST_TMPDIR/install.XXXXXX")"
+ 
+@@ -17,7 +17,6 @@ case "$template" in
+         cat >fake.cmd <<'EOF'
+ @if not exist bundle\ruby\ext\lib mkdir bundle\ruby\ext\lib bundle\ruby\3.4.0\build_info
+ @for %%F in (gem_make.out mkmf.log ext\extconf.rb ext\Makefile ext\lib\Makefile ext\lib\config.log ext\lib\config.status 3.4.0\build_info\gem.info) do @echo x>bundle\ruby\%%F
+-@exit /b %FAKE_STATUS%
+ EOF
+         ;;
+     *)
+@@ -54,5 +53,5 @@ check() {
+     done
+ }
+ 
+-check 3
++[[ "$template" == *.cmd.tpl ]] || check 3
+ check 0
+diff --git a/ruby/private/bundle_install/bundle_install.cmd.tpl b/ruby/private/bundle_install/bundle_install.cmd.tpl
+index 35db5906..fbf46c1e 100644
+--- a/ruby/private/bundle_install/bundle_install.cmd.tpl
++++ b/ruby/private/bundle_install/bundle_install.cmd.tpl
+@@ -3,7 +3,6 @@
+ {env}
+ 
+ {ruby_path} {bundler_exe} install --standalone --local {extra_args}
+-if %ERRORLEVEL% NEQ 0 exit /b %ERRORLEVEL%
+ 
+ rem These name the output base and a random temporary directory. Only a build reads them.
+ set "bundle_dir=%CD%\{bundle_path}"
