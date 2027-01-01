@@ -28,6 +28,7 @@ expect() {
   code=0
   bazel build $opts "$@" > run.log 2>&1 || code=$?
   tail -n 15 run.log
+  bazel clean --noannounce_rc --expunge > /dev/null 2>&1
   if [ "$want" = builds ]; then
     [ $code = 0 ] || fail "$variant: $what does not build"
     echo "RESULT $variant: $what builds"
@@ -46,7 +47,16 @@ jsonnet() {
   module "$1" > MODULE.bazel
   cat >> MODULE.bazel <<'X'
 bazel_dep(name = "package_metadata", version = "0.0.5")
+bazel_dep(name = "rules_cc", version = "0.2.16")
 bazel_dep(name = "rules_license", version = "1.0.0")
+# As in go-jsonnet's MODULE.bazel: its astgen package reads the standard library from here.
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(
+    name = "cpp_jsonnet",
+    sha256 = "fd581628cbdd454e5ee927d96c51ea5040f2e4afc06598542c62d40bcb361e6a",
+    strip_prefix = "jsonnet-v0.22.0",
+    urls = ["https://github.com/google/jsonnet/releases/download/v0.22.0/jsonnet-v0.22.0.tar.gz"],
+)
 go_repository = use_repo_rule("@gazelle//:deps.bzl", "go_repository")
 go_repository(
     name = "jsonnet",
