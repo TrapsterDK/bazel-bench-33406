@@ -15,6 +15,6 @@ build() {
 build base
 git apply "$P/prefetch-cpu.patch"
 build fix
-bz shutdown
+bazel shutdown
 python3 "$P/prefetch-cpu.py" "$out/bazel-base" "$out/bazel-fix" "$out/bazel-remote" "$out/measure" 12
 echo "RESULT done after ${SECONDS}s"
