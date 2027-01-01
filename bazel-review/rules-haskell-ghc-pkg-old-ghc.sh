@@ -13,6 +13,7 @@ haskell_toolchains.bindists(
     version = "9.2.8",
 )
 M
+flags="$flags --noenable_workspace"  # Its WORKSPACE has the default GHC.
 only_flags=$flags
 prefix='.*[~+]'
 python=python3
