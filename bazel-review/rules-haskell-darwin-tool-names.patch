@@ -1,5 +1,5 @@
 diff --git a/haskell/cabal.bzl b/haskell/cabal.bzl
-index bf406114..331e79eb 100644
+index bf406114..1115f368 100644
 --- a/haskell/cabal.bzl
 +++ b/haskell/cabal.bzl
 @@ -155,6 +155,8 @@ def _cabal_toolchain_info(hs, cc, workspace_name, runghc):
@@ -11,6 +11,15 @@ index bf406114..331e79eb 100644
          is_windows = hs.toolchain.is_windows,
          workspace = workspace_name,
          ghc_cc_args = ghc_cc_program_args(hs, "$CC", "$LD"),
+@@ -243,7 +245,7 @@ def _prepare_cabal_inputs(
+         hs.toolchain.is_windows,
+         posix.paths + hs.tools_config.path_for_cabal,
+     )
+-    if hs.toolchain.is_darwin:
++    if hs.toolchain.is_darwin and "XCODE_VERSION_OVERRIDE" not in env:
+         env["SDKROOT"] = "macosx"  # See haskell/private/actions/link.bzl
+ 
+     if verbose:
 @@ -268,15 +270,6 @@ def _prepare_cabal_inputs(
      ]
      extra_args = ["--flags=" + " ".join(flags)]
@@ -27,6 +36,50 @@ index bf406114..331e79eb 100644
      ghc_version = [int(x) for x in hs.toolchain.version.split(".")]
      if dynamic_file:
          # See Note [No PIE when linking] in haskell/private/actions/link.bzl
+@@ -787,6 +780,12 @@ haskell_cabal_library = rule(
+         "_cc_toolchain": attr.label(
+             default = Label("@rules_cc//cc:current_cc_toolchain"),
+         ),
++        "_xcode_config": attr.label(
++            default = configuration_field(
++                name = "xcode_config_label",
++                fragment = "apple",
++            ),
++        ),
+         "verbose": attr.bool(
+             default = True,
+             doc = "Whether to show the output of the build",
+@@ -808,7 +807,7 @@ haskell_cabal_library = rule(
+         "@rules_haskell//haskell:toolchain",
+         "@rules_sh//sh/posix:toolchain_type",
+     ],
+-    fragments = ["cpp"],
++    fragments = ["apple", "cpp"],
+     doc = """\
+ Use Cabal to build a library.
+ 
+@@ -1043,6 +1042,12 @@ haskell_cabal_binary = rule(
+         "_cc_toolchain": attr.label(
+             default = Label("@rules_cc//cc:current_cc_toolchain"),
+         ),
++        "_xcode_config": attr.label(
++            default = configuration_field(
++                name = "xcode_config_label",
++                fragment = "apple",
++            ),
++        ),
+         "verbose": attr.bool(
+             default = True,
+             doc = "Whether to show the output of the build",
+@@ -1052,7 +1057,7 @@ haskell_cabal_binary = rule(
+         "@rules_haskell//haskell:toolchain",
+         "@rules_sh//sh/posix:toolchain_type",
+     ],
+-    fragments = ["cpp"],
++    fragments = ["apple", "cpp"],
+     doc = """\
+ Use Cabal to build a binary.
+ 
 diff --git a/haskell/cc.bzl b/haskell/cc.bzl
 index 7e48beac..38bc95fc 100644
 --- a/haskell/cc.bzl
@@ -178,7 +231,7 @@ index 7cb8bffa..271b069d 100644
      )
      return [DefaultInfo(
 diff --git a/haskell/private/cc_wrapper.py.tpl b/haskell/private/cc_wrapper.py.tpl
-index 9379a215..0d45af7b 100644
+index 9379a215..df995fb5 100644
 --- a/haskell/private/cc_wrapper.py.tpl
 +++ b/haskell/private/cc_wrapper.py.tpl
 @@ -89,10 +89,12 @@ WORKSPACE = "{:workspace:}"
@@ -196,6 +249,39 @@ index 9379a215..0d45af7b 100644
  
  
  def main():
+@@ -1042,6 +1044,18 @@ def run_cc_print_file_name(filename, args):
+ # --------------------------------------------------------------------
+ 
+ 
++def runfiles_path(path):
++    """Get the path of a file in the runfiles from its path in the execroot."""
++    # We must use "/" instead of os.path.join on Windows, because the
++    # Bazel runfiles_manifest file uses "/" separators.
++    if path.startswith("bazel-out/"):
++        # Runfiles leave out bazel-out/<configuration>/bin.
++        path = path.split("/", 3)[3]
++    if path.startswith("external/"):
++        return path[len("external/"):]
++    return "/".join([WORKSPACE, path])
++
++
+ def find_cc():
+     """Find the path to the actual compiler executable."""
+     if os.path.isfile(CC):
+@@ -1058,11 +1072,9 @@ def find_cc():
+                 r = bazel_runfiles.CreateManifestBased(manifest_path)
+             elif exe_path is not None and os.path.isfile(exe_path):
+                 r = bazel_runfiles.CreateDirectoryBased(exe_path + ".runfiles")
+-        cc = r.Rlocation("/".join([WORKSPACE, CC]))
++        cc = r.Rlocation(runfiles_path(CC))
+         if cc is None and is_windows():
+-            # We must use "/" instead of os.path.join on Windows, because the
+-            # Bazel runfiles_manifest file uses "/" separators.
+-            cc = r.Rlocation("/".join([WORKSPACE, CC + ".exe"]))
++            cc = r.Rlocation(runfiles_path(CC + ".exe"))
+         if cc is None:
+             sys.stderr.write("CC not found '{}'.\n".format(CC))
+             sys.exit(1)
 diff --git a/haskell/private/path_utils.bzl b/haskell/private/path_utils.bzl
 index 99828f81..988ddf98 100644
 --- a/haskell/private/path_utils.bzl
@@ -223,6 +309,59 @@ index 99828f81..988ddf98 100644
 +        # apple_support wraps libtool and takes the other tools from Xcode.
 +        return paths.join("/usr/bin", name)
 +    return paths.join(directory, name)
+diff --git a/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py b/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
+index 82bb4a64..a53c24b4 100644
+--- a/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
++++ b/rules_haskell_tests/tests/cc_wrapper_origin_rpath/origin_rpath_test.py
+@@ -80,6 +80,15 @@ class OriginRpathTest(unittest.TestCase):
+             rpath,
+         )
+ 
++    def test_runfiles_path(self):
++        for path, expected in [
++            ("bazel-out/k8-opt-exec/bin/external/cc_config/clang", "cc_config/clang"),
++            ("external/cc_config/bin/clang", "cc_config/bin/clang"),
++            ("bazel-out/k8-opt-exec/bin/toolchain/clang", "{:workspace:}/toolchain/clang"),
++            ("toolchain/clang", "{:workspace:}/toolchain/clang"),
++        ]:
++            self.assertEqual(self.linux.runfiles_path(path), expected)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel b/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel
+index 280c3a58..75e4c12c 100644
+--- a/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel
++++ b/rules_haskell_tests/tests/ghc_cc_env/BUILD.bazel
+@@ -71,6 +71,16 @@ action_test(
+     target_under_test = ":lib",
+ )
+ 
++action_test(
++    name = "cabal_has_xcode_env",
++    env_contains = ["XCODE_VERSION_OVERRIDE"],
++    env_not_contains = ["SDKROOT"],
++    mnemonic = "HaskellCabalLibrary",
++    tags = ["manual"],
++    target_compatible_with = ["@platforms//os:macos"],
++    target_under_test = "//tests/haskell_cabal_library:second-lib",
++)
++
+ filegroup(
+     name = "all_files",
+     testonly = True,
+diff --git a/rules_haskell_tests/tests/haskell_cabal_library/BUILD.bazel b/rules_haskell_tests/tests/haskell_cabal_library/BUILD.bazel
+index 3dbea676..bec76c48 100644
+--- a/rules_haskell_tests/tests/haskell_cabal_library/BUILD.bazel
++++ b/rules_haskell_tests/tests/haskell_cabal_library/BUILD.bazel
+@@ -57,6 +57,7 @@ haskell_cabal_library(
+         "dont_test_on_windows",
+     ],
+     version = "0.1.0.0",
++    visibility = ["//tests/ghc_cc_env:__pkg__"],
+ )
+ 
+ haskell_test(
 diff --git a/rules_haskell_tests/tests/unit-tests/BUILD.bazel b/rules_haskell_tests/tests/unit-tests/BUILD.bazel
 index 124ee380..ba91b9b8 100644
 --- a/rules_haskell_tests/tests/unit-tests/BUILD.bazel
